@@ -90,7 +90,7 @@ const ownSkillDir = (skill) => (skill === "assessment-report" ? join(PLUGIN_ROOT
 // non-ASCII character (a Unicode space or look-alike is never a word separator for the guard, and may be one for another shell). What is left
 // is words separated by spaces or tabs, where the one thing the shell still rewrites is a tilde, handled by `tildeOk`.
 // eslint-disable-next-line no-control-regex
-const FORBIDDEN = /[\u0000-\u0008\u000a-\u001f\u007f-￿;&|<>`$(){}\\!*?[\]#"']/;
+const FORBIDDEN = /[\u0000-\u0008\u000a-\u001f\u007f-\uffff;&|<>`$(){}\\!*?[\]#"']/;
 
 const deny = (reason) => ({ allow: false, reason });
 const allow = () => ({ allow: true });

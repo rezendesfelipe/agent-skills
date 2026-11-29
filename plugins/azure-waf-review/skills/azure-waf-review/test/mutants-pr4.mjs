@@ -41,7 +41,8 @@ export const MUTANTS = [
   ["G15 an engine path may hold '..'", GUARD, 'if (hasDotDot(given)) return `${what} has a ".." segment`;', "", G, "the real-path comparison of the same function (G14) rejects a path that resolves elsewhere, and the tail check rejects most spellings"],
   ["G16 consent is named in the allowlist of waf.mjs", GUARD, '  status: { flags: { ...WAF_RUN, "--json": BOOL, "--message": BOOL }, need: ["--run"] },\n};', '  status: { flags: { ...WAF_RUN, "--json": BOOL, "--message": BOOL }, need: ["--run"] },\n  consent: { flags: { "--run-id": "run" }, need: ["--run-id"] },\n};', G],
   ["G17 the named denial of consent, reverify and purge is removed", GUARD, "if (Object.hasOwn(NAMED_DENIALS, sub) && !(kind === \"assess\" && sub === \"status\") && !Object.hasOwn(table, sub)) return deny(", "if (false) return deny(", G, "the allowlist of the subcommand: a name that is not in the table is denied with the generic message"],
-  ["G18 assess.mjs render is in the allowlist", GUARD, '  status: { flags: { ...OUT, "--json": BOOL }, need: ["--out"] },\n};', '  status: { flags: { ...OUT, "--json": BOOL }, need: ["--out"] },\n  render: { flags: { ...OUT, "--unreviewed": BOOL }, need: ["--out"] },\n};', G],
+  ["G18 assess.mjs render is in the allowlist", GUARD, '  status: { flags: { ...OUT, "--json": BOOL }, need: ["--out"] },\n};', '  status: { flags: { ...OUT, "--json": BOOL }, need: ["--out"] },\n  render: { flags: { ...OUT, "--unreviewed": BOOL }, need: ["--out"] },\n};', G, "the explicit denial of assess.mjs render in decideEngine runs before the table lookup (G18b)"],
+  ["G18b the explicit denial of assess.mjs render is removed", GUARD, 'if (kind === "assess" && sub === "render") return deny(NAMED_DENIALS.render);', "", G, "render is not in the ASSESS table (G18), so the allowlist check denies it"],
   ["G19 review accepts --approve", GUARD, '  review: { flags: { ...OUT, "--json": BOOL }, need: ["--out"] },', '  review: { flags: { ...OUT, "--json": BOOL, "--approve": BOOL, "--by": "word" }, need: ["--out"] },', G],
   ["G20 an unknown flag is accepted", GUARD, "if (kind === undefined) {", "if (false) {", G, "the value check of an unknown kind (checkValue default) denies the flag with another message"],
   ["G21 a repeated flag is accepted", GUARD, "if (values.has(t)) return {", "if (false) return {", G],
@@ -76,7 +77,10 @@ export const MUTANTS = [
   ["G46 Edit is judged like Read", GUARD, 'if (tool === "Write" || tool === "Edit") {', 'if (tool === "Write") {', G],
   ["G47 a relative path is not resolved against the working directory", GUARD, "const abs = isAbsolute(raw) ? resolve(raw) : resolve(cwd, raw);", "const abs = resolve(raw);", G, "the process working directory of the test is not the audit folder, but a relative path still resolves outside the run: denied by the real-path comparison"],
   ["G48 a path with '..' is accepted", GUARD, "if (hasDotDot(p)) return 'the path has a \"..\" segment';", "", G, "the real-path comparison: a path that leaves the run resolves elsewhere"],
-  ["G49 the places that hold secrets are not named for Read", GUARD, "const why = sensitive(abs, c);\n  if (why) return deny(`${tool}: ${why}; it is not allowed`);", "", G],
+  ["G49 the places that hold secrets are not named for Read (as written)", GUARD, "const why = sensitive(abs, c);\n  if (why) return deny(`${tool}: ${why}; it is not allowed`);", "", G, "the same check on the resolved path, two lines below (G49b); sensitive() also resolves the path itself"],
+  ["G49b the places that hold secrets are not named for Read (resolved)", GUARD, "const why2 = sensitive(real, c);\n  if (why2) return deny(`${tool}: ${why2}; it is not allowed`);", "", G, "the same check on the path as written (G49)"],
+  ["G49c both checks of the secret places are removed for Read", GUARD, "const why = sensitive(abs, c);\n  if (why) return deny(`${tool}: ${why}; it is not allowed`);", "", G, undefined, { extra: [["const why2 = sensitive(real, c);\n  if (why2) return deny(`${tool}: ${why2}; it is not allowed`);", ""]] }],
+  ["G18c assess.mjs render is allowed by both of its denials", GUARD, 'if (kind === "assess" && sub === "render") return deny(NAMED_DENIALS.render);', "", G, undefined, { extra: [['  status: { flags: { ...OUT, "--json": BOOL }, need: ["--out"] },\n};', '  status: { flags: { ...OUT, "--json": BOOL }, need: ["--out"] },\n  render: { flags: { ...OUT, "--unreviewed": BOOL }, need: ["--out"] },\n};']] }],
   ["G50 Read is allowed anywhere under the working directory", GUARD, "const roots = [...(cur.problem ? [] : [cur.real]), ...skillRoots(home)];", "const roots = [cwd, ...skillRoots(home)];", G],
   ["G51 a link inside the run that points out is followed", GUARD, "const real = futureReal(abs);\n  if (!real) return deny(`${tool}: the path does not resolve", "const real = abs;\n  if (false) return deny(`${tool}: the path does not resolve", G],
   ["G52 Grep and Glob without a path are accepted", GUARD, 'if ((tool === "Grep" || tool === "Glob") && (raw === undefined || raw === null || raw === ""))', "if (false)", G, "pathTextProblem denies a path that is not a string, which an absent path is"],
@@ -135,7 +139,12 @@ for (const [id, [root, file], from, to, tests, second, opts] of MUTANTS) {
   const n = src.split(from).length - 1;
   if (opts?.all ? n < 1 : n !== 1) { results.push({ id, status: `BAD PATCH (${n} matches)` }); console.log(`BAD PATCH (${n}) ${id}`); continue; }
   originals.set(f, src);
-  writeFileSync(f, opts?.all ? src.split(from).join(to) : src.replace(from, () => to));
+  let mutated = opts?.all ? src.split(from).join(to) : src.replace(from, () => to);
+  // a double mutant: further patches of the same file, each of which must match exactly once
+  let badExtra = false;
+  for (const [xf, xt] of opts?.extra ?? []) { if (mutated.split(xf).length - 1 !== 1) badExtra = true; mutated = mutated.replace(xf, () => xt); }
+  if (badExtra) { restore(); results.push({ id, status: "BAD PATCH (extra)" }); console.log(`BAD PATCH (extra) ${id}`); continue; }
+  writeFileSync(f, mutated);
   const r = spawnSync(process.execPath, ["--test", ...tests.map((t) => join(WAF, "test", t))], { encoding: "utf8" });
   restore();
   results.push({ id, status: r.status === 0 ? "SURVIVED" : "killed", second });

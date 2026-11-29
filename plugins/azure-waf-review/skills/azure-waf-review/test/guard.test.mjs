@@ -124,12 +124,12 @@ test("fail closed once recognized: an internal error, HOME that cannot be resolv
     assert.match(r.reason, /guard failed|ENOENT/);
     assert.equal(guard(bashCall("node --version", { agent_type: "general-purpose" }), { homeOf: boom }).allow, true, "anyone else is untouched, even when the home cannot be resolved");
   }
-  assert.equal(guard({ ...bashCall("node --version"), tool_name: undefined }, { home: HOME }).allow, false);
-  assert.equal(guard(toolCall("WebFetch", { url: "https://x.example" }), { home: HOME }).allow, false);
-  assert.equal(guard(toolCall("Task", {}), { home: HOME }).allow, false);
-  assert.equal(guard(toolCall("Bash", null), { home: HOME }).allow, false);
-  assert.equal(guard(toolCall("Bash", { command: 42 }), { home: HOME }).allow, false);
-  assert.equal(guard({ agent_type: AGENT }, { home: HOME }).allow, false);
+  assert.equal(guard({ ...bashCall("node --version"), tool_name: undefined }, { home: HOME, env: { HOME } }).allow, false);
+  assert.equal(guard(toolCall("WebFetch", { url: "https://x.example" }), { home: HOME, env: { HOME } }).allow, false);
+  assert.equal(guard(toolCall("Task", {}), { home: HOME, env: { HOME } }).allow, false);
+  assert.equal(guard(toolCall("Bash", null), { home: HOME, env: { HOME } }).allow, false);
+  assert.equal(guard(toolCall("Bash", { command: 42 }), { home: HOME, env: { HOME } }).allow, false);
+  assert.equal(guard({ agent_type: AGENT }, { home: HOME, env: { HOME } }).allow, false);
 });
 
 test("home check: an empty or relative HOME denies the agent on every tool and not anyone else; HOME equal to the home directory decides as usual", () => {
@@ -525,8 +525,8 @@ test("differential with the stacks-auditor guard: the same decision for the shar
   assert.equal(decide(`node ${E_WAF.replace("/scripts/", "/scripts/../scripts/")} status --run r1`, ctx).allow, false);
   // each guard applies to its own agent under both names and to nobody else's
   for (const [agent_type, mineApplies, theirsApplies] of [["azure-waf-reviewer", true, false], ["azure-waf-review:azure-waf-reviewer", true, false], ["stacks-auditor", false, true], ["azure-terraform-stacks:stacks-auditor", false, true], ["general-purpose", false, false]]) {
-    assert.equal(guard(bashCall("terraform apply", { agent_type }), { home: HOME }).allow === false, mineApplies, `mine for ${agent_type}`);
-    assert.equal(S.guard({ agent_type, tool_name: "Bash", tool_input: { command: "terraform apply" }, cwd: WORK }, { home: HOME }).allow === false, theirsApplies, `stacks for ${agent_type}`);
+    assert.equal(guard(bashCall("terraform apply", { agent_type }), { home: HOME, env: { HOME } }).allow === false, mineApplies, `mine for ${agent_type}`);
+    assert.equal(S.guard({ agent_type, tool_name: "Bash", tool_input: { command: "terraform apply" }, cwd: WORK }, { home: HOME, env: { HOME } }).allow === false, theirsApplies, `stacks for ${agent_type}`);
   }
 });
 
@@ -670,9 +670,13 @@ test("Read of a run folder through a link: a link inside the run that points out
   const secret = write(join(tmp("wafg-secret-"), ".ssh", "id_ed25519"), "secret");
   symlinkSync(secret, join(w, "waf-review", "r1", "collected", "innocent.txt"));
   symlinkSync(dirname(secret), join(w, "waf-review", "r1", "collected", "dir"), "dir");
+  const plain = write(join(tmp("wafg-plain-"), "notes.txt"), "not a secret by name");
+  symlinkSync(plain, join(w, "waf-review", "r1", "collected", "plain.txt"));
   const c = { cwd: w, home: HOME, env: ENV };
   assert.equal(decideFile("Read", { file_path: join(w, "waf-review", "r1", "collected", "innocent.txt") }, c).allow, false);
   assert.equal(decideFile("Read", { file_path: join(w, "waf-review", "r1", "collected", "dir", "id_ed25519") }, c).allow, false);
+  assert.equal(decideFile("Read", { file_path: join(w, "waf-review", "r1", "collected", "plain.txt") }, c).allow, false, "a link inside the run to a file outside it, with a plain name, is outside the run once resolved");
+  assert.equal(decideFile("Grep", { pattern: "x", path: join(w, "waf-review", "r1", "collected", "plain.txt") }, c).allow, false);
   assert.equal(decideFile("Grep", { pattern: "x", path: join(w, "waf-review", "r1", "collected", "dir") }, c).allow, false);
   assert.equal(decideFile("Glob", { pattern: "*", path: join(w, "waf-review", "r1", "collected", "dir") }, c).allow, false);
 });
