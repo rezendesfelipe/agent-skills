@@ -177,7 +177,7 @@ test("short values and plain literals are still detected after the reference exc
 // ---- no credential-looking literal in the files this change adds (review cycle 2, GitGuardian) ---------------
 test("no file of this change holds a credential-looking literal (build values at run time)", () => {
   const root = fileURLToPath(new URL("../../../../..", import.meta.url));
-  const places = [fileURLToPath(new URL("..", import.meta.url)), join(root, "evals"), join(root, "openspec", "changes", "add-assessment-report-skill")];
+  const places = [fileURLToPath(new URL("..", import.meta.url)), join(root, "evals"), join(root, "openspec", "changes", "archive", "2026-11-29-add-assessment-report-skill")];
   // the same shapes a secret scanner looks for in a line of any file, regardless of what the value is
   const shape = new RegExp(
     [`(?:pass(?:word|wd)|${SEC}|${TOK}|api[_-]?key|access[_-]?key|account[_-]?key|sharedaccesskey)["']?\\s*[:=]\\s*["']?[^\\s"']{3,}`, "://[^\\s\"'/]+:[^\\s\"'@]{3,}@", "Bearer\\s+[A-Za-z0-9]", "[?&]sig=[^\\s]"].join("|"),
