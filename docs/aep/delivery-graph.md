@@ -1,6 +1,6 @@
 # The AEP delivery graph
 
-This page documents how a change travels through this repository, from idea to published capability, as an explicit graph. It implements the OpenSpec change `define-aep-delivery-graph` (spec: `openspec/changes/define-aep-delivery-graph/specs/aep-delivery-graph/spec.md`; the decisions it mentions are in that change's `design.md`).
+This page documents how a change travels through this repository, from idea to published capability, as an explicit graph. It implements the OpenSpec change `define-aep-delivery-graph` (spec: `openspec/specs/aep-delivery-graph/spec.md`; the decisions it mentions are in that change's `design.md`).
 
 Related pages: [roles](roles.md), [repository protection](repository-protection.md), [engagement workspaces](engagement-workspaces.md), [context budget](context-budget.md).
 

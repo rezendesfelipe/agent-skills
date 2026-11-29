@@ -1,6 +1,6 @@
 # Engagement workspaces
 
-Part of the [delivery graph](delivery-graph.md) documentation. Spec requirement: `Engagement workspaces` in `openspec/changes/define-aep-delivery-graph/specs/aep-delivery-graph/spec.md`.
+Part of the [delivery graph](delivery-graph.md) documentation. Spec requirement: `Engagement workspaces` in `openspec/specs/aep-delivery-graph/spec.md`.
 
 ## Terms
 
