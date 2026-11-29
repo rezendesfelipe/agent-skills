@@ -5,6 +5,14 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { validateRepo } from "../src/lib/validate.mjs";
 
+// The guard, the agent file, the hook registration and the optional MCP document of the plugin azure-waf-review (OpenSpec change
+// add-azure-waf-review-agent, PR 4) are validated here too, so they run in the `npm test` of this repository: the nine operating system and
+// Node combinations of the required `test` job (the root test script lists its files, and package.json is not part of this change's scope).
+// The same files also run in the job `azure-waf-review`, through the skill's own `npm test`.
+import "../plugins/azure-waf-review/skills/azure-waf-review/test/guard.test.mjs";
+import "../plugins/azure-waf-review/skills/azure-waf-review/test/agent.test.mjs";
+import "../plugins/azure-waf-review/skills/azure-waf-review/test/mcp-doc.test.mjs";
+
 function repo(skills, agents = []) {
   const root = mkdtempSync(join(tmpdir(), "agent-skills-validate-"));
   const plugins = [...new Set(skills.map(([p]) => p))];
