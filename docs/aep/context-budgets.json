@@ -7,6 +7,7 @@
     "skill:assessment-report": { "budget": 3000 },
     "skill:azure-waf-review": { "budget": 2500 },
     "skill:architecture-diagram": { "budget": 1500 },
-    "agent:stacks-auditor": { "budget": 9000 }
+    "agent:stacks-auditor": { "budget": 9000 },
+    "agent:azure-waf-reviewer": { "budget": 12500 }
   }
 }

@@ -36,7 +36,7 @@ Sealed collector lines are `file` evidence and may be verified. A model-typed MC
 
 ## Instruction only (the code does not enforce these)
 
-A person who runs `assess.mjs render` or `assess.mjs verify` directly is not gated; the severity of non-Critical findings is not gated; `review --approve` is not enforced against an agent that is not under the guard (the guard is a later pull request of this change). Do not rely on code for these three: follow them.
+A person who runs `assess.mjs render` or `assess.mjs verify` directly is not gated; the severity of non-Critical findings is not gated; `review --approve` is not enforced against an agent that is not under the guard (the guard hook of the plugin keeps the agent `azure-waf-reviewer` from writing `collected/`, `consent.json`, `map.json`, `reverify/` and `severity-summary.json`, from running `consent`, `reverify`, `purge` and `assess.mjs render`, and from reading outside the run folder; it exists only on Claude Code, with the plugin enabled, and is a layer, not a guarantee). Do not rely on code for these three: follow them.
 
 ## What is and is not verified
 

@@ -1,6 +1,5 @@
 // Packaging of the skill azure-waf-review (spec "Skill packaging", tasks 1.1 and 3.1, 3.6): the line limit of SKILL.md, the references it
-// links, the instruction-only statement, the manual test steps, the manifest and the marketplace entry, and what PR 4 owns (no agent, no
-// hook, no .mcp.json here). Written before the implementation (red first).
+// links, the instruction-only statement, the manual test steps, the manifest and the marketplace entry, and what PR 4 added (the agent and the hook; still no .mcp.json). Written before the implementation (red first).
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
@@ -73,14 +72,14 @@ test("pillars.md holds the ids and our own short labels for the five checklists 
   for (const line of t.split("\n")) assert.ok(line.length < 400, `a line of ${line.length} characters looks like copied text`);
 });
 
-test("the plugin manifest is minimal and valid, the marketplace lists the plugin, and nothing that belongs to PR 4 exists here", () => {
+test("the plugin manifest is minimal and valid, the marketplace lists the plugin, the agent and the hook exist (PR 4) and there is no .mcp.json", () => {
   const m = JSON.parse(readFileSync(join(PLUGIN, ".claude-plugin", "plugin.json"), "utf8"));
   assert.equal(m.name, "azure-waf-review");
   assert.ok(m.description.length > 20);
-  for (const k of ["hooks", "mcpServers", "agents"]) assert.equal(m[k], undefined, `plugin.json must not declare ${k} in this pull request`);
-  assert.ok(!existsSync(join(PLUGIN, ".mcp.json")), "no .mcp.json");
-  assert.ok(!existsSync(join(PLUGIN, "hooks")), "the guard hook is PR 4");
-  assert.ok(!existsSync(join(PLUGIN, "agents")), "the agent is PR 4");
+  for (const k of ["hooks", "mcpServers", "agents"]) assert.equal(m[k], undefined, `plugin.json declares ${k} by the default folders, not inline`);
+  assert.ok(!existsSync(join(PLUGIN, ".mcp.json")), "no .mcp.json: no MCP server starts by itself");
+  assert.ok(existsSync(join(PLUGIN, "hooks", "hooks.json")), "the guard hook is PR 4");
+  assert.ok(existsSync(join(PLUGIN, "agents", "azure-waf-reviewer.md")), "the agent is PR 4");
   assert.deepEqual(readdirSync(join(PLUGIN, "skills")).sort(), ["architecture-diagram", "azure-waf-review"]);
   if (!ROOT) return;
   const mk = JSON.parse(readFileSync(join(ROOT, ".claude-plugin", "marketplace.json"), "utf8"));

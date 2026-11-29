@@ -1,0 +1,98 @@
+{
+  "description": "Guard for the azure-waf-reviewer subagent: allows a short list of read-only shapes (Bash), two files (Write, Edit), the current run folder and the skill folders (Read, Grep, Glob) and one MCP server with an exact tool list, for that agent only. For every other agent and for the main conversation it does nothing. onFailure block: a guard that cannot start blocks every matched call of the session, so enable this plugin only in the audit distro or profile (README, Hook failure mode).",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/hooks/azure-waf-reviewer-guard.mjs"
+            ],
+            "onFailure": "block"
+          }
+        ]
+      },
+      {
+        "matcher": "Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/hooks/azure-waf-reviewer-guard.mjs"
+            ],
+            "onFailure": "block"
+          }
+        ]
+      },
+      {
+        "matcher": "Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/hooks/azure-waf-reviewer-guard.mjs"
+            ],
+            "onFailure": "block"
+          }
+        ]
+      },
+      {
+        "matcher": "Read",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/hooks/azure-waf-reviewer-guard.mjs"
+            ],
+            "onFailure": "block"
+          }
+        ]
+      },
+      {
+        "matcher": "Grep",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/hooks/azure-waf-reviewer-guard.mjs"
+            ],
+            "onFailure": "block"
+          }
+        ]
+      },
+      {
+        "matcher": "Glob",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/hooks/azure-waf-reviewer-guard.mjs"
+            ],
+            "onFailure": "block"
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__azure-waf__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/hooks/azure-waf-reviewer-guard.mjs"
+            ],
+            "onFailure": "block"
+          }
+        ]
+      }
+    ]
+  }
+}

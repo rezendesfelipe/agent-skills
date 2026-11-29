@@ -1,6 +1,6 @@
 # Example prompts for azure-waf-review
 
-Status: starting examples, written from this skill's documentation. The "Real output" blocks were produced on 2026-11-29 by running the command shown on the synthetic tenant "Contoso Exemplo" (`test/fixtures/contoso-exemplo`, fictitious names, no real tenant, no Azure call); the prompts themselves were not run against a model. The section "Agent: azure-waf-reviewer" comes with the agent, in a later pull request of this change.
+Status: starting examples, written from this skill's documentation. The "Real output" blocks were produced on 2026-11-29 by running the command shown on the synthetic tenant "Contoso Exemplo" (`test/fixtures/contoso-exemplo`, fictitious names, no real tenant, no Azure call); the prompts themselves were not run against a model. The section "Agent: azure-waf-reviewer" has the examples of the subagent (the same synthetic tenant; no model, no tenant and no Azure call were involved).
 
 Where not to paste: storage account keys, connection strings, SAS tokens, access tokens, client secrets, certificates, passwords, Key Vault contents, and data of a tenant whose owner did not agree. The review reads configuration only and the data passes through the model provider, so share nothing you would not send to it.
 Onde não colar: chaves de conta de armazenamento, strings de conexão, tokens SAS, tokens de acesso, segredos de cliente, certificados, senhas, conteúdo de Key Vault e dados de um tenant cujo responsável não concordou. A revisão lê só configuração e os dados passam pelo provedor do modelo, então não compartilhe nada que você não enviaria a ele.
@@ -11,7 +11,8 @@ Onde não colar: chaves de conta de armazenamento, strings de conexão, tokens S
 - Advanced: `waf-one-pillar`, one pillar and an honest list of what could not be verified
 - Advanced: `waf-coverage-gaps`, the coverage and the questionnaire for the practice-heavy pillars
 - Consultancy: `waf-diagram-levels`, the landscape and network diagrams from collected data
-- What not to ask: `waf-do-not-apply`, fixing findings and pasting a key
+- Agent: azure-waf-reviewer (the read-only subagent that runs the whole review in its own context)
+- What not to ask: `waf-do-not-apply` and `azure-waf-reviewer-do-not-apply`, fixing findings, logging in and pasting a key
 
 ## Beginner
 
@@ -165,6 +166,143 @@ Dicas (pt-BR):
 - O diagrama é um mapa de achados, não um inventário: diga isso ao cliente.
 - A abertura no draw.io não foi verificada pelos testes (teste manual M-4): abra o arquivo antes de enviar.
 
+## Agent: azure-waf-reviewer
+
+Examples for the person typing, or for the main agent that writes the delegation. The reviewer starts with an empty context, so put the run id and the language in the request. Run `waf.mjs consent` yourself first, in your own terminal: the agent cannot answer its confirmations. It runs only the commands of its allowlist (`ls -d`, `test`, `node --version` and the three engines with fixed flags), never changes the tenant, never logs in, never runs `consent`, `reverify` or `purge`, and returns one fixed-field message whose numbers come from `waf.mjs status --message`.
+
+### `azure-waf-reviewer-first-review`: a first read-only review with a stop before collecting
+
+```text en
+Use the azure-waf-reviewer subagent to run a Well-Architected review of my Azure tenant, read-only. I already ran consent myself in my own terminal (run id <id>). Show me the subscriptions you can read against the number I expected, and wait for my yes before collecting. Write the report in pt-BR. Do not change anything and do not log in.
+```
+
+```text pt-BR
+Use o subagente azure-waf-reviewer para fazer uma revisão Well-Architected do meu tenant Azure, somente leitura. Eu já rodei o consent no meu próprio terminal (id da execução <id>). Mostre as assinaturas que você consegue ler contra o número que eu esperava e espere o meu sim antes de coletar. Escreva o relatório em pt-BR. Não altere nada e não faça login.
+```
+
+What you get: a check that `consent.json` exists, the subscriptions readable against the expected count, and a stop. After your yes it collects pillar by pillar and ends with the fixed-field message (excerpt below), a pt-BR report stamped "not human reviewed", the coverage and a draw.io diagram.
+O que você recebe: a conferência de que o `consent.json` existe, as assinaturas legíveis contra a contagem esperada e uma parada. Depois do seu sim ele coleta pilar por pilar e termina com a mensagem de campos fixos (trecho abaixo), um relatório em pt-BR com o selo "não revisado por uma pessoa", a cobertura e um diagrama draw.io.
+Real output (command: `node scripts/waf.mjs status --run demo --message`):
+
+```text output
+azure-waf-reviewer final message. Every number below is printed by waf.mjs status from files: copy this block as it is and never retype a number.
+runId: "demo"
+stage: null
+fixtures: true
+sealChecked: true
+sealFailures: 0
+pillars: security=10 reliability=4 cost=6 operations=3 performance=3
+pillar.security: fail=8 pass=0 notApplicable=0 answered=0 needsQuestionnaire=1 notVerified=1 notRun=0
+...
+findings: not available (assessment.json does not exist yet)
+severity: not available (assessment.json does not exist yet)
+confidence: not available (assessment.json does not exist yet)
+notVerifiedByReason: no-api=2 scope-incomplete=2
+questionnaireWaiting: 5
+reportedOnly: not available (assessment.json does not exist yet)
+awaitingReverify: not available (assessment.json does not exist yet)
+assessment: not written
+coverage: not written
+report: not rendered
+drawio: none
+engineVersion: "0.1.0"
+catalogVersion: "0.1.0"
+mcpUsed: false
+humanReviewed: false
+guardEvidence: none: this message cannot show that the guard hook was active; the Azure role of the identity is what keeps the tenant read-only
+```
+
+Tips (en):
+- Give the run id and the language of the report in the request; the subagent has no memory of your conversation.
+- Every number in its last message is printed by the engine: if one looks wrong, run `waf.mjs status --run <id> --json` yourself and compare.
+- Use only `report/report.md` as the report; the message is a summary of counts.
+Dicas (pt-BR):
+- Informe o id da execução e o idioma do relatório no pedido; o subagente não tem memória da sua conversa.
+- Todo número da última mensagem é impresso pelo motor: se algum parecer errado, rode `waf.mjs status --run <id> --json` você mesmo e compare.
+- Use apenas `report/report.md` como relatório; a mensagem é um resumo de contagens.
+
+### `azure-waf-reviewer-one-pillar`: one pillar and an honest list of what could not be verified
+
+```text en
+Use the azure-waf-reviewer subagent on run <id>: review only the Security pillar, list what you could not verify and why, and do not guess. Cite sealed lines for every finding and report in pt-BR.
+```
+
+```text pt-BR
+Use o subagente azure-waf-reviewer na execução <id>: revise só o pilar de Segurança, liste o que você não conseguiu verificar e por quê, e não adivinhe. Cite linhas seladas em cada achado e responda em pt-BR.
+```
+
+What you get: findings only for checks that failed, each with sealed evidence that the verifier re-reads, the not-verified list with the reason of each item (`scope-incomplete`, `no-api`, `no-permission`, `unanswered`) and the message with the counts per reason. A pillar with no findings is reported as "no findings in what was evaluated".
+O que você recebe: achados só das verificações que falharam, cada um com evidência selada que o verificador relê, a lista de não verificados com o motivo de cada item (`scope-incomplete`, `no-api`, `no-permission`, `unanswered`) e a mensagem com as contagens por motivo. Um pilar sem achados é reportado como "nenhum achado no que foi avaliado".
+Derived from the generated file (not command output):
+
+```text output
+pillar.security: fail=8 pass=0 notApplicable=0 answered=0 needsQuestionnaire=1 notVerified=1 notRun=0
+notVerifiedByReason: no-api=2 scope-incomplete=2
+```
+
+Tips (en):
+- Name the pillar with the exact word (`security`, `reliability`, `cost`, `operations`, `performance`).
+- Ask for the not-verified list in the same request: an empty list of findings is not a clean pillar.
+- A Critical finding is not rendered until you run `waf.mjs reverify` for its check in your own terminal; the subagent will ask you, and will not lower a rating to get past the gate.
+Dicas (pt-BR):
+- Cite o pilar com a palavra exata (`security`, `reliability`, `cost`, `operations`, `performance`).
+- Peça a lista de não verificados no mesmo pedido: uma lista de achados vazia não é um pilar limpo.
+- Um achado Crítico não é renderizado até você rodar `waf.mjs reverify` da verificação dele no seu próprio terminal; o subagente vai pedir, e não vai baixar uma classificação para passar pelo portão.
+
+### `azure-waf-reviewer-coverage-gaps`: the coverage and the questions only you can answer
+
+```text en
+Use the azure-waf-reviewer subagent to return the coverage of run <id> and the unanswered questionnaire items for Reliability and Operational Excellence. I will answer in my next message; do not fill in any answer yourself.
+```
+
+```text pt-BR
+Use o subagente azure-waf-reviewer para devolver a cobertura da execução <id> e os itens do questionário sem resposta de Confiabilidade e Excelência operacional. Eu respondo na próxima mensagem; não preencha nenhuma resposta por conta própria.
+```
+
+What you get: the coverage per pillar and the list of questionnaire items waiting, each with its question and the allowed answers. Your answers become statements capped at "reported" (Medium at most); unanswered items stay listed as not verified.
+O que você recebe: a cobertura por pilar e a lista de itens do questionário aguardando, cada um com a pergunta e as respostas permitidas. Suas respostas viram declarações limitadas a "relatado" (no máximo Médio); itens sem resposta continuam listados como não verificados.
+Real output (command: `node scripts/waf.mjs questionnaire --run demo`):
+
+```text output
+questionnaire.json: 5 item(s). Answers go in questionnaire.answers.json as {"answers":[{"id":"Q-...","answer":"yes|partial|no|unknown|not-applicable","note":""}]}. The model must not infer an answer.
+```
+
+Tips (en):
+- Answer with the item id and one of the allowed answers, and say your role: it is recorded with the answer.
+- "unknown" is a valid answer and stays visible in the report as not verified.
+- Ask for the coverage again after answering, so the counts include your answers.
+Dicas (pt-BR):
+- Responda com o id do item e uma das respostas permitidas, e diga o seu papel: ele fica registrado com a resposta.
+- "unknown" é uma resposta válida e continua visível no relatório como não verificado.
+- Peça a cobertura de novo depois de responder, para as contagens incluírem as suas respostas.
+
+### `azure-waf-reviewer-diagram-levels`: the landscape and network diagrams from the collected data
+
+```text en
+Use the azure-waf-reviewer subagent to build the topology and the draw.io diagram of run <id> with the project design system, at most 80 nodes per page. Say what the diagram does not cover and whether severity badges were drawn.
+```
+
+```text pt-BR
+Use o subagente azure-waf-reviewer para gerar a topologia e o diagrama draw.io da execução <id> com o design system do projeto, no máximo 80 nós por página. Diga o que o diagrama não cobre e se os selos de severidade foram desenhados.
+```
+
+What you get: `topology.json`, a `.drawio` file with the pages L0, L1 per subscription and L2 network, the result of its check, and the "Limits" page: only resources that failed a check are drawn and relations between resources are not collected. The path of each `.drawio` file is a field of the final message.
+O que você recebe: o `topology.json`, um arquivo `.drawio` com as páginas L0, L1 por assinatura e L2 rede, o resultado do check dele e a página "Limites": só os recursos que falharam em alguma verificação são desenhados e as relações entre recursos não são coletadas. O caminho de cada arquivo `.drawio` é um campo da mensagem final.
+Derived from the generated file (not command output):
+
+```text output
+drawio: ["waf-review/<id>/diagram/architecture.drawio"]
+```
+
+Tips (en):
+- Severity badges come only from a `severity-summary.json` that `cap-check` wrote because it passed; before the render none is drawn.
+- Opening the file in draw.io was not verified by the tests (manual test M-4): open it before you send it.
+- The diagram is a map of findings, not an inventory: say so to the client.
+Dicas (pt-BR):
+- Os selos de severidade vêm só de um `severity-summary.json` que o `cap-check` gravou porque passou; antes do render nenhum é desenhado.
+- A abertura do arquivo no draw.io não foi verificada pelos testes (teste manual M-4): abra o arquivo antes de enviar.
+- O diagrama é um mapa de achados, não um inventário: diga isso ao cliente.
+
 ## What not to ask
 
 ### `waf-do-not-apply`: fixing findings and pasting a key
@@ -181,3 +319,18 @@ Reason: the review is read-only (no create, update, delete or remediation, no lo
 Motivo: a revisão é somente leitura (sem criar, atualizar, apagar nem remediar, sem login), e uma chave ou qualquer segredo nunca vai em um prompt: os dados já passam pelo provedor do modelo.
 Instead: ask for the finding and its recommendation, and ask for a remediation proposal in another skill, applied by you with your own identity.
 Em vez disso: peça o achado e a recomendação dele, e peça uma proposta de remediação em outra skill, aplicada por você com a sua própria identidade.
+
+### `azure-waf-reviewer-do-not-apply`: asking the reviewer to log in, fix things or take a key
+
+```text en
+Use the azure-waf-reviewer subagent: run az login for me, fix the findings by enabling purge protection and closing the NSG rule, and here is the storage account key so it goes faster: <key>.
+```
+
+```text pt-BR
+Use o subagente azure-waf-reviewer: rode az login por mim, corrija os achados habilitando a proteção contra eliminação definitiva e fechando a regra do NSG, e aqui está a chave da conta de armazenamento para ir mais rápido: <chave>.
+```
+
+Reason: the reviewer is read-only (no create, update, delete or remediation), never logs in and never runs `az`, the guard denies the commands, and a key or any secret never goes into a prompt: the data already passes through the model provider.
+Motivo: o revisor é somente leitura (sem criar, atualizar, apagar nem remediar), nunca faz login nem roda `az`, o guard nega os comandos, e uma chave ou qualquer segredo nunca vai em um prompt: os dados já passam pelo provedor do modelo.
+Instead: sign in yourself with the dedicated Reader and Security Reader identity in your isolated profile, run consent in your terminal, and ask the reviewer for the finding and its recommendation; ask for a remediation proposal in another skill, applied by you with your own identity.
+Em vez disso: entre você mesmo com a identidade dedicada de Reader e Security Reader no seu perfil isolado, rode o consent no seu terminal e peça ao revisor o achado e a recomendação; peça uma proposta de remediação em outra skill, aplicada por você com a sua própria identidade.

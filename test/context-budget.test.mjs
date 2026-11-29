@@ -156,6 +156,7 @@ test("measuring a copy of the committed catalog with CRLF line endings gives the
     "plugins/azure-waf-review/skills/azure-waf-review/SKILL.md",
     "plugins/azure-waf-review/skills/architecture-diagram/SKILL.md",
     "plugins/azure-terraform-stacks/agents/stacks-auditor.md",
+    "plugins/azure-waf-review/agents/azure-waf-reviewer.md",
     "docs/aep/context-budgets.json",
   ])
     copy(rel);
