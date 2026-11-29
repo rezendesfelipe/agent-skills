@@ -4,11 +4,13 @@
 //
 // What this file checks:
 //   1. each script, started by real path, a link to the file, a chain of links, a link to its folder, a relative path and a path with a
-//      space and non-ASCII letters, prints the same output and exits with the same code. `--preserve-symlinks-main` is tried only on the
-//      fixture builder: with that flag node resolves a module's siblings from the link's folder, so the four scripts that read their
-//      neighbours (../src, vendor/) cannot work through a link by node's own rule, whatever the entry condition is;
+//      space and non-ASCII letters, prints the same output and exits with the same code. `--preserve-symlinks-main` through a link is tried
+//      on delivery-check and the fixture builder, which import no sibling file. With that flag node resolves a module's siblings from
+//      the link's folder, so context-budget and deterministic (ERR_MODULE_NOT_FOUND) and vendor-yaml (its vendor/ folder is not found:
+//      it fails loudly, exit 1) cannot run through a link whatever the entry condition is;
 //   2. a tampered vendored file makes `vendor-yaml.mjs verify` exit 1 through a link too;
-//   3. importing a script runs nothing; an unresolvable `process.argv[1]` (set, but not a file) runs `main` (Q3 = A);
+//   3. importing a script runs nothing; an unresolvable `process.argv[1]` (set, but not a file: a typo, or "-" for `node -` with the
+//      script on stdin) runs `main` (Q3 = A, approved); so `echo "import(...)" | node -` runs the main of the script it imports;
 //   4. the scan: no .mjs outside tests, mutants and vendor/ compares `process.argv[1]` or calls `argv.at(` except in the one `isMain` line.
 // LIMIT: the scan is a TEXT scan (`process["argv"][1]` or a built string defeats it); the behavior tests above are the control.
 // A link that cannot be created (Windows without the right) skips that case with the reason. Windows, macOS and Node 20 were not run.
@@ -34,7 +36,7 @@ const link = (target, path) => { try { symlinkSync(target, path); return null; }
 
 // `args` and `cwd` give an output that does not change between runs. `expect` is the exit code of the real-path run.
 const SCRIPTS = [
-  { name: "delivery-check", file: "scripts/delivery-check.mjs", code: 1, setup: (d) => { mkdirSync(join(d, "openspec/changes/c"), { recursive: true }); writeFileSync(join(d, "openspec/changes/c/tasks.md"), "- [ ] 1.1 open\n"); }, args: (d) => ["tasks", "c", "--root", d] },
+  { name: "delivery-check", preserve: true, file: "scripts/delivery-check.mjs", code: 1, setup: (d) => { mkdirSync(join(d, "openspec/changes/c"), { recursive: true }); writeFileSync(join(d, "openspec/changes/c/tasks.md"), "- [ ] 1.1 open\n"); }, args: (d) => ["tasks", "c", "--root", d] },
   { name: "context-budget", file: "scripts/context-budget.mjs", code: 0, cwd: ROOT, args: () => [] },
   { name: "vendor-yaml", file: `${STACKS}/scripts/vendor-yaml.mjs`, code: 0, cwd: join(ROOT, STACKS), args: () => ["verify"] },
   { name: "deterministic", file: "plugins/assessment-report/skills/assessment-report/evals/deterministic.mjs", code: 0, cwd: ROOT, args: () => [] },
@@ -58,6 +60,7 @@ for (const s of SCRIPTS) {
       if (skip) return t.skip(skip);
       same("link to the file", run([l1, ...args], cwd));
       same("chain of links", run([l2, ...args], cwd));
+      if (s.preserve) same("--preserve-symlinks-main, chain", run(["--preserve-symlinks-main", l2, ...args], cwd));
       // a link to the folder, and a name with a space and non-ASCII letters
       const dl = join(d, "dir link é");
       link(dirname(real), dl);
@@ -130,6 +133,11 @@ test("importing a script runs nothing; an argv[1] that is set but not a file run
       const odd = run(["--input-type=module", "-e", `await import(${JSON.stringify(url)})`, join(d, "does-not-exist")], cwd);
       assert.ok(odd.out.length + odd.err.length > 0, `${s.name}: argv[1] is not a file, main must run`);
     }
+    // `node -` (script on stdin): argv[1] is "-", not a file, so main runs (Q3 = A); context-budget only reads
+    const cb = SCRIPTS.find((x) => x.name === "context-budget");
+    const stdin = spawnSync(process.execPath, ["-"], { cwd: ROOT, encoding: "utf8", input: `import(${JSON.stringify(pathToFileURL(join(ROOT, cb.file)).href)});\n` });
+    assert.equal(stdin.status, 0);
+    assert.equal(stdin.stdout, run([join(ROOT, cb.file)], ROOT).out, "node - : main of the imported script must run");
   } finally { rmSync(d, { recursive: true, force: true }); }
 });
 
@@ -177,6 +185,7 @@ test("build.mjs (the fixture builder, which writes files) runs through a link, a
 
 // ---- the scan ----
 const SKIP_DIRS = new Set(["node_modules", ".git", "vendor"]);
+const SKIP_PATHS = new Set([".claude/worktrees"]); // checkouts of other branches, not this tree
 const OLD = /process\s*\.\s*argv\s*\[\s*1\s*\]|argv\s*\.\s*at\s*\(/;
 
 /** [{file, line}] for each .mjs under `root` that uses the old pattern outside the IS_MAIN line. */
@@ -184,7 +193,7 @@ export function scanScripts(root) {
   const bad = [];
   const walk = (dir) => {
     for (const e of readdirSync(dir, { withFileTypes: true })) {
-      if (e.isDirectory()) { if (!SKIP_DIRS.has(e.name) && !e.name.startsWith(".")) walk(join(dir, e.name)); continue; } // shortcut: dot folders (.git, .claude/worktrees) are not scanned; a tracked .mjs there is not seen, move it or extend the walk
+      if (e.isDirectory()) { const sub = join(dir, e.name); if (!SKIP_DIRS.has(e.name) && !SKIP_PATHS.has(relative(root, sub).split("\\").join("/"))) walk(sub); continue; }
       if (!e.name.endsWith(".mjs") || e.name.endsWith(".test.mjs") || e.name.startsWith("mutants-")) continue;
       const file = join(dir, e.name);
       readFileSync(file, "utf8").replace(/\r\n/g, "\n").split("\n").forEach((raw, i) => {
@@ -205,10 +214,12 @@ test("scan: no script compares process.argv[1] or calls argv.at( outside the isM
   }
 });
 
-test("scan on planted files: the old line, argv.at( and a drifted copy fail; the canonical line, tests, vendor/ and comments pass", () => {
+test("scan on planted files: the old line, argv.at( and a drifted copy fail; the canonical line, tests, vendor/, worktrees and comments pass; a dot folder is scanned", () => {
   const d = tmp();
   try {
     mkdirSync(join(d, "vendor"));
+    mkdirSync(join(d, ".github"));
+    mkdirSync(join(d, ".claude/worktrees/w"), { recursive: true });
     const put = (n, t) => writeFileSync(join(d, n), t);
     put("old.mjs", 'if (process.argv[1] === fileURLToPath(import.meta.url)) main();\n');
     put("at.mjs", "const a = process.argv.at(1);\n");
@@ -217,7 +228,9 @@ test("scan on planted files: the old line, argv.at( and a drifted copy fail; the
     put("ok.test.mjs", "process.argv[1];\n");
     put("mutants-x.mjs", "process.argv[1];\n");
     put("vendor/v.mjs", "process.argv[1];\n");
-    assert.deepEqual(scanScripts(d).map((v) => v.file).sort(), ["at.mjs", "drift.mjs", "old.mjs"]);
+    put(".github/dot.mjs", "process.argv[1];\n");
+    put(".claude/worktrees/w/other.mjs", "process.argv[1];\n");
+    assert.deepEqual(scanScripts(d).map((v) => v.file).sort(), [".github/dot.mjs", "at.mjs", "drift.mjs", "old.mjs"]);
     assert.ok(existsSync(join(d, "ok.mjs")));
   } finally { rmSync(d, { recursive: true, force: true }); }
 });
