@@ -150,12 +150,12 @@ function treePage(ctx, level) {
   while (K + A.extra > NODE_CAP) { K--; A = analyse(K); }
   const page = new Page(`${level.id} · ${cut(level.title, 40)}`);
   if (!K) { page.empty = true; return page; }
-  const tree = (n) => ({ n, children: kidsIn.get(n.id).filter((c) => A.inc.has(c.id)).map(tree), more: A.lost.get(n.id) ?? 0 });
+  const tree = (n) => ({ n, children: kidsIn.get(n.id).filter((c) => A.inc.has(c.id)).map(tree), lost: A.lost.get(n.id) ?? 0 });
   const top = roots.filter((n) => A.inc.has(n.id)).map(tree);
   // expand "+N more" as a pseudo child so the layout treats it like a leaf
-  const withMore = (t) => { t.children.forEach(withMore); if (t.more) t.children.push({ more: t.more, key: `${t.n.id}|more`, children: [] }); };
+  const withMore = (t) => { t.children.forEach(withMore); if (t.lost) t.children.push({ isMore: true, more: t.lost, key: `${t.n.id}|more`, children: [] }); };
   top.forEach(withMore);
-  if (A.rootLost) top.push({ more: A.rootLost, key: "root|more", children: [] });
+  if (A.rootLost) top.push({ isMore: true, more: A.rootLost, key: "root|more", children: [] });
   const memo = new Map();
   const measure = (t) => {
     if (memo.has(t)) return memo.get(t);
@@ -176,9 +176,9 @@ function treePage(ctx, level) {
   const place = (t, x0, y0) => {
     const m = measure(t);
     const x = x0 + snap((m.w - NW) / 2);
-    const isRoot = t.n && (parentIn.get(t.n.id) === null);
+    const isRoot = !t.isMore && parentIn.get(t.n.id) === null;
     let cell;
-    if (t.more) cell = moreCell(ctx, page, `${page.name}|${t.key}`, t.more, "nodes", ctx.tx.more(t.more), { x, y: y0, w: NW, h: NH });
+    if (t.isMore) cell = moreCell(ctx, page, `${page.name}|${t.key}`, t.more, "nodes", ctx.tx.more(t.more), { x, y: y0, w: NW, h: NH });
     else cell = nodeCell(ctx, page, t.n, { x, y: y0, w: NW, h: NH, hi: isRoot });
     cellOf.set(t, cell);
     let cy = y0 + NH + VG;
@@ -196,10 +196,10 @@ function treePage(ctx, level) {
   page.bottom = 70 + maxH;
   // hierarchy connectors, then the topology's own edges between drawn nodes
   const contain = [];
-  const walk = (t) => { for (const c of t.children) { contain.push({ from: t.n?.id ?? t.key, to: c.n?.id ?? c.key, kind: "contains", sourceCell: cellOf.get(t).id, targetCell: cellOf.get(c).id }); walk(c); } };
+  const walk = (t) => { for (const c of t.children) { contain.push({ from: t.isMore ? t.key : t.n.id, to: c.isMore ? c.key : c.n.id, kind: "contains", sourceCell: cellOf.get(t).id, targetCell: cellOf.get(c).id }); walk(c); } };
   top.forEach(walk);
   let dropped = edgeCells(ctx, page, contain, true);
-  const idCell = new Map([...cellOf].filter(([t]) => t.n).map(([t, c]) => [t.n.id, c.id]));
+  const idCell = new Map([...cellOf].filter(([t]) => !t.isMore).map(([t, c]) => [t.n.id, c.id]));
   const own = P.edges.filter((e) => idCell.has(e.from) && idCell.has(e.to)).map((e) => ({ ...e, sourceCell: idCell.get(e.from), targetCell: idCell.get(e.to) }));
   dropped += edgeCells(ctx, page, own);
   if (dropped) ctx.notes.push(`${page.name}: ${dropped} edge(s) beyond the cap of ${EDGE_CAP} are not drawn`);
@@ -363,16 +363,22 @@ function limitsPage(ctx, notCovered) {
   return page;
 }
 
+/**
+ * Labels have html=1, so draw.io renders what the attribute holds as HTML. Every text that comes from data is therefore escaped for HTML first
+ * (& < >) and only then for XML: `<img src=...>` in a resource name is shown as text and never fetched. The generator writes no tag of its own.
+ */
+const html = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
 function cellXml(c) {
   if (c.edge) {
-    return `        <mxCell id="${c.id}" value="${esc(c.label)}" style="${c.style}" edge="1" parent="${c.parent}" source="${c.source}" target="${c.target}">\n          <mxGeometry relative="1" as="geometry" />\n        </mxCell>`;
+    return `        <mxCell id="${c.id}" value="${esc(html(c.label))}" style="${c.style}" edge="1" parent="${c.parent}" source="${c.source}" target="${c.target}">\n          <mxGeometry relative="1" as="geometry" />\n        </mxCell>`;
   }
   const geo = `<mxGeometry x="${snap(c.x)}" y="${snap(c.y)}" width="${snap(c.w)}" height="${snap(c.h)}" as="geometry" />`;
   if (c.attrs && Object.keys(c.attrs).length) {
-    const attrs = Object.entries(c.attrs).map(([k, v]) => ` ${k}="${esc(v)}"`).join("");
-    return `        <UserObject id="${c.id}" label="${esc(c.label)}"${attrs}>\n          <mxCell style="${c.style}" vertex="1" parent="${c.parent}">\n            ${geo}\n          </mxCell>\n        </UserObject>`;
+    const attrs = Object.entries(c.attrs).map(([k, v]) => ` ${k}="${esc(k === "tooltip" ? html(v) : v)}"`).join("");
+    return `        <UserObject id="${c.id}" label="${esc(html(c.label))}"${attrs}>\n          <mxCell style="${c.style}" vertex="1" parent="${c.parent}">\n            ${geo}\n          </mxCell>\n        </UserObject>`;
   }
-  return `        <mxCell id="${c.id}" value="${esc(c.label)}" style="${c.style}" vertex="1" parent="${c.parent}">\n          ${geo}\n        </mxCell>`;
+  return `        <mxCell id="${c.id}" value="${esc(html(c.label))}" style="${c.style}" vertex="1" parent="${c.parent}">\n          ${geo}\n        </mxCell>`;
 }
 
 export function untouched(text) {
@@ -393,6 +399,17 @@ export function buildDiagram(topology, opts = {}) {
   const tp = themeProblems(tokens);
   if (tp.length) throw new Error(`the theme is refused:\n${tp.map((m) => `  - ${m}`).join("\n")}`);
   if (opts.lang && !TEXT[opts.lang]) throw new Error(`unknown language ${opts.lang}`);
+  // severity: true (the caller validated the source) or { counts, note }: badges the counts do not support are dropped and reported
+  let dropped = 0;
+  if (opts.severity && typeof opts.severity === "object") {
+    const counts = opts.severity.counts ?? {};
+    topology = { ...topology, nodes: topology.nodes.map((n) => {
+      if (!n.badges) return n;
+      const keep = n.badges.filter((b) => b.kind !== "severity" || (counts[b.severity] > 0 && b.count <= counts[b.severity]));
+      dropped += n.badges.length - keep.length;
+      return { ...n, badges: keep };
+    }) };
+  }
   const ctx = new Ctx(topology, { lang: "en", severity: false, armIds: false, ...opts }, tokens);
   const pages = [];
   const hasSevBadges = topology.nodes.some((n) => (n.badges ?? []).some((b) => b.kind === "severity" && b.count > 0));
@@ -416,7 +433,8 @@ export function buildDiagram(topology, opts = {}) {
   for (const p of pages) { ctx.badgesDrawnOnPage = p.sev; furniture(ctx, p.page, p.title); }
   if (topology.notCovered?.length) pages.push({ page: limitsPage(ctx, topology.notCovered), title: topology.title, sev: false });
   if (hasSevBadges && !ctx.opts.severity) ctx.notes.push(`severity badges omitted${opts.severityReason ? `: ${opts.severityReason}` : ": no validated severity source was given"}`);
-  else if (hasSevBadges) ctx.notes.push("severity badges drawn from the validated severity summary");
+  else if (hasSevBadges) ctx.notes.push(opts.severity?.note ?? "severity badges drawn (the caller validated the severity source)");
+  if (dropped) ctx.notes.push(`${dropped} severity badge(s) of the topology do not match the summary and were not drawn`);
   const t = tokens;
   const diagrams = pages.map(({ page }, i) => {
     const body = page.cells.map(cellXml).join("\n");

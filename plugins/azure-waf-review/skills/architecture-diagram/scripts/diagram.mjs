@@ -55,18 +55,35 @@ function readJson(file, what) {
   try { return JSON.parse(text.replace(/^﻿/, "")); } catch (e) { throw new Usage(`${what} ${file} is not valid JSON: ${e.message}`); }
 }
 
-/** Whether the severity source is valid: both files given, readable, and the recorded hash equals the SHA-256 of assessment.json. */
-function severitySource(args) {
+const SEVERITIES = ["Critical", "High", "Medium", "Low", "Info"];
+/**
+ * Whether the severity source may be used, and exactly what was checked: both files given and readable; the summary's assessmentSha256 equals the
+ * SHA-256 of assessment.json; its run id equals the run id of the topology (when the topology records one); its counts equal the counts of the
+ * severities in assessment.json, and so does each finding it lists. A topology badge that the counts do not support is dropped by the generator.
+ */
+function severitySource(args, topology) {
+  const no = (reason) => ({ ok: false, reason });
   const s = args["severity-summary"], a = args.assessment;
-  if (!s && !a) return { ok: false, reason: "no severity summary was given" };
-  if (!s || !a) return { ok: false, reason: "both --severity-summary and --assessment are needed" };
-  if (!existsSync(s)) return { ok: false, reason: "the severity summary file does not exist (cap-check did not pass, or has not run)" };
-  if (!existsSync(a)) return { ok: false, reason: "assessment.json does not exist" };
-  let sum;
-  try { sum = JSON.parse(readFileSync(s, "utf8")); } catch { return { ok: false, reason: "the severity summary cannot be read" }; }
-  if (typeof sum?.assessmentSha256 !== "string") return { ok: false, reason: "the severity summary records no assessment hash" };
-  if (sum.assessmentSha256 !== sha(readFileSync(a))) return { ok: false, reason: "its recorded hash differs from assessment.json (the assessment changed after cap-check, or cap-check was refused)" };
-  return { ok: true };
+  if (!s && !a) return no("no severity summary was given");
+  if (!s || !a) return no("both --severity-summary and --assessment are needed");
+  if (!existsSync(s)) return no("the severity summary file does not exist (cap-check did not pass, or has not run)");
+  if (!existsSync(a)) return no("assessment.json does not exist");
+  let sum, asm, bytes;
+  try { sum = JSON.parse(readFileSync(s, "utf8")); } catch { return no("the severity summary cannot be read"); }
+  try { bytes = readFileSync(a); asm = JSON.parse(bytes.toString("utf8")); } catch { return no("assessment.json cannot be read"); }
+  if (typeof sum?.assessmentSha256 !== "string") return no("the severity summary records no assessment hash");
+  if (sum.assessmentSha256 !== sha(bytes)) return no("its recorded hash differs from assessment.json (the assessment changed after cap-check, or cap-check was refused)");
+  const topoRun = topology?.source?.runId;
+  if (topoRun !== undefined && sum.runId !== topoRun) return no(`its run id (${JSON.stringify(sum.runId ?? null)}) is not the run id of the topology (${JSON.stringify(topoRun)})`);
+  const findings = Array.isArray(asm?.findings) ? asm.findings : [];
+  const recount = Object.fromEntries(SEVERITIES.map((k) => [k, findings.filter((f) => f?.severity === k).length]));
+  if (SEVERITIES.some((k) => sum.counts?.[k] !== recount[k])) return no("its counts differ from the severities in assessment.json");
+  if (Array.isArray(sum.findings)) {
+    const by = new Map(findings.map((f) => [f?.id, f?.severity]));
+    if (sum.findings.length !== findings.length || sum.findings.some((f) => by.get(f?.id) !== f?.severity)) return no("the findings it lists differ from the severities in assessment.json");
+  }
+  const checked = `hash of assessment.json, run id ${topoRun === undefined ? "(not checked: the topology records none)" : JSON.stringify(topoRun)}, counts per severity`;
+  return { ok: true, counts: recount, note: `severity badges drawn: the summary matches by ${checked}` };
 }
 
 function findDrawio() {
@@ -110,8 +127,8 @@ function cmdBuild(args) {
     process.exitCode = 1;
     return;
   }
-  const sev = severitySource(args);
-  const r = buildDiagram(topology, { lang: args.lang ?? "en", severity: sev.ok, severityReason: sev.reason, armIds: Boolean(args["arm-ids"]) });
+  const sev = severitySource(args, topology);
+  const r = buildDiagram(topology, { lang: args.lang ?? "en", severity: sev.ok ? { counts: sev.counts, note: sev.note } : false, severityReason: sev.reason, armIds: Boolean(args["arm-ids"]) });
   const bad = checkDiagram(r.xml, { armIds: Boolean(args["arm-ids"]) });
   if (bad.length) { console.error(`The generated file fails its own check (${bad.length}); nothing was written:\n${bad.slice(0, 20).map((m) => `  - ${m}`).join("\n")}`); process.exitCode = 1; return; }
   mkdirSync(dirname(out), { recursive: true });

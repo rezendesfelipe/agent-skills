@@ -70,7 +70,8 @@ test("build refuses to overwrite a file that is not a generated diagram, unless 
 test("severity badges: omitted without a severity summary, omitted when its recorded hash differs from assessment.json, drawn when it matches", () => {
   const dir = tmp();
   const assessment = join(dir, "assessment.json");
-  writeFileSync(assessment, '{"findings":[]}\n');
+  const findings = [{ id: "F-001", severity: "Critical" }, { id: "F-002", severity: "High" }, { id: "F-003", severity: "High" }];
+  writeFileSync(assessment, `${JSON.stringify({ findings })}\n`);
   const sha = createHash("sha256").update(readFileSync(assessment)).digest("hex");
   const sum = join(dir, "severity-summary.json");
   const badges = (f) => (readFileSync(f, "utf8").match(/role="severity-badge"/g) ?? []).length;
@@ -90,7 +91,7 @@ test("severity badges: omitted without a severity summary, omitted when its reco
   assert.equal(missing.code, 0, missing.out);
   assert.equal(badges(missing.file), 0);
 
-  writeJson(sum, { schema: "waf-severity-summary/1", assessmentSha256: sha, counts: {} });
+  writeJson(sum, { schema: "waf-severity-summary/1", assessmentSha256: sha, counts: { Critical: 1, High: 2, Medium: 0, Low: 0, Info: 0 }, findings });
   const ok = build(["--severity-summary", sum, "--assessment", assessment, "--force"], dir);
   assert.equal(ok.code, 0, ok.out);
   assert.ok(badges(ok.file) >= 2);

@@ -312,10 +312,27 @@ function cmdSealCheck(args) {
   process.exitCode = 1;
 }
 
-function statusOf(args) {
+/**
+ * seal-check before sealed data is read (task 1.22 and the review of PR 2+3): when the collected data is not trusted the command refuses,
+ * exits 1 and removes the outputs it would have written, so nothing derived from a tampered part is left for the model to read.
+ * With no manifest yet there is nothing sealed to check.
+ */
+function sealGate(cmd, runDir, catalog, outputs) {
+  if (!existsSync(join(runDir, "collected", "manifest.json"))) return true;
+  const r = sealCheck({ runDir, catalog });
+  if (r.ok) return true;
+  for (const f of outputs) rmSync(join(runDir, f), { force: true });
+  out(`${cmd} REFUSED: seal-check failed (${r.problems.length}); the collected data is not trusted, so nothing was read from it and no output was written:`);
+  for (const p of r.problems) out(`  - ${p}`);
+  process.exitCode = 1;
+  return false;
+}
+
+function statusOf(args, gate = null) {
   const { runDir } = runPaths(args);
   const run = loadRun(runDir);
   const catalog = loadCatalog();
+  if (gate && !sealGate(gate.cmd, runDir, catalog, gate.outputs)) return null;
   const manifest = existsSync(join(runDir, "collected", "manifest.json")) ? readManifest(runDir) : { checks: {} };
   const a = readAnswers(runDir, catalog);
   if (a.error) { console.error(a.error); process.exitCode = 1; return null; }
@@ -353,12 +370,19 @@ function statusJson(s) {
 function cmdStatus(args) {
   const s = statusOf(args);
   if (!s) return;
-  if (args.json) { out(JSON.stringify(statusJson(s), null, 2)); return; }
+  // status reads run.json and the manifest: it runs seal-check itself and says so in the numbers (sealChecked, sealFailures)
+  const hasManifest = existsSync(join(s.runDir, "collected", "manifest.json"));
+  const seal = hasManifest ? sealCheck({ runDir: s.runDir, catalog: s.catalog }) : { ok: true, problems: [] };
+  const j = { ...statusJson(s), sealChecked: seal.ok, sealFailures: seal.problems.length, sealNote: hasManifest ? null : "nothing is collected yet, so nothing is sealed" };
+  if (!seal.ok) process.exitCode = 1;
+  if (args.json) { out(JSON.stringify(j, null, 2)); return; }
+  if (!seal.ok) { out(`WARNING: seal-check failed (${seal.problems.length}): the states below describe data that is not trusted. Run \`waf.mjs seal-check --run ${s.run.runId}\` for the list.`); }
   for (const [id, v] of s.states) out(`${id}  ${v.label}`);
 }
 
 function cmdCoverage(args) {
-  const s = statusOf(args);
+  checkLang(args.lang);
+  const s = statusOf(args, { cmd: "coverage", outputs: ["coverage.md", "coverage.json"] });
   if (!s) return;
   const lang = checkLang(args.lang);
   const { cov } = buildCoverage({ catalog: s.catalog, manifest: s.manifest, answers: s.answers, pillars: s.run.pillars, runId: s.run.runId, lang });
@@ -369,7 +393,7 @@ function cmdCoverage(args) {
 }
 
 function cmdQuestionnaire(args) {
-  const s = statusOf(args);
+  const s = statusOf(args, { cmd: "questionnaire", outputs: ["questionnaire.json"] });
   if (!s) return;
   const qn = buildQuestionnaire({ catalog: s.catalog, manifest: s.manifest, pillars: s.run.pillars });
   writeJsonFile(join(s.runDir, "questionnaire.json"), qn);
@@ -380,13 +404,16 @@ function cmdMap(args) {
   const { runDir } = runPaths(args);
   const run = loadRun(runDir);
   if (!existsSync(join(runDir, "collected", "manifest.json"))) throw new UsageError("no collected/manifest.json; run collect first");
-  const m = buildMap({ runDir, catalog: loadCatalog(), manifest: readManifest(runDir), runId: run.runId, lang: checkLang(args.lang) });
+  const lang = checkLang(args.lang);
+  if (!sealGate("map", runDir, loadCatalog(), ["map.json"])) return;
+  const m = buildMap({ runDir, catalog: loadCatalog(), manifest: readManifest(runDir), runId: run.runId, lang });
   writeJsonFile(join(runDir, "map.json"), m);
   out(`map.json: ${m.findings.length} finding stub(s), ${m.evidence.length} evidence entr${m.evidence.length === 1 ? "y" : "ies"}. Merge them into assessment.json, then run assess.mjs verify.`);
 }
 
 function cmdTopology(args) {
   const { runDir } = runPaths(args);
+  rmSync(join(runDir, "topology.json"), { force: true }); // before anything is validated: a stale file is never left behind by a refusal
   const run = loadRun(runDir);
   const lang = checkLang(args.lang);
   if (args.title !== undefined && (args.title.length > 60 || /[\r\n\u0000-\u001f]/.test(args.title))) throw new UsageError("--title is one line of at most 60 characters");
@@ -406,9 +433,11 @@ function cmdTopology(args) {
   }
   const t = buildTopology({ runDir, run, catalog, lang, title: args.title ?? null, levels });
   writeJsonFile(file, t);
-  const kinds = t.nodes.reduce((m, n) => { m[n.kind === "subscription" ? "subscriptions" : n.kind === "resourceGroup" ? "resourceGroups" : n.kind.startsWith("microsoft.") ? "resources" : n.kind] = (m[n.kind === "subscription" ? "subscriptions" : n.kind === "resourceGroup" ? "resourceGroups" : n.kind.startsWith("microsoft.") ? "resources" : n.kind] ?? 0) + 1; return m; }, {});
-  out(`topology.json: ${t.nodes.length} node(s) (${Object.entries(kinds).sort().map(([k, n]) => `${k}: ${n}`).join(", ")}), ${t.levels.length} level(s), ${t.notCovered.length} statement(s) of what it does not cover.`);
+  const kinds = new Map();
+  for (const n of t.nodes) { const k = n.kind === "subscription" ? "subscriptions" : n.kind === "resourceGroup" ? "resourceGroups" : n.kind.startsWith("microsoft.") ? "resources" : n.kind; kinds.set(k, (kinds.get(k) ?? 0) + 1); }
+  out(`topology.json: ${t.nodes.length} node(s) (${[...kinds].sort(([x], [y]) => (x < y ? -1 : 1)).map(([k, n]) => `${k}: ${n}`).join(", ")}), ${t.levels.length} level(s), ${t.notCovered.length} statement(s) of what it does not cover.`);
   if (t.source.truncated.resourcesOmitted) out(`Resource nodes were capped at ${t.source.truncated.resourcesDrawn}; ${t.source.truncated.resourcesOmitted} more are counted per resource group.`);
+  if (t.source.labelsCut) out(`${t.source.labelsCut} label(s) were cut to 60 characters, the longest label the diagram accepts; the full names are in the collected parts.`);
   out(t.source.severity.used ? "Severity badges: from severity-summary.json (valid for this assessment.json)." : `Severity badges: none (${t.source.severity.reason}).`);
   out("Next: node <architecture-diagram>/scripts/diagram.mjs build --topology topology.json --out diagram/architecture.drawio");
 }
@@ -487,6 +516,11 @@ async function main() {
   if (!cmd || cmd === "--help" || cmd === "-h" || cmd === "help") { out(HELP); return; }
   if (cmd === "--version") { out(ENGINE_VERSION); return; }
   if (!FLAGS[cmd]) throw new UsageError(`unknown command "${cmd}". Run with --help.`);
+  if (cmd === "topology") {
+    // a refusal for a bad flag must not leave an old topology.json that looks current
+    const i = argv.indexOf("--run");
+    if (i > 0 && argv[i + 1]) { try { rmSync(join(process.cwd(), "waf-review", checkRunId(argv[i + 1], "--run"), "topology.json"), { force: true }); } catch { /* the run id is refused below */ } }
+  }
   const args = parse(argv);
   if (cmd === "plan") return cmdPlan(args);
   if (cmd === "collect") return cmdCollect(args);

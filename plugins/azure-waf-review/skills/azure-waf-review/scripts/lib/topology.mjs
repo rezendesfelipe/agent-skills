@@ -21,6 +21,7 @@ const SEVERITIES = ["Critical", "High", "Medium", "Low", "Info"];
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const h8 = (s) => createHash("sha256").update(s).digest("hex").slice(0, 8);
 const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+export const MAX_LABEL = 60;
 
 /** One ARM id, split. `scope`: "subscription" (the id is the subscription), "subscription-scope" (a resource at subscription level), "resource". */
 export function parseArmId(id) {
@@ -62,7 +63,12 @@ export function severityByKey({ runDir, manifest, run }) {
   try { buf = readFileSync(apath); a = JSON.parse(buf.toString("utf8")); sum = JSON.parse(readFileSync(spath, "utf8")); } catch { return { used: false, reason: "assessment.json or severity-summary.json cannot be read" }; }
   if (sum?.assessmentSha256 !== sha256(buf)) return { used: false, reason: "severity-summary.json is stale: its hash differs from assessment.json" };
   if (sum?.runId !== run.runId) return { used: false, reason: "severity-summary.json is for another run" };
-  const sevOf = new Map((sum.findings ?? []).map((f) => [f.id, f.severity]));
+  const findingsOf = Array.isArray(a.findings) ? a.findings : [];
+  const recount = Object.fromEntries(SEVERITIES.map((k) => [k, findingsOf.filter((f) => f?.severity === k).length]));
+  if (SEVERITIES.some((k) => sum.counts?.[k] !== recount[k])) return { used: false, reason: "severity-summary.json counts differ from the severities in assessment.json" };
+  const listed = new Map((sum.findings ?? []).map((f) => [f.id, f.severity]));
+  if (listed.size !== findingsOf.length || findingsOf.some((f) => listed.get(f?.id) !== f?.severity)) return { used: false, reason: "the findings listed by severity-summary.json differ from the severities in assessment.json (counts are checked too)" };
+  const sevOf = listed;
   const partsOf = (name) => Object.values(manifest.checks ?? {}).some((c) => (c.parts ?? []).some((p) => p.name === name));
   const evidence = new Map((a.evidence ?? []).map((e) => [e.id, e]));
   const perFinding = [];
@@ -85,6 +91,9 @@ export function severityByKey({ runDir, manifest, run }) {
 /** @returns {object} the topology (schemaVersion 1) of the architecture-diagram skill, plus what it does not cover */
 export function buildTopology({ runDir, run, catalog, lang = "en", title = null, levels = LEVEL_NAMES }) {
   const T = TXT[lang].topo;
+  let labelsCut = 0;
+  // the diagram refuses a label of more than 60 characters, so the topology cuts it the same way and says how many it cut
+  const fit = (label) => { const a = [...String(label)]; if (a.length <= MAX_LABEL) return a.join(""); labelsCut++; return `${a.slice(0, MAX_LABEL - 1).join("")}…`; };
   const manifest = readManifest(runDir);
   const strict = run.redact === "strict";
   const a = readAnswers(runDir, catalog);
@@ -156,7 +165,7 @@ export function buildTopology({ runDir, run, catalog, lang = "en", title = null,
   for (const [k, s] of [...subs].sort(([x], [y]) => cmp(x, y))) {
     void subKeysSeen;
     const id = `sub:${h8(k)}`;
-    const n = { id, kind: "subscription", label: subLabel(s), parent: top, attributes: {} };
+    const n = { id, kind: "subscription", label: fit(subLabel(s)), parent: top, attributes: {} };
     if (!strict && notReadIds.has(k)) { n.badges = [{ kind: "info", text: T.notRead }]; notReadDrawn++; }
     if (s.scoped.size) n.attributes.subscriptionScope = String(s.scoped.size);
     n.attributes.checks = [...s.checks].sort().join(",");
@@ -187,7 +196,7 @@ export function buildTopology({ runDir, run, catalog, lang = "en", title = null,
     const id = `rg:${h8(gk)}`;
     const attributes = { resources: String(perGroup.get(gk) ?? 0) };
     if (omittedByGroup.get(gk)) attributes.omitted = String(omittedByGroup.get(gk));
-    const n = { id, kind: "resourceGroup", label: g.rg, parent: `sub:${h8(g.sub.toLowerCase())}`, attributes };
+    const n = { id, kind: "resourceGroup", label: fit(g.rg), parent: `sub:${h8(g.sub.toLowerCase())}`, attributes };
     const b = badgesFor(id);
     if (b.length) n.badges = b;
     nodes.push(n);
@@ -198,7 +207,7 @@ export function buildTopology({ runDir, run, catalog, lang = "en", title = null,
     const raw = r.name ?? r.tail ?? short;
     const label = GUID.test(raw) ? `${short} …${raw.slice(-4)}` : raw;
     const id = `res:${h8(k)}`;
-    const n = { id, kind: r.kind, label, parent: `rg:${h8(`${r.sub.toLowerCase()}|${r.rg.toLowerCase()}`)}`, attributes: { checks: [...r.checks].sort().join(","), armId: r.armId } };
+    const n = { id, kind: r.kind, label: fit(label), parent: `rg:${h8(`${r.sub.toLowerCase()}|${r.rg.toLowerCase()}`)}`, attributes: { checks: [...r.checks].sort().join(","), armId: r.armId } };
     const b = badgesFor(id);
     if (b.length) n.badges = b;
     nodes.push(n);
@@ -235,7 +244,7 @@ export function buildTopology({ runDir, run, catalog, lang = "en", title = null,
       manifestSha256: sha256(readFileSync(join(runDir, "collected", "manifest.json"))).slice(0, 16), lang,
       scope: { visible: scope.visible ?? null, expected: scope.expected ?? null, complete: scope.complete ?? null },
       notVerified: nv, unparsedLines: unparsed,
-      truncated: { resourcesDrawn: kept.size, resourcesOmitted: omitted },
+      truncated: { resourcesDrawn: kept.size, resourcesOmitted: omitted }, labelsCut,
       severity: sev.used ? { used: true } : { used: false, reason: sev.reason },
     },
     nodes,

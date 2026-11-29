@@ -4,7 +4,7 @@
 // box: a shape is never guessed (a wrong path renders blank). No external image URL, ever: the file works offline and sends nothing.
 // Paths for virtual machines, disks, SQL, public IP and App Service are NOT here because the source map does not have them and this
 // project has not verified them against draw.io; add them to the source map first, with their check, then here.
-export const ICONS = Object.freeze({
+export const ICONS = Object.freeze(Object.assign(Object.create(null), {
   subscription: "img/lib/azure2/general/Subscriptions.svg",
   resourcegroup: "img/lib/azure2/general/Resource_Groups.svg",
   subnet: "img/lib/azure2/networking/Subnet.svg",
@@ -20,10 +20,10 @@ export const ICONS = Object.freeze({
   "microsoft.managedidentity/userassignedidentities": "img/lib/azure2/identity/Managed_Identities.svg",
   "microsoft.storage/storageaccounts": "img/lib/azure2/storage/Storage_Accounts.svg",
   "microsoft.compute/virtualmachinescalesets": "img/lib/azure2/compute/VM_Scale_Sets.svg",
-});
+}));
 
 /** The stencil of a kind (compared in lower case), or null: the generator then draws a labeled box. */
-export const iconFor = (kind) => ICONS[String(kind ?? "").toLowerCase()] ?? null;
+export const iconFor = (kind) => { const k = String(kind ?? "").toLowerCase(); return Object.hasOwn(ICONS, k) ? ICONS[k] : null; };
 export const ICON_PATHS = new Set(Object.values(ICONS));
 
 /** The kinds whose path is not in `sourcePaths` (a Set of paths); the parity test expects none. */

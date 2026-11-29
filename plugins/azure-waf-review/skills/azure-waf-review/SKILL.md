@@ -5,7 +5,7 @@ description: Reviews a real, private Azure tenant against the five Well-Architec
 
 # Azure Well-Architected review (read-only)
 
-Reads an Azure tenant with a fixed catalog of checks (`scripts/waf.mjs`), seals what it read, and turns it into verified findings, an honest coverage statement and a pt-BR report. The engine is the authority: you copy its numbers, you never type them.
+Reads an Azure tenant with a fixed catalog of checks (`scripts/waf.mjs`), seals what it read, and turns it into verified findings, an honest coverage statement and a pt-BR report. The engine is the authority: you copy its numbers, you never type them. Paths such as `scripts/`, `catalog/` and `references/` are relative to the folder of this skill.
 
 ## Hard rules
 
@@ -19,11 +19,11 @@ Reads an Azure tenant with a fixed catalog of checks (`scripts/waf.mjs`), seals 
 ## Steps
 
 1. **Consent (the user).** The user runs `waf.mjs consent` in their own terminal. You only check that `consent.json` exists, then `plan --run-id <id>`. No consent file, no run. Details and stages: `references/procedure.md`; what to say about privacy: `references/privacy.md`.
-2. **Collect per pillar.** `waf.mjs collect --run <id> --pillar <p>`; read `collected/summary/<pillar>.md`, never the raw lines, except a line you cite. Format of the checks: `references/catalog-format.md`.
+2. **Collect per pillar.** `waf.mjs collect --run <id> --pillar <p>`, then `waf.mjs seal-check --run <id>`; only if it passes read `collected/summary/<pillar>.md`, never the raw lines, except a line you cite. `coverage`, `map`, `questionnaire`, `status` and `topology` run the same check and refuse when it fails. Format of the checks: `references/catalog-format.md`.
 3. **Coverage and questions.** `waf.mjs coverage --run <id> --lang pt-BR` and `waf.mjs questionnaire --run <id>`. Copy `summaryTable` into the summary of `assessment.json`, `scopeOut` into `scope.out` and `decisions` into `decisions`. Meaning of each state: `references/coverage.md`. Questions and answers: `references/questionnaire.md`; never infer an answer.
 4. **Map and assess.** `waf.mjs map --run <id> --lang pt-BR` writes evidence and finding stubs. `assess.mjs init --scope-file references/scope.azure-waf.pt-BR.json --root <run>/collected ...`, `inventory`, then merge the stubs and add impact, likelihood, rationale and recommendation per pillar (`references/pillars.md`). `assess.mjs verify --catalog azure-waf=catalog/azure-waf-controls.json`, `classify`, `check`.
 5. **Topology and diagram.** `waf.mjs topology --run <id> --lang pt-BR`, then the skill `architecture-diagram` (`build`, `check`). It draws only what was collected and says what it does not cover.
-6. **Render.** `waf.mjs render --run <id>` (seal-check, cap-check, then the renderer with `--unreviewed`). A Critical finding is refused until the user ran `reverify` for its check: ask them, or lower impact or likelihood with an honest rationale.
+6. **Render.** `waf.mjs render --run <id>` (seal-check, cap-check, then the renderer with `--unreviewed`). A Critical finding is refused until the user ran `reverify` for its check: ask them to run it. If they cannot, keep the finding as Critical and declare the limit (the report cannot be rendered until the gate passes, and that is the intended outcome); never change impact or likelihood to get past the gate. Change a rating only when new evidence changes the facts, and say why.
 7. **Return** the paths (`report/report.md`, `coverage.md`, the `.drawio`) and the numbers of `waf.mjs status --run <id> --json`. Say the report is not human reviewed; approval is the user's.
 
 ## Interrupts: stop and ask

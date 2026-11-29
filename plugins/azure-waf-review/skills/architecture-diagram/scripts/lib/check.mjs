@@ -12,7 +12,11 @@ const COLOR_KEYS = ["fillColor", "strokeColor", "fontColor", "swimlaneFillColor"
 const MAX_LABEL = 60;
 
 const parseStyle = (s) => Object.fromEntries(String(s ?? "").split(";").filter((x) => x.includes("=")).map((x) => { const i = x.indexOf("="); return [x.slice(0, i), x.slice(i + 1)]; }));
-const visibleLines = (v) => String(v).replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]*>/g, "").split("\n");
+// The generator writes text, escaped for HTML; the only markup it may produce is a line break. Anything else that reads as a tag is markup.
+const BR = /<br\s*\/?>/gi;
+const hasMarkup = (v) => /<[^>]*>?/.test(String(v).replace(BR, ""));
+const unhtml = (t) => t.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+const visibleLines = (v) => unhtml(String(v).replace(BR, "\n")).split("\n");
 const hex = (v) => (/^#[0-9a-f]{6}$/i.test(v ?? "") ? v.toLowerCase() : null);
 
 /** @returns {string[]} problems; empty when the file passes. `edited`: the file was changed by hand on purpose, so the hash is not compared. */
@@ -37,11 +41,13 @@ export function checkDiagram(text, { armIds = false, edited = false } = {}) {
     if (model.attrs.adaptiveColors !== "none") p.push(`${at}: adaptiveColors must be "none" (the colors are the design system's, in dark mode too)`);
     const cells = [];
     for (const c of rootEl.children) {
-      if (c.name === "mxCell") cells.push({ id: c.attrs.id, attrs: c.attrs, cell: c, wrapper: null });
+      if (c.name === "mxCell") cells.push({ id: c.attrs.id, levels: [c.attrs], attrs: c.attrs, cell: c });
       else if (c.name === "UserObject" || c.name === "object") {
         const inner = c.children.find((x) => x.name === "mxCell");
         if (!inner) { p.push(`${at}: <${c.name} id="${c.attrs.id}"> has no <mxCell> child`); continue; }
-        cells.push({ id: c.attrs.id, attrs: { ...inner.attrs, ...c.attrs, id: c.attrs.id }, cell: inner, wrapper: c });
+        // BOTH levels are validated: the wrapper (label, tooltip, its own style) and the inner cell (style, value). A rule that read only the merge
+        // of the two would let the inner one hide behind the outer one.
+        cells.push({ id: c.attrs.id, levels: [c.attrs, inner.attrs], attrs: { ...inner.attrs, ...c.attrs, id: c.attrs.id, style: c.attrs.style ?? inner.attrs.style }, cell: inner });
       } else p.push(`${at}: unexpected element <${c.name}> in <root>`);
     }
     const byId = new Map();
@@ -57,31 +63,35 @@ export function checkDiagram(text, { armIds = false, edited = false } = {}) {
     for (const c of cells) {
       if (c.id === "0" || c.id === "1") continue;
       const a = c.attrs;
-      const style = parseStyle(a.style);
-      const isBadge = a.role === "severity-badge";
+      const isBadge = c.levels.some((l) => l.role === "severity-badge");
       if (a.parent && !byId.has(a.parent)) p.push(`${c.id}: parent ${a.parent} does not exist`);
-      // text: length, secrets, ids
-      const label = a.label ?? a.value ?? "";
-      for (const line of visibleLines(label)) if ([...line].length > MAX_LABEL) p.push(`${c.id}: label of ${[...line].length} characters is over the limit of ${MAX_LABEL}`);
-      const labelKey = a.label !== undefined ? "label" : "value";
-      scanValues(p, c.id, [[labelKey, label]], armIds);
-      for (const [k, v] of Object.entries(a)) if (!["id", "label", "value", "style", "parent", "source", "target", "vertex", "edge"].includes(k)) scanValues(p, c.id, [[k, v]], armIds);
-      for (const m of String(label).matchAll(/(?:color|background-color)\s*:\s*(#[0-9a-fA-F]{3,8})/g)) if (!PALETTE.has(m[1].toLowerCase())) p.push(`${c.id}: color ${m[1]} in the label is not in the design-system palette`);
-      // style: palette, fonts, images
-      for (const k of COLOR_KEYS) {
-        const v = style[k];
-        if (v === undefined || v === "none" || v === "default") continue;
-        const h = hex(v);
-        if (h && PALETTE.has(h)) continue;
-        if (h && BADGE_COLORS.has(h)) { if (!isBadge) p.push(`${c.id}: badge color ${v} is used outside a severity badge`); continue; }
-        p.push(`${c.id}: color ${v} (${k}) is not in the design-system palette`);
+      for (const lv of c.levels) {
+        const style = parseStyle(lv.style);
+        // text: markup, length, secrets, ids
+        for (const key of ["label", "value", "tooltip"]) {
+          if (lv[key] === undefined) continue;
+          if (hasMarkup(lv[key])) p.push(`${c.id}: the ${key} holds markup (a tag, or the entity of one): data is written as text, so a hand-edited tag is refused`);
+          if (key !== "tooltip") for (const line of visibleLines(lv[key])) if ([...line].length > MAX_LABEL) p.push(`${c.id}: label of ${[...line].length} characters is over the limit of ${MAX_LABEL}`);
+          for (const m of String(lv[key]).matchAll(/(?:color|background-color)\s*:\s*(#[0-9a-fA-F]{3,8})/g)) if (!PALETTE.has(m[1].toLowerCase())) p.push(`${c.id}: color ${m[1]} in the ${key} is not in the design-system palette`);
+        }
+        for (const [k, v] of Object.entries(lv)) if (!["id", "style", "parent", "source", "target", "vertex", "edge", "relative"].includes(k)) scanValues(p, c.id, [[k === "value" ? "value" : k, v]], armIds);
+        for (const k of ["link", "href", "src"]) if (lv[k] !== undefined) p.push(`${c.id}: attribute ${k} (a link) is not allowed`);
+        // style: palette, fonts, images
+        for (const k of COLOR_KEYS) {
+          const v = style[k];
+          if (v === undefined || v === "none" || v === "default") continue;
+          const h = hex(v);
+          if (h && PALETTE.has(h)) continue;
+          if (h && BADGE_COLORS.has(h)) { if (!isBadge) p.push(`${c.id}: badge color ${v} is used outside a severity badge`); continue; }
+          p.push(`${c.id}: color ${v} (${k}) is not in the design-system palette`);
+        }
+        if (style.fontFamily !== undefined && !FONTS.has(style.fontFamily)) p.push(`${c.id}: font ${style.fontFamily} is not allowed (Space Grotesk, Manrope, Geist Sans)`);
+        if (style.image !== undefined) {
+          if (/^(https?:|data:|\/\/|file:)/i.test(style.image)) p.push(`${c.id}: external image or data URI ${style.image.slice(0, 40)} (the file must work offline and send nothing)`);
+          else if (!ICON_PATHS.has(style.image)) p.push(`${c.id}: icon ${style.image} is not in the closed map of built-in stencils`);
+        }
       }
-      if (style.fontFamily !== undefined && !FONTS.has(style.fontFamily)) p.push(`${c.id}: font ${style.fontFamily} is not allowed (Space Grotesk, Manrope, Geist Sans)`);
-      if (style.image !== undefined) {
-        if (/^(https?:|data:|\/\/|file:)/i.test(style.image)) p.push(`${c.id}: external image or data URI ${style.image.slice(0, 40)} (the file must work offline and send nothing)`);
-        else if (!ICON_PATHS.has(style.image)) p.push(`${c.id}: icon ${style.image} is not in the closed map of built-in stencils`);
-      }
-      for (const k of ["link", "href", "src"]) if (a[k] !== undefined) p.push(`${c.id}: attribute ${k} (a link) is not allowed`);
+      const style = Object.assign({}, ...c.levels.map((l) => parseStyle(l.style)));
       if (a.edge === "1") {
         edges++;
         for (const k of ["source", "target"]) if (!a[k] || !byId.has(a[k])) p.push(`${c.id}: edge ${k} ${a[k] ?? "(none)"} does not exist`);
@@ -96,7 +106,7 @@ export function checkDiagram(text, { armIds = false, edited = false } = {}) {
         const g = geo(c);
         if (!g) { p.push(`${c.id}: vertex without geometry`); continue; }
         for (const k of ["x", "y", "width", "height"]) if (Number(g.attrs[k] ?? 0) % 10 !== 0) p.push(`${c.id}: ${k}=${g.attrs[k]} is off the 10 px grid`);
-        if (!isBadge && a.role !== "info-badge") {
+        if (!isBadge && !c.levels.some((l) => l.role === "info-badge")) {
           const key = a.parent ?? "1";
           if (!boxes.has(key)) boxes.set(key, []);
           boxes.get(key).push({ id: c.id, x: Number(g.attrs.x ?? 0), y: Number(g.attrs.y ?? 0), w: Number(g.attrs.width ?? 0), h: Number(g.attrs.height ?? 0) });
