@@ -19,8 +19,8 @@ Paths are relative to the repository root. No task bumps a version, creates a ta
 
 ## 4. Verification
 
-- [ ] 4.1 `npm test`, `node scripts/validate-skills.mjs`, `node scripts/delivery-check.mjs scope fix-script-entrypoint-pattern --approved`, `node scripts/delivery-check.mjs evidence openspec/changes/fix-script-entrypoint-pattern/evidence/repro-2026-11-29.md`, `npx --yes @fission-ai/openspec@1.7.0 validate --all --strict --no-interactive`. **Verify:** all exit 0 locally and in CI, the 15 required contexts green with their names unchanged. **Note (2026-11-29):** local part done, all exit 0 (`npm test` 451 of 451, base 425; plugin suites 229, 435, 81 and 237, none skipped); the CI result is recorded on the pull request, so this stays unticked until the maintainer sees the 15 contexts green.
-- [ ] 4.2 Independent adversarial review in a fresh context (read-only); cycle limit 3.
+- [x] 4.1 `npm test`, `node scripts/validate-skills.mjs`, `node scripts/delivery-check.mjs scope fix-script-entrypoint-pattern --approved`, `node scripts/delivery-check.mjs evidence openspec/changes/fix-script-entrypoint-pattern/evidence/repro-2026-11-29.md`, `npx --yes @fission-ai/openspec@1.7.0 validate --all --strict --no-interactive`. **Verify:** all exit 0 locally and in CI, the 15 required contexts green with their names unchanged. **Note (2026-11-29):** local part exit 0 (see the pull request for the final counts); CI green on the 15 required contexts of the final head, checked by name.
+- [x] 4.2 Independent adversarial review in a fresh context (read-only); cycle limit 3. **Note (2026-11-29):** verdict with reservations, nothing blocking; the findings are fixed (see `evidence/implementation-2026-11-29.md`, last section).
 
 ## 5. Release (not part of this change)
 
