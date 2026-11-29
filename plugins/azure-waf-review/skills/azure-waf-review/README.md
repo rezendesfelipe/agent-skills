@@ -1,8 +1,8 @@
-# azure-waf-review engine (incubating)
+# azure-waf-review engine
 
 Catalog and deterministic collector of the future `azure-waf-review` skill. OpenSpec change `add-azure-waf-review-agent`, **PR 1a and PR 1b** (the production controls).
 
-This folder is **not a plugin and not a skill yet**, on purpose: `scripts/validate-skills.mjs` requires a `SKILL.md` in every `plugins/*/skills/*` folder and a marketplace entry for every `plugins/*` folder, and `test/prompt-examples.test.mjs` discovers skills by their `SKILL.md`. A skill without its example prompts (PR 3) or a marketplace entry for an unfinished plugin would either fail the checks or expose an incomplete plugin to installs. The layout mirrors the future skill folder (`scripts/`, `catalog/`, `test/`), so PR 3 moves it with `git mv` and adds `SKILL.md`, `references/` and the plugin manifest.
+This folder was `incubating/azure-waf-review/` until PR 2+3 of the change, which moved it here with `git mv` (history kept; `git log --follow` works). It is the engine of the skill `azure-waf-review` of the plugin `plugins/azure-waf-review/`; the skill's `SKILL.md` and `references/` arrive in the same pull request.
 
 What is here: the check catalog (`catalog/`), `scripts/waf.mjs` (`consent`, `plan`, `collect`, `seal-check`, `coverage`, `questionnaire`, `map`, `cap-check`, `render`, `status`, `reverify`, `purge`), the synthetic tenant "Contoso Exemplo" (`test/fixtures/contoso-exemplo/`) and the tests (`npm test`, Node 20 or later, no dependencies).
 
