@@ -1,6 +1,6 @@
 // Deterministic eval cases: run without a model, as part of `npm test`. A failing case is reported by its ID
 // with the expected and the actual result.
-import { mkdtempSync, readFileSync, readdirSync, appendFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, appendFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -88,7 +88,9 @@ export function runAll() {
   return out;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+// Entry: also through a link (realpath on both sides). shortcut: an argv[1] that is not a file runs main (fail toward running), so a harness that imports this with a bogus argv[1] would start it; test/script-entry.test.mjs is the control.
+const isMain = (() => { const a = process.argv[1]; if (!a) return false; try { return realpathSync(a) === realpathSync(fileURLToPath(import.meta.url)); } catch { return true; } })();
+if (isMain) {
   const all = runAll();
   const bad = all.filter((r) => !r.ok);
   for (const b of bad) console.log(`FAIL ${b.id}\n  expected ${JSON.stringify(b.expected)}\n  actual   ${JSON.stringify(b.actual)}`);

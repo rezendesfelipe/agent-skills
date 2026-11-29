@@ -15,7 +15,7 @@
 // Nothing from a downloaded tarball is ever executed: it is hashed, listed, unpacked with `tar` and copied as bytes.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -281,7 +281,9 @@ async function runWatch() {
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// Entry: also through a link (realpath on both sides). shortcut: an argv[1] that is not a file runs main (fail toward running), so a harness that imports this with a bogus argv[1] would start it; test/script-entry.test.mjs is the control.
+const isMain = (() => { const a = process.argv[1]; if (!a) return false; try { return realpathSync(a) === realpathSync(fileURLToPath(import.meta.url)); } catch { return true; } })();
+if (isMain) {
   if (process.argv[2] === "watch") runWatch().then((c) => process.exit(c));
   else process.exit(main(process.argv.slice(2)));
 }

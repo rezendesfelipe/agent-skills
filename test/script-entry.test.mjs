@@ -3,8 +3,10 @@
 // integrity check). Each script now ends with the one `isMain` line below (realpath on both sides).
 //
 // What this file checks:
-//   1. each script, started by real path, a link to the file, a chain of links, a link to its folder, a relative path, a path with a
-//      space and non-ASCII letters, and `--preserve-symlinks-main`, prints the same output and exits with the same code;
+//   1. each script, started by real path, a link to the file, a chain of links, a link to its folder, a relative path and a path with a
+//      space and non-ASCII letters, prints the same output and exits with the same code. `--preserve-symlinks-main` is tried only on the
+//      fixture builder: with that flag node resolves a module's siblings from the link's folder, so the four scripts that read their
+//      neighbours (../src, vendor/) cannot work through a link by node's own rule, whatever the entry condition is;
 //   2. a tampered vendored file makes `vendor-yaml.mjs verify` exit 1 through a link too;
 //   3. importing a script runs nothing; an unresolvable `process.argv[1]` (set, but not a file) runs `main` (Q3 = A);
 //   4. the scan: no .mjs outside tests, mutants and vendor/ compares `process.argv[1]` or calls `argv.at(` except in the one `isMain` line.
@@ -56,7 +58,6 @@ for (const s of SCRIPTS) {
       if (skip) return t.skip(skip);
       same("link to the file", run([l1, ...args], cwd));
       same("chain of links", run([l2, ...args], cwd));
-      same("--preserve-symlinks-main, chain", run(["--preserve-symlinks-main", l2, ...args], cwd));
       // a link to the folder, and a name with a space and non-ASCII letters
       const dl = join(d, "dir link é");
       link(dirname(real), dl);
@@ -130,6 +131,14 @@ test("build.mjs (the fixture builder, which writes files) runs through a link, a
     if (skip) return t.skip(skip);
     assert.equal(run([l2], d).out, base.out);
     assert.equal(written(f), written(real));
+    // the flag keeps the link's own path as the module's path: both sides of the comparison must be resolved
+    const pl = join(d, "pl"), fp = fresh("copy-preserve"), p1 = join(pl, "p1.mjs"), p2 = join(pl, "p2.mjs");
+    mkdirSync(pl);
+    const skip2 = link(join(fp, "build.mjs"), p1) ?? link(p1, p2);
+    if (skip2) return t.skip(skip2);
+    const r = run(["--preserve-symlinks-main", p2], d);
+    assert.deepEqual([r.out, r.code], [base.out, 0], "--preserve-symlinks-main, chain");
+    assert.ok(written(pl) > 2, "the builder wrote nothing next to the link");
   } finally { rmSync(d, { recursive: true, force: true }); }
 });
 
@@ -142,7 +151,7 @@ export function scanScripts(root) {
   const bad = [];
   const walk = (dir) => {
     for (const e of readdirSync(dir, { withFileTypes: true })) {
-      if (e.isDirectory()) { if (!SKIP_DIRS.has(e.name)) walk(join(dir, e.name)); continue; }
+      if (e.isDirectory()) { if (!SKIP_DIRS.has(e.name) && !e.name.startsWith(".")) walk(join(dir, e.name)); continue; } // shortcut: dot folders (.git, .claude/worktrees) are not scanned; a tracked .mjs there is not seen, move it or extend the walk
       if (!e.name.endsWith(".mjs") || e.name.endsWith(".test.mjs") || e.name.startsWith("mutants-")) continue;
       const file = join(dir, e.name);
       readFileSync(file, "utf8").replace(/\r\n/g, "\n").split("\n").forEach((raw, i) => {

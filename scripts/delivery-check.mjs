@@ -6,7 +6,7 @@
 //   node scripts/delivery-check.mjs tasks <change> [--root <dir>]
 //   node scripts/delivery-check.mjs evidence <file> [--root <dir>]
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { isAbsolute, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -201,4 +201,6 @@ function main(argv) {
   return result.ok ? 0 : 1;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = main(process.argv.slice(2));
+// Entry: also through a link (realpath on both sides). shortcut: an argv[1] that is not a file runs main (fail toward running), so a harness that imports this with a bogus argv[1] would start it; test/script-entry.test.mjs is the control.
+const isMain = (() => { const a = process.argv[1]; if (!a) return false; try { return realpathSync(a) === realpathSync(fileURLToPath(import.meta.url)); } catch { return true; } })();
+if (isMain) process.exitCode = main(process.argv.slice(2));
