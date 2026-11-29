@@ -89,6 +89,32 @@ test("vendor-yaml verify: a tampered vendored file fails with exit 1 by real pat
   } finally { rmSync(d, { recursive: true, force: true }); }
 });
 
+test("a failing run keeps its exit code through a link (context-budget without budgets, deterministic with a wrong expectation)", (t) => {
+  const d = tmp();
+  try {
+    const skill = join(d, "skill");
+    const ar = join(ROOT, "plugins/assessment-report/skills/assessment-report");
+    cpSync(join(ar, "scripts"), join(skill, "scripts"), { recursive: true });
+    cpSync(join(ar, "evals"), join(skill, "evals"), { recursive: true, filter: (src) => !/evals[\\/](results|cases[\\/]model)/.test(src) });
+    const conf = join(skill, "evals/cases/deterministic/confidence.json");
+    const j = JSON.parse(readFileSync(conf, "utf8"));
+    j.cases[0].expect = { wrong: true };
+    writeFileSync(conf, JSON.stringify(j));
+    const empty = join(d, "empty");
+    mkdirSync(empty);
+    const cases = [[join(ROOT, "scripts/context-budget.mjs"), ["--root", empty]], [join(skill, "evals/deterministic.mjs"), []]];
+    for (const [script, args] of cases) {
+      const base = run([script, ...args], d);
+      assert.equal(base.code, 1, `${basename(script)}: ${base.out}${base.err}`);
+      assert.doesNotMatch(base.err, /ERR_MODULE_NOT_FOUND|at .*\(node:/, `${basename(script)} died on a stack trace, not on its own check`);
+      const l = join(d, basename(script, ".mjs") + "-link.mjs");
+      const skip = link(script, l);
+      if (skip) return t.skip(skip);
+      assert.deepEqual(run([l, ...args], d), base, basename(script));
+    }
+  } finally { rmSync(d, { recursive: true, force: true }); }
+});
+
 test("importing a script runs nothing; an argv[1] that is set but not a file runs main (Q3 = A)", () => {
   const d = tmp();
   try {
@@ -117,6 +143,13 @@ test("build.mjs (the fixture builder, which writes files) runs through a link, a
     const base = run([join(real, "build.mjs")], d);
     assert.deepEqual([base.out, base.code], ["fixtures written\n", 0]);
     assert.ok(written(real) > 0, "the real-path run wrote nothing");
+    // imported only: nothing runs and nothing is written; an argv[1] that is not a file runs main
+    const imp = fresh("copy-import"), url = JSON.stringify(pathToFileURL(join(imp, "build.mjs")).href);
+    writeFileSync(join(d, "imp.mjs"), `await import(${url});\n`);
+    assert.deepEqual(run([join(d, "imp.mjs")], d), { out: "", err: "", code: 0 }, "imported from a file");
+    assert.deepEqual(run(["--input-type=module", "-e", `await import(${url})`], d), { out: "", err: "", code: 0 }, "imported with --eval");
+    assert.equal(written(imp), 0, "an import wrote files");
+    assert.equal(run(["--input-type=module", "-e", `await import(${url})`, join(d, "nope")], d).out, base.out, "argv[1] is not a file: main must run");
     const forms = { link: (f) => { const l = join(d, f.length + "-l.mjs"); return [link(join(f, "build.mjs"), l), l]; }, folder: (f) => { const l = join(d, f.length + "-dir"); return [link(f, l), join(l, "build.mjs")]; } };
     for (const [label, make] of Object.entries(forms)) {
       const f = fresh("copy-" + label);
