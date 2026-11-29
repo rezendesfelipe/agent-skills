@@ -112,7 +112,7 @@ export function capCheck({ runDir, catalog, assessmentText }) {
       const entry = manifest.checks?.[check];
       const names = parts.size ? [...parts] : (entry?.parts ?? []).map((p) => p.name);
       const rf = join(runDir, "reverify", `${check}.json`);
-      const need = `ask the user to run \`waf.mjs reverify --check ${check}\` in their terminal, or lower impact or likelihood with an honest rationale`;
+      const need = `ask the user to run \`waf.mjs reverify --check ${check}\` in their terminal, or keep the finding Critical and declare that the gate was not passed (the report is not rendered until it is); a rating changes only when new evidence changes the facts`;
       if (!existsSync(rf)) { problems.push(`${id}: ${check} has no reverify/${check}.json with state match: ${need}`); continue; }
       const rr = readJsonOr(rf);
       if (rr.error || typeof rr.value !== "object" || rr.value === null) { problems.push(`${id}: reverify/${check}.json cannot be read (${rr.error ?? "shape"}): ${need}`); continue; }

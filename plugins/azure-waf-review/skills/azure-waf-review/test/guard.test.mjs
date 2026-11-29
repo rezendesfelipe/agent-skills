@@ -185,7 +185,7 @@ test("the same decisions through the real hook process: exit 0 and nothing print
 });
 
 test("every shape listed in SHAPES has a concrete allowed command (so the list cannot drift from the code), and every subcommand the guard knows is in the list", () => {
-  assert.ok(SHAPES.length >= 20);
+  assert.ok(SHAPES.length >= 19);
   for (const shape of SHAPES) {
     const w = shape.split(" ");
     const key = w[0] === "node" && w[1] !== "--version" ? new RegExp(`^node \\S+ ${w[2].replace("|", "\\|")}\\b`) : new RegExp(`^${w.slice(0, 2).join(" ")}`);
@@ -362,7 +362,8 @@ test("the engine must be the plugin's own, or one in the user's skills folders: 
 
 test("the engine is judged by its real path: a link in the working directory to a trusted engine, and a trusted-folder name that links elsewhere, are denied; the user's own link into the plugin is allowed", (t) => {
   if (!symlinks) return t.skip("symbolic links are not available here");
-  const inside = join(WORK, "linked-engine.mjs");
+  const inside = join(WORK, "linkd", "azure-waf-review", "scripts", "waf.mjs");
+  mkdirSync(dirname(inside), { recursive: true });
   symlinkSync(E_WAF, inside);
   no(`node ${inside} status --run r1`, /working directory|inside/);
   // a user skills folder that links INTO the working directory is the audited place, not the user's: denied

@@ -12,6 +12,7 @@ import { PILLARS, loadCatalog } from "./lib/catalog.mjs";
 import { checkLang } from "./lib/i18n.mjs";
 import { LEVEL_NAMES, buildTopology } from "./lib/topology.mjs";
 import { capCheckAndWrite } from "./lib/capcheck.mjs";
+import { drawioFiles, pillarCounters, renderFinalMessage } from "./lib/finalmessage.mjs";
 import { ENGINE_VERSION, runCollect } from "./lib/collect.mjs";
 import { readConsent, runConsent } from "./lib/consent.mjs";
 import { isWsl, isolatedProfileProblem, resolveAz, classifyAzPath, runBaseProblem } from "./lib/platform.mjs";
@@ -47,7 +48,7 @@ Commands the agent may run:
                 that failed a check, redacted, at most 2,000 resource nodes, and an explicit list of what it does not cover (for architecture-diagram)
   cap-check     --run <id>          after assess.mjs classify: refuses a Critical finding without a matching reverify (writes severity-summary.json only if it passes)
   render        --run <id>          seal-check, cap-check, assess.mjs render --unreviewed with constant arguments, seal-check again
-  status        --run <id> [--json] the state of every check; with --json the counts the final message copies
+  status        --run <id> [--json] [--message]   the state of every check; --json the counts; --message the fixed-field final message of the agent (copy it as it is)
 For tests and documentation only: plan --fixtures <dir> and collect --fixtures <dir> read the synthetic tenant (and accept --redact on plan).
 Options: --help, --version
 Exit codes: 0 success, 1 a check or gate failed, 2 usage error or no login.
@@ -62,7 +63,7 @@ const FLAGS = {
   topology: { value: ["run", "lang", "title", "levels"], bool: ["json"] },
   questionnaire: { value: ["run"], bool: ["json"] },
   map: { value: ["run", "lang"], bool: ["json"] },
-  status: { value: ["run"], bool: ["json"] },
+  status: { value: ["run"], bool: ["json", "message"] },
   "cap-check": { value: ["run"], bool: ["json"] },
   render: { value: ["run"], bool: [] },
   reverify: { value: ["run", "check", "resource", "fixtures"], bool: [], list: ["resource"] },
@@ -376,6 +377,13 @@ function cmdStatus(args) {
   const seal = hasManifest ? sealCheck({ runDir: s.runDir, catalog: s.catalog }) : { ok: false, problems: ["collected/manifest.json is missing"] };
   const j = { ...statusJson(s), sealChecked: seal.ok, sealFailures: seal.problems.length, sealNote: hasManifest ? null : "collected/manifest.json is missing: nothing is sealed (run collect first, or the collected folder was removed)" };
   if (!seal.ok) process.exitCode = 1;
+  if (args.message) {
+    let awaiting = 0;
+    if (j.severity === null && j.findings) { try { awaiting = (JSON.parse(readFileSync(join(s.runDir, "assessment.json"), "utf8")).findings ?? []).filter((f) => f?.severity === "Critical").length; } catch { awaiting = 0; } }
+    const waiting = [...s.states.values()].filter((v) => v.state === "needs-questionnaire" || (v.state === "not-verified" && v.reason === "unanswered")).length;
+    out(renderFinalMessage(j, { pillarRows: pillarCounters(s.catalog, s.states, s.run.pillars), drawio: drawioFiles(s.runDir, s.run.runId), waiting, awaiting, assessment: existsSync(join(s.runDir, "assessment.json")), coverage: existsSync(join(s.runDir, "coverage.md")) }).trimEnd());
+    return;
+  }
   if (args.json) { out(JSON.stringify(j, null, 2)); return; }
   if (!seal.ok) { out(`WARNING: seal-check failed (${seal.problems.length}): the states below describe data that is not trusted. Run \`waf.mjs seal-check --run ${s.run.runId}\` for the list.`); }
   for (const [id, v] of s.states) out(`${id}  ${v.label}`);

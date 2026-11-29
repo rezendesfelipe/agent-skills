@@ -4,7 +4,8 @@
 //
 // Rule for where the examples live:
 //   - a skill: plugins/<plugin>/skills/<skill>/references/prompts.md, linked once from its SKILL.md;
-//   - an agent with `skills:`: a section "## Agent: <name>" in the prompts.md of one of the skills it lists;
+//   - an agent with `skills:`: a section "## Agent: <name>" in the prompts.md of ONE of the skills it lists (the others need none: an agent may
+//     list a skill of another plugin, whose files its change does not own); an agent that lists no skill with the section fails;
 //   - an agent without `skills:`: the full examples under "### <name>" in the README section "Example prompts";
 //   - every skill and agent also has a starter prompt in the README section, equal to the first example in its file.
 // What is checked is structure, secrets and safety words. That a prompt works well is NOT checked here (see the smoke
@@ -192,10 +193,9 @@ function checkPromptsFile(where, text, { agentsOfThisSkill }) {
   }
   for (const a of agentsOfThisSkill) {
     const s = secs.find((x) => x.h2 === `Agent: ${a.name}`);
-    if (!s || !s.examples.length) {
-      e.push(`${where}: agent \`${a.name}\` preloads this skill, so its examples must be in a section "## Agent: ${a.name}"`);
-      continue;
-    }
+    // An agent that lists several skills keeps its examples in the file of ONE of them (the rule at the top of this file); the repository-level
+    // check below fails when none of them has the section. A skill that does have the section is checked in full.
+    if (!s || !s.examples.length) continue;
     if (!anti?.examples.some((x) => x.id.startsWith(`${a.name}-`)))
       e.push(`${where}: "What not to ask" needs at least one anti-example for agent \`${a.name}\` (an id that starts with "${a.name}-")`);
     for (const ex of s.examples)
@@ -252,6 +252,17 @@ export function checkRepo(root) {
       const sec = secs.find((x) => x.h2 === `Agent: ${a.name}`);
       if (sec?.examples[0]) firstExample.set(`agent:${a.name}`, sec.examples[0]);
     }
+  }
+
+  // every agent with `skills:` has its section in at least one of the skills it lists (the rule at the top of this file)
+  for (const a of agents.filter((x) => x.skills.length)) {
+    const owners = a.skills.filter((n) => skills.some((s) => s.name === n)).filter((n) => {
+      const s = skills.find((x) => x.name === n);
+      const pf = join(s.dir, "references", "prompts.md");
+      return existsSync(pf) && parse(read(pf)).some((x) => x.h2 === `Agent: ${a.name}` && x.examples.length);
+    });
+    if (!owners.length && a.skills.some((n) => skills.some((s) => s.name === n)))
+      e.push(`skill ${a.skills.find((n) => skills.some((s) => s.name === n))} (references/prompts.md): agent \`${a.name}\` preloads this skill, so its examples must be in a section "## Agent: ${a.name}" (in this skill or in another one the agent lists)`);
   }
 
   for (const a of agents) {
