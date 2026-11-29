@@ -4,17 +4,21 @@
 // azure-waf-review by the review of PR 4, B1, and in azure-terraform-stacks on 2026-11-29).
 //
 // What this test checks, for every plugins/*/hooks/hooks.json:
-//   1. every hook runs a script (found by the ${CLAUDE_PLUGIN_ROOT} path in `command` or `args`), and that script exists;
-//   2. the entry has no reference to process.argv, import.meta, require.main or module.parent (full-line comments excluded);
-//   3. the last top-level statement of the entry is a plain call (`main();`) that follows a complete statement, at brace depth 0:
-//      not inside `if`, `try`, a function, an arrow or an `else`;
-//   4. no .mjs file under any plugins/*/hooks/ folder contains process.argv[1], argv.at(, import.meta.main or require.main, so a
+//   1. every `command` hook runs a script (found by the $CLAUDE_PLUGIN_ROOT path, with or without braces, in `command` or `args`), and
+//      that script exists; a hook whose `type` is not `command` runs no script and is skipped;
+//   2. the entry has exactly one shape (change fix-script-entrypoint-pattern, design Decision 4): a shebang, comments, blank lines, one
+//      `import { NAME } from "./FILE.mjs";` and `NAME();`, which may end in a comment. Anything else fails: `process.exit` before the
+//      call, a call with an argument, queueMicrotask, setTimeout, a wrapper such as safe(main), a side-effect import, a reference to
+//      argv in any spelling, an `if`, a `try`, a function;
+//   3. no .mjs file under any plugins/*/hooks/ folder contains process.argv[1], argv.at(, import.meta.main or require.main, so a
 //      library cannot bring the pattern back.
-// It runs the same scan on planted hooks in a temporary folder (the old condition, a missing script, an env switch, a swallowed call, a
-// library that compares paths) to show that each rule fails when it should. LIMIT: this is a TEXT scan; `process["argv"][1]` or a string
-// built at run time defeats it. The behavior tests of each guard (plugins/*/.../test/guard-entry.test.mjs, guard.test.mjs), which start the
-// entry through links, are the real control. Files outside hooks/ (the scripts that share the pattern) are not covered here: see the
-// follow-up change named in openspec/changes/fix-stacks-auditor-guard-entrypoint/tasks.md.
+// It runs the same scan on planted hooks in a temporary folder to show that each rule fails when it should.
+// LIMITS of a TEXT scan, kept on purpose: (a) code inside guard-lib.mjs and the modules it imports (a `process.exit` at load, an early
+// return in `main`) is not read; (b) strings, template literals or generated code that hide a pattern are not parsed; (c) a `command`
+// hook that is not a Node script (`bash x.sh`, `python x.py`) fails `script-found`, because the scan cannot read it: add a rule when one
+// is needed; (d) both semicolons are required, and an entry that needs a second import or an argument must change this rule on purpose.
+// The behavior tests of each guard (plugins/*/.../test/guard-entry.test.mjs, guard.test.mjs), which start the entry through links and
+// feed it stdin, are the real control. The scripts outside hooks/ are covered by test/script-entry.test.mjs.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -38,25 +42,16 @@ const stripComments = (src) => {
   return out.join("\n");
 };
 
-const ENTRY_FORBIDDEN = /process\s*\.\s*argv|import\s*\.\s*meta|require\s*\.\s*main|module\s*\.\s*parent/;
 const LIB_FORBIDDEN = /argv\s*\[\s*1\s*\]|argv\s*\.\s*at\s*\(|import\s*\.\s*meta\s*\.\s*main|require\s*\.\s*main/;
-const CALL = /^(?:await\s+)?[A-Za-z_$][\w$]*\([^(){};]*\);?$/;
+// The whole entry once the shebang and the comments are gone. The name imported must be the name called.
+const SHAPE = /^import\s*\{\s*([A-Za-z_$][\w$]*)\s*\}\s*from\s*(["'])\.\/[^"'\\\n]+\.mjs\2\s*;\s*([A-Za-z_$][\w$]*)\s*\(\s*\)\s*;$/;
 
-/** Brace depth at the start of each line (strings and regexes are not parsed: this is a text scan). */
-const depthBefore = (lines) => { let d = 0; return lines.map((l) => { const here = d; for (const c of l) { if (c === "{") d++; else if (c === "}") d--; } return here; }); };
-
-/** Violations of the entry rules for one script: [{rule, why}]. */
+/** Violations of the entry rule for one script: [{rule, why}]. */
 export function entryViolations(src) {
-  const bad = [];
-  const code = stripComments(src);
-  if (ENTRY_FORBIDDEN.test(code)) bad.push({ rule: "no-path-condition", why: "the entry refers to process.argv, import.meta, require.main or module.parent" });
-  const lines = code.split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#!"));
-  const last = lines.at(-1);
-  if (!last || !CALL.test(last)) { bad.push({ rule: "ends-in-call", why: `the last statement is not a plain call (it is ${JSON.stringify(last ?? "")})` }); return bad; }
-  const prev = lines.at(-2);
-  if (prev !== undefined && !/[;}]$/.test(prev)) bad.push({ rule: "ends-in-call", why: `the last call follows an unfinished statement (${JSON.stringify(prev)}): it may be inside a condition` });
-  if (depthBefore(lines).at(-1) !== 0) bad.push({ rule: "ends-in-call", why: "the last call is inside a block" });
-  return bad;
+  const code = src.replace(/\r\n/g, "\n").replace(/^#![^\n]*/, "").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "").trim();
+  const m = SHAPE.exec(code);
+  if (m && m[1] === m[3]) return [];
+  return [{ rule: "entry-shape", why: `the entry must be only \`import { NAME } from "./x.mjs"; NAME();\` (comments allowed); it is ${JSON.stringify(code.slice(0, 120))}` }];
 }
 
 /** Everything the rule says, for a repository root: [{file, rule, why}]. `seen` counts the entries and libraries looked at. */
@@ -75,8 +70,9 @@ export function scanHooks(root) {
       for (const [event, groups] of Object.entries(cfg.hooks ?? {})) {
         for (const group of groups) {
           for (const h of group.hooks ?? []) {
+            if (h.type !== undefined && h.type !== "command") continue; // a prompt, agent or http hook runs no script of the plugin
             const text = [h.command, ...(Array.isArray(h.args) ? h.args : [])].filter((x) => typeof x === "string").join(" ");
-            const paths = [...text.matchAll(/\$\{CLAUDE_PLUGIN_ROOT\}\/([^\s"']+\.(?:mjs|cjs|js))/g)].map((m) => m[1]);
+            const paths = [...text.matchAll(/\$(?:\{CLAUDE_PLUGIN_ROOT\}|CLAUDE_PLUGIN_ROOT)\/([^\s"']+\.(?:mjs|cjs|js))/g)].map((m) => m[1]);
             const who = `${cfgRel} (${event}, matcher ${group.matcher ?? "-"})`;
             if (!paths.length) { violations.push({ file: cfgRel, rule: "script-found", why: `${who}: no script of the plugin found in ${JSON.stringify(text)}` }); continue; }
             for (const p of paths) {
@@ -102,7 +98,7 @@ export function scanHooks(root) {
   return { violations, seen };
 }
 
-test("every hook script registered by a plugin decides unconditionally, and no file under hooks/ tests its own path", () => {
+test("every hook script registered by a plugin has the fixed entry shape, and no file under hooks/ tests its own path", () => {
   const { violations, seen } = scanHooks(ROOT);
   assert.deepEqual(violations, []);
   for (const must of ["plugins/azure-terraform-stacks/hooks/stacks-auditor-guard.mjs", "plugins/azure-waf-review/hooks/azure-waf-reviewer-guard.mjs"]) {
