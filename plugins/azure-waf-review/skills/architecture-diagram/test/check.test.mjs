@@ -71,8 +71,8 @@ test("caps: more than 80 nodes or more than 120 edges on a page are refused", as
 test("a label of more than 60 characters is refused", async () => {
   const xml = await good();
   await expectProblem(insert(xml, `<mxCell id="lb1" value="${"x".repeat(61)}" style="rounded=1;" vertex="1" parent="1"><mxGeometry x="0" y="5000" width="10" height="10" as="geometry" /></mxCell>`), /lb1.*60/);
-  // markup does not count, the visible text does
-  const ok = insert(xml, `<mxCell id="lb2" value="${`&lt;b&gt;${"x".repeat(60)}&lt;/b&gt;`}" style="rounded=1;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="5000" width="10" height="10" as="geometry" /></mxCell>`);
+  // the fixed markup of the generator (a line break) does not count, the visible text does
+  const ok = insert(xml, `<mxCell id="lb2" value="${`${"x".repeat(60)}&lt;br&gt;${"y".repeat(60)}`}" style="rounded=1;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="5000" width="10" height="10" as="geometry" /></mxCell>`);
   assert.ok(!(await problems(ok)).some((m) => /lb2/.test(m)));
 });
 
