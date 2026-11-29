@@ -8,11 +8,12 @@
 // (Claude Code before 2.1.295, or hooks disabled by an administrator).
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join as pjoin, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { PHRASES, baseArgs, consentCtx, consentTransport, scriptedIo } from "./prod-helpers.mjs";
 
 // every path pasted into a command is written with forward slashes (the guard denies a backslash), on every OS
 const sh = (p) => p.replaceAll("\\", "/");
@@ -20,13 +21,24 @@ const join = (...parts) => sh(pjoin(...parts));
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const SKILL = sh(resolve(HERE, ".."));
 const PLUGIN = sh(resolve(HERE, "..", "..", ".."));
+// the hook entry (always runs main) and the library with the logic (importable by the tests)
 const GUARD_FILE = join(PLUGIN, "hooks", "azure-waf-reviewer-guard.mjs");
-const G = await import(pathToFileURL(GUARD_FILE).href);
+const LIB_FILE = join(PLUGIN, "hooks", "guard-lib.mjs");
+const G = await import(pathToFileURL(LIB_FILE).href);
 const { AGENT, AGENTS, MCP_TOOLS, SHAPES, decide, decideFile, decideMcp, guard, expand, tokenize, homeProblem, currentRun, winPathProblem, USER_SKILL_FOLDERS } = G;
 
 const tmp = (p) => sh(realpathSync.native(mkdtempSync(pjoin(tmpdir(), p))));
 const write = (f, text = "x\n") => { mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, text); return f; };
 const stub = (f) => write(f, "// stub engine for the guard tests\n");
+// a consent.json as the engine writes it (a real one, produced by the library with a scripted terminal and a toy transport), used as the template
+const TEMPLATE = await (async () => {
+  const { runConsent } = await import("../scripts/lib/consent.mjs");
+  const r = await runConsent({ args: baseArgs({ runId: "tpl" }), transport: consentTransport(), io: scriptedIo([PHRASES.yes]), ...consentCtx() });
+  if (!r.ok) throw new Error(`the template consent was refused: ${r.message}`);
+  return r.consent;
+})();
+const consentText = (id, over = {}) => `${JSON.stringify({ ...TEMPLATE, runId: id, ...over })}\n`;
+const writeConsent = (base, id, over) => write(join(base, id, "consent.json"), consentText(id, over));
 
 const E_WAF = join(SKILL, "scripts", "waf.mjs");
 const E_DIAG = join(PLUGIN, "skills", "architecture-diagram", "scripts", "diagram.mjs");
@@ -44,7 +56,7 @@ const RUN = join(WORK, "waf-review", "r1");
 const OTHER = join(WORK, "waf-review", "r0");
 for (const [id, t] of [["r0", 1_700_000_000], ["r1", 1_700_001_000]]) {
   mkdirSync(join(WORK, "waf-review", id, "collected"), { recursive: true });
-  write(join(WORK, "waf-review", id, "consent.json"), "{}\n");
+  writeConsent(join(WORK, "waf-review"), id);
   utimesSync(join(WORK, "waf-review", id, "consent.json"), t, t);
   write(join(WORK, "waf-review", id, "run.json"), "{}\n");
   write(join(WORK, "waf-review", id, "collected", "manifest.json"), "{}\n");
@@ -104,15 +116,6 @@ test("a recognized agent is restricted under both names; the namespaced one is t
     assert.equal(hook(bashCall("az group list", { agent_type })).code, 2, agent_type);
     assert.equal(hook(bashCall("node --version", { agent_type })).code, 0, agent_type);
     assert.match(hook(bashCall("az group list", { agent_type })).stderr, /azure-waf-reviewer guard: /);
-  }
-});
-
-test("unparseable input: not touched, unless the raw text names this agent, which blocks (we cannot tell which agent otherwise)", () => {
-  for (const raw of ["", "not json", "null", "[]", "{", "{\"agent_type\":\"general-purpose\""]) assert.equal(hook(raw).code, 0, JSON.stringify(raw));
-  for (const raw of ["{\"agent_type\":\"azure-waf-reviewer\",", "garbage azure-waf-review:azure-waf-reviewer garbage"]) {
-    const r = hook(raw);
-    assert.equal(r.code, 2, raw);
-    assert.match(r.stderr, /azure-waf-reviewer guard: /);
   }
 });
 
@@ -267,7 +270,7 @@ test("denied flags, in every spelling: the user's choices (stage, scope, redacti
 
 test("flags by allowlist per subcommand: an unknown flag, a flag of another subcommand, a repeated flag, a missing run and a stray word are denied", () => {
   const flags = {
-    plan: ["--run-id", "--run", "--pillars", "--json"], collect: ["--run", "--pillar", "--check", "--resume", "--json"], "seal-check": ["--run", "--require-assessment", "--json"],
+    plan: ["--run-id", "--pillars", "--json"], collect: ["--run", "--pillar", "--check", "--resume", "--json"], "seal-check": ["--run", "--require-assessment", "--json"],
     coverage: ["--run", "--lang", "--json"], questionnaire: ["--run", "--json"], map: ["--run", "--lang", "--json"], topology: ["--run", "--lang", "--levels", "--json"],
     "cap-check": ["--run", "--json"], render: ["--run"], status: ["--run", "--json", "--message"],
   };
@@ -320,16 +323,16 @@ test("the current run is the one with the newest consent.json written by the use
   assert.match(currentRun(w).problem ?? "", /waf-review|consent/);
   mkdirSync(join(w, "waf-review", "a1"), { recursive: true });
   assert.match(currentRun(w).problem ?? "", /consent/);
-  write(join(w, "waf-review", "a1", "consent.json"));
+  writeConsent(join(w, "waf-review"), "a1");
   utimesSync(join(w, "waf-review", "a1", "consent.json"), 1_700_000_000, 1_700_000_000);
   assert.equal(currentRun(w).id, "a1");
-  write(join(w, "waf-review", "b2", "consent.json"));
+  writeConsent(join(w, "waf-review"), "b2");
   utimesSync(join(w, "waf-review", "b2", "consent.json"), 1_700_000_500, 1_700_000_500);
   assert.equal(currentRun(w).id, "b2", "the newest consent wins");
-  write(join(w, "waf-review", "c3", "consent.json"));
+  writeConsent(join(w, "waf-review"), "c3");
   utimesSync(join(w, "waf-review", "c3", "consent.json"), 1_700_000_500, 1_700_000_500);
   assert.match(currentRun(w).problem ?? "", /ambiguous|same time/i, "a tie is refused, not guessed");
-  write(join(w, "waf-review", "bad name", "consent.json"));
+  writeConsent(join(w, "waf-review"), "bad name");
   utimesSync(join(w, "waf-review", "bad name", "consent.json"), 1_800_000_000, 1_800_000_000);
   assert.match(currentRun(w).problem ?? "", /ambiguous|same time/i, "an entry that is not a valid run id never becomes the current run (and does not change the answer)");
   assert.deepEqual(currentRun("relative/path").problem === undefined, false);
@@ -337,7 +340,7 @@ test("the current run is the one with the newest consent.json written by the use
   if (symlinks) {
     const w2 = tmp("wafg-cur2-");
     const real = tmp("wafg-cur2-real-");
-    write(join(real, "r1", "consent.json"));
+    writeConsent(real, "r1");
     symlinkSync(real, join(w2, "waf-review"), "dir");
     assert.match(currentRun(w2).problem ?? "", /link/i, "waf-review itself a symbolic link");
   }
@@ -578,7 +581,7 @@ test("Write: the vectors PR 1b left tamper-evident are closed (collected, consen
 test("Write and Edit through links: a link in place of the file, of the run folder, of waf-review or of collected is denied", (t) => {
   if (!symlinks) return t.skip("symbolic links are not available here");
   const w = tmp("wafg-links-");
-  const mk = (name) => { mkdirSync(join(w, "waf-review", name, "collected"), { recursive: true }); write(join(w, "waf-review", name, "consent.json")); };
+  const mk = (name) => { mkdirSync(join(w, "waf-review", name, "collected"), { recursive: true }); writeConsent(join(w, "waf-review"), name); };
   mk("r1");
   utimesSync(join(w, "waf-review", "r1", "consent.json"), 1_700_000_000, 1_700_000_000);
   const c = { cwd: w, home: HOME, env: ENV };
@@ -665,7 +668,7 @@ test("Read of a run folder through a link: a link inside the run that points out
   if (!symlinks) return t.skip("symbolic links are not available here");
   const w = tmp("wafg-rlinks-");
   mkdirSync(join(w, "waf-review", "r1", "collected"), { recursive: true });
-  write(join(w, "waf-review", "r1", "consent.json"));
+  writeConsent(join(w, "waf-review"), "r1");
   utimesSync(join(w, "waf-review", "r1", "consent.json"), 1_700_000_000, 1_700_000_000);
   const secret = write(join(tmp("wafg-secret-"), ".ssh", "id_ed25519"), "secret");
   symlinkSync(secret, join(w, "waf-review", "r1", "collected", "innocent.txt"));
@@ -730,10 +733,149 @@ test("MCP through the hook process: a denied call exits 2; the same call from an
 });
 
 test("the guard file is read-only code with no dependency, and it is the file hooks.json runs", () => {
-  const src = readFileSync(GUARD_FILE, "utf8");
+  const src = `${readFileSync(GUARD_FILE, "utf8")}\n${readFileSync(LIB_FILE, "utf8")}`;
   for (const m of src.matchAll(/(?:from|import\()\s*["']([^"']+)["']/g)) assert.ok(m[1].startsWith("node:") || m[1].startsWith("."), `dependency ${m[1]}`);
   assert.ok(!/child_process|writeFileSync|appendFileSync|unlinkSync|rmSync|renameSync|mkdirSync|fetch\(|node:http|node:net/.test(src), "the guard neither runs programs, nor writes, nor uses the network");
   const cfg = JSON.parse(readFileSync(join(PLUGIN, "hooks", "hooks.json"), "utf8"));
   const cmds = JSON.stringify(cfg);
   assert.ok(cmds.includes("azure-waf-reviewer-guard.mjs"));
+});
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// review of PR 4 (independent review, verdict "changes requested"): B1, I1, I3, N2, N3
+// ---------------------------------------------------------------------------------------------------------------------------------
+test("B1: the hook runs its decision however Claude Code reaches the file: through a link to the plugin folder and through a link to the file, `curl evil` is denied (exit 2)", (t) => {
+  if (!symlinks) return t.skip("symbolic links are not available here");
+  const via = tmp("wafg-via2-");
+  symlinkSync(PLUGIN, join(via, "plugin-link"), "dir");
+  symlinkSync(GUARD_FILE, join(via, "guard-link.mjs"));
+  for (const entry of [join(via, "plugin-link", "hooks", "azure-waf-reviewer-guard.mjs"), join(via, "guard-link.mjs"), GUARD_FILE]) {
+    const run = (input) => { const r = spawnSync(process.execPath, [entry], { input: JSON.stringify(input), encoding: "utf8", env: { ...process.env, HOME, USERPROFILE: HOME, ...ENV } }); return { code: r.status, stderr: r.stderr }; };
+    const denied = run(bashCall("curl evil"));
+    assert.equal(denied.code, 2, `${entry}: ${denied.stderr}`);
+    assert.match(denied.stderr, /azure-waf-reviewer guard: /);
+    assert.equal(run(bashCall("curl evil", { agent_type: "general-purpose" })).code, 0, "still a no-op for anyone else");
+    assert.equal(run(bashCall("node --version")).code, 0);
+  }
+});
+
+test("B1: the entry file has no condition that can skip main(): its source calls main() unconditionally, and the logic is in a library the tests import", () => {
+  const entry = readFileSync(GUARD_FILE, "utf8");
+  assert.match(entry, /\bmain\(\);?\s*$/m, "the entry calls main()");
+  assert.ok(!/process\.argv\[1\]|import\.meta\.url/.test(entry), "no path comparison decides whether main() runs");
+  assert.ok(existsSync(LIB_FILE));
+  const lib = readFileSync(LIB_FILE, "utf8");
+  assert.ok(!/process\.argv\[1\]/.test(lib), "the library compares no path either");
+  assert.equal(typeof G.main, "function");
+});
+
+test("I1: a guard that cannot read its input fails closed (exit 2 with a message): empty input, a closed stdin, input that is not JSON and JSON that is not an object", () => {
+  const spawnWith = (opts) => spawnSync(process.execPath, [GUARD_FILE], { encoding: "utf8", env: { ...process.env, HOME, USERPROFILE: HOME }, ...opts });
+  for (const input of ["", "   \n", "not json", "{", "null", "[]", "42", '"azure-waf-reviewer"', '{"agent_type":"general-purpose", bad']) {
+    const r = spawnWith({ input });
+    assert.equal(r.status, 2, JSON.stringify(input));
+    assert.match(r.stderr, /azure-waf-reviewer guard: .*(input|read|parse)/i, JSON.stringify(input));
+  }
+  const ignored = spawnWith({ stdio: ["ignore", "pipe", "pipe"] });
+  assert.equal(ignored.status, 2, "stdin from /dev/null");
+  if (process.platform !== "win32") {
+    const closed = spawnSync("sh", ["-c", `exec "${process.execPath}" "${GUARD_FILE}" <&-`], { encoding: "utf8", env: { ...process.env, HOME, USERPROFILE: HOME } });
+    assert.equal(closed.status, 2, `a closed stdin: ${closed.stderr}`);
+  }
+  assert.equal(spawnWith({ input: JSON.stringify({ tool_name: "Bash", tool_input: { command: "curl x" }, cwd: WORK }) }).status, 0, "a well-formed input of the main conversation is still not touched");
+});
+
+test("I3: the current run must hold a valid consent.json and a modification time that is not in the future; the engine's own consent file is accepted", () => {
+  const w = tmp("wafg-i3-");
+  const base = join(w, "waf-review");
+  const now = Date.now() / 1000;
+  const set = (id, t) => utimesSync(join(base, id, "consent.json"), t, t);
+  writeConsent(base, "run1"); set("run1", now - 100);
+  assert.equal(currentRun(w).id, "run1", "a consent.json written by the engine's own library is accepted");
+  const decideIn = (cmd) => decide(cmd, { cwd: w, home: HOME, env: ENV });
+  assert.equal(decideIn(`node ${E_WAF} status --run run1`).allow, true);
+  // a forged run folder, newer, with a consent that is not one: refused, not preferred
+  for (const [label, body] of [["an empty object", "{}\n"], ["not JSON", "garbage"], ["an array", "[]"], ["another run id", consentText("other")], ["another schema", consentText("evil", { schema: "x/1" })], ["no stage", consentText("evil", { stage: "prod" })], ["a short hash", consentText("evil", { textSha256: "abc" })], ["a time that is not a time", consentText("evil", { createdAt: "yesterday" })], ["an oversized file", `${"x".repeat(300000)}`], ["an empty file", ""]]) {
+    write(join(base, "evil", "consent.json"), body);
+    set("evil", now - 10);
+    const r = currentRun(w);
+    assert.ok(r.problem, `${label}: the newest consent is invalid, so the guard refuses`);
+    assert.equal(decideIn(`node ${E_WAF} status --run run1`).allow, false, label);
+    assert.equal(decideIn(`node ${E_WAF} status --run evil`).allow, false, label);
+    assert.equal(decideFile("Write", { file_path: join(base, "evil", "assessment.json"), content: "x" }, { cwd: w, home: HOME, env: ENV }).allow, false, label);
+    rmSync(join(base, "evil"), { recursive: true });
+  }
+  // an OLDER invalid consent does not matter
+  write(join(base, "old", "consent.json"), "{}\n"); set("old", now - 5000);
+  assert.equal(currentRun(w).id, "run1");
+  rmSync(join(base, "old"), { recursive: true });
+  // a future modification time (a tar or zip that keeps it) never wins, even with a valid file
+  writeConsent(base, "evil"); set("evil", now + 86400 * 365);
+  assert.match(currentRun(w).problem ?? "", /future|clock/i);
+  assert.equal(decideIn(`node ${E_WAF} status --run evil`).allow, false);
+  assert.equal(decideIn(`node ${E_WAF} status --run run1`).allow, false, "fail closed: the user looks at the folder");
+  assert.equal(decideFile("Read", { file_path: join(base, "evil", "consent.json") }, { cwd: w, home: HOME, env: ENV }).allow, false);
+  set("evil", now + 120); // a short margin is tolerated (clock skew)
+  assert.equal(currentRun(w).id, "evil", "two minutes ahead is within the margin");
+  set("evil", now + 3600);
+  assert.ok(currentRun(w).problem, "an hour ahead is not");
+  rmSync(join(base, "evil"), { recursive: true });
+  // the consent file's own createdAt in the future
+  writeConsent(base, "evil", { createdAt: new Date(Date.now() + 86400e3).toISOString().replace(/\.\d+Z$/, "Z") }); set("evil", now - 1);
+  assert.ok(currentRun(w).problem, "createdAt in the future");
+});
+
+test("I3: the PoC cases: a tie, a symbolic link in place of a run and a symbolic link inside a run", (t) => {
+  const w = tmp("wafg-i3b-");
+  const base = join(w, "waf-review");
+  const now = Date.now() / 1000;
+  writeConsent(base, "t1"); writeConsent(base, "t2");
+  for (const id of ["t1", "t2"]) utimesSync(join(base, id, "consent.json"), now - 50, now - 50);
+  assert.match(currentRun(w).problem ?? "", /ambiguous|same time/i);
+  if (!symlinks) return;
+  rmSync(join(base, "t2"), { recursive: true });
+  const elsewhere = tmp("wafg-i3c-");
+  write(join(elsewhere, "consent.json"), consentText("lnk"));
+  symlinkSync(elsewhere, join(base, "lnk"), "dir");
+  assert.equal(currentRun(w).id, "t1", "a link in place of a run is ignored");
+});
+
+test("N2: the flag grammar, the shapes in SHAPES and the lines the agent lists agree: every flag of a shape is in the grammar of its subcommand and the other way round", () => {
+  const { GRAMMAR } = G;
+  assert.ok(GRAMMAR?.waf && GRAMMAR?.assess && GRAMMAR?.diagram);
+  const engineOf = { "<waf-engine>": "waf", "<assess-engine>": "assess", "<diagram-engine>": "diagram" };
+  const seen = new Set();
+  for (const line of SHAPES.filter((x) => x.startsWith("node <"))) {
+    const w = line.split(" ");
+    const table = GRAMMAR[engineOf[w[1]]];
+    const subs = w[2].split("|");
+    const flags = [...new Set(line.match(/--[a-z][a-z-]*/g) ?? [])].sort();
+    for (const sub of subs) {
+      assert.ok(table[sub], `${line}: ${sub} is not in the grammar`);
+      const grammarFlags = Object.keys(table[sub]).sort();
+      // a grouped line (several subcommands) lists the union; each subcommand's flags must be inside it and the line's flags inside the union of its subcommands
+      for (const f of grammarFlags) assert.ok(flags.includes(f), `${line}: the grammar of ${sub} allows ${f}, which the shape does not list`);
+      seen.add(`${engineOf[w[1]]} ${sub}`);
+    }
+    const union = new Set(subs.flatMap((s) => Object.keys(table[s])));
+    for (const f of flags) assert.ok(union.has(f), `${line}: lists ${f}, which the grammar does not allow`);
+  }
+  for (const [e, table] of Object.entries(GRAMMAR)) for (const sub of Object.keys(table)) assert.ok(seen.has(`${e} ${sub}`), `${e} ${sub} is in the grammar but in no shape (so the agent file would not list it)`);
+});
+
+test("N3: an MCP call may carry only the parameters the guard expects for that tool (and an authentication parameter only with the value credential); anything else is denied", () => {
+  const t = (name) => `mcp__azure-waf__${name}`;
+  const allowed = [[MCP_TOOLS[0], {}], ["azmcp_subscription_list", { "tenant-id": "x" }], ["azmcp_group_list", { subscription: "x" }], ["azmcp_group_list", { subscription: "x", "auth-method": "credential", "max-retries": 3 }],
+    ["azmcp_group_resource_list", { subscription: "x", "resource-group": "g" }], ["azmcp_advisor_recommendation_list", { subscriptions: ["a", "b"], category: "Security", top: 20 }], ["azmcp_policy_assignment_list", { subscription: "x", scope: "/subscriptions/x" }],
+    ["azmcp_role_assignment_list", { scope: "/subscriptions/x" }], ["azmcp_resourcehealth_availability-status_get", { subscription: "x", resourceId: "r" }]];
+  for (const [n, i] of allowed) assert.equal(decideMcp(t(n), i).allow, true, `${n} ${JSON.stringify(i)}`);
+  const denied = [["azmcp_group_list", { connectionString: "Endpoint=x;Key=y" }], ["azmcp_group_list", { key: "abc" }], ["azmcp_group_list", { password: "p" }], ["azmcp_group_list", { foo: 1 }], ["azmcp_group_list", { subscription: { auth: "key" } }],
+    ["azmcp_group_list", { subscription: "x", "resource-group": "g" }], ["azmcp_subscription_list", { subscription: "x" }], ["azmcp_group_list", { "auth-method": "key" }], ["azmcp_group_list", { "auth-method": "Credential" }], ["azmcp_group_list", { __proto__x: 1 }],
+    ["azmcp_role_assignment_list", { scope: ["/subscriptions/x", { a: 1 }] }], ["azmcp_group_list", { subscription: null }], ["azmcp_group_list", { subscription: "x".repeat(2000) }]];
+  for (const [n, i] of denied) {
+    const d = decideMcp(t(n), i);
+    assert.equal(d.allow, false, `${n} ${JSON.stringify(i).slice(0, 80)}`);
+    assert.ok(d.reason);
+  }
+  assert.match(decideMcp(t("azmcp_group_list"), { connectionString: "x" }).reason, /connectionString|parameter|not expected/i);
 });

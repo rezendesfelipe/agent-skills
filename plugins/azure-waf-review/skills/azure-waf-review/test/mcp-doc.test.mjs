@@ -13,7 +13,7 @@ const HERE = fileURLToPath(new URL(".", import.meta.url));
 const PLUGIN = resolve(HERE, "..", "..", "..");
 const DOC = join(PLUGIN, "references", "azure-mcp-optional.md");
 const read = (f) => readFileSync(f, "utf8").replace(/^﻿/, "").replace(/\r\n?/g, "\n");
-const { MCP_TOOLS } = await import(pathToFileURL(join(PLUGIN, "hooks", "azure-waf-reviewer-guard.mjs")).href);
+const { MCP_TOOLS } = await import(pathToFileURL(join(PLUGIN, "hooks", "guard-lib.mjs")).href);
 
 const ALLOWED_KINDS = /^azmcp_(subscription|group|advisor_recommendation|policy_assignment|role_assignment|resourcehealth_availability-status)_/;
 const FORBIDDEN_NS = ["appservice", "storage", "monitor", "sql", "compute", "aks", "keyvault", "appconfig", "storagesync", "fileshares", "sreagent", "deploy", "communication", "foundry"];

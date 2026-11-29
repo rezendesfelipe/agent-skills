@@ -12,7 +12,7 @@ const PLUGIN = resolve(SKILL, "..", "..");
 const ROOT = (() => { let d = PLUGIN; for (let i = 0; i < 6; i++) { if (existsSync(join(d, "src", "lib", "validate.mjs"))) return d; d = dirname(d); } return null; })();
 const AGENT_FILE = join(PLUGIN, "agents", "azure-waf-reviewer.md");
 const read = (f) => readFileSync(f, "utf8").replace(/^﻿/, "").replace(/\r\n?/g, "\n");
-const guard = await import(pathToFileURL(join(PLUGIN, "hooks", "azure-waf-reviewer-guard.mjs")).href);
+const guard = await import(pathToFileURL(join(PLUGIN, "hooks", "guard-lib.mjs")).href);
 const fmOf = ROOT ? (await import(pathToFileURL(join(ROOT, "src", "lib", "frontmatter.mjs")).href)).parseDocument : null;
 const text = () => read(AGENT_FILE);
 const section = (t, h) => { const i = t.indexOf(`\n## ${h}`); assert.ok(i >= 0, `section "${h}"`); const rest = t.slice(i + 1); const j = rest.slice(3).search(/\n## /); return j < 0 ? rest : rest.slice(0, j + 3); };
@@ -65,11 +65,12 @@ test("the commands the agent may run are the guard's shapes, line for line (spec
 test("the agent file says how to find the engines: the plugin folder, then the user's skills folders of the five tools, never an engine inside the working directory; and that a path variable that was not replaced is left out", () => {
   const t = text();
   for (const f of guard.USER_SKILL_FOLDERS) assert.ok(t.includes(`~/${f}/azure-waf-review/scripts/waf.mjs`), `${f} for waf.mjs`);
-  assert.ok(t.includes("${CLAUDE_PLUGIN_ROOT}/skills/azure-waf-review/scripts/waf.mjs"));
-  assert.ok(t.includes("${CLAUDE_PLUGIN_ROOT}/skills/architecture-diagram/scripts/diagram.mjs"));
+  assert.ok(t.includes("<plugin-folder>/skills/azure-waf-review/scripts/waf.mjs"));
+  assert.ok(t.includes("<plugin-folder>/skills/architecture-diagram/scripts/diagram.mjs"));
+  assert.equal(t.split("${CLAUDE_PLUGIN_ROOT}").length - 1, 1, "the plugin variable is written once, in prose, where Claude Code replaces it with the plugin's path");
   assert.match(t, /assessment-report\/scripts\/assess\.mjs/);
   assert.match(t, /never use an engine that is inside the working directory|never an engine inside the working directory/i);
-  assert.match(t, /starts with a dollar sign|still starts with `\$`/i);
+  assert.match(t, /dollar sign/i);
   assert.match(t, /Write every path bare|no quotes/i);
 });
 
@@ -126,6 +127,9 @@ test("the final message: a fixed block copied from the engine, JSON-quoted cappe
   assert.match(f, /JSON-quoted|quoted/i);
   assert.match(f, /report\/report\.md/);
   assert.match(f, /only if no command was denied and you made no write call|only when no command was denied and no write call was made/i);
+  assert.match(f, /own record/i);
+  assert.match(f, /not proof that the guard/i);
+  assert.match(f, /guardEvidence/);
   assert.match(f, /commandDenied/);
   assert.match(f, /not human reviewed|not reviewed by a person/i);
   assert.match(f, /does not prove|do(es)? not prove/i);
@@ -189,4 +193,21 @@ test("the README documents the hook failure mode, the minimum versions, the whol
 test("the README states the prerequisites: Node 22 only for the optional MCP package, the dedicated read-only identity and isolated profile, the WSL audit distro, Reader and Security Reader at the root management group and never elevated access; and that the data passes through the model provider", { skip: !ROOT && "repository root not found" }, () => {
   const t = read(join(ROOT, "README.md"));
   for (const re of [/Node(\.js)? 22/, /Security Reader/, /AZURE_CONFIG_DIR/, /WSL/, /root management group/i, /elevat/i, /model provider/i, /azure-waf-reviewer/, /azure-mcp-optional/]) assert.match(t, re, String(re));
+});
+
+test("N4: no command line in a code block of the agent file holds a character the guard denies (`$`, braces, quotes, backslashes), so every line the agent copies is a valid command", () => {
+  const t = text();
+  for (const m of t.matchAll(/```text\n([\s\S]*?)\n```/g)) for (const line of m[1].split("\n")) assert.ok(!/[$`{}"'\\]/.test(line.replace(/<[^>]*>/g, "")), `a line of a code block holds a forbidden character: ${line.slice(0, 100)}`);
+});
+
+test("N5: the agent file says that a tool outside the seven matchers is never seen by the guard and is kept out only by the `tools` list of the frontmatter", () => {
+  const t = text();
+  assert.match(t, /outside the seven matchers|not one of the seven/i);
+  assert.match(t, /`tools`[^.]*frontmatter|frontmatter[^.]*`tools`/i);
+  const fm = fmOf(t);
+  for (const x of ["WebFetch", "WebSearch", "Task", "Agent"]) assert.ok(!fm.list("tools").includes(x), x);
+});
+
+test("I1: the README and the agent file say that a guard that cannot read its input fails closed, as decision D5 asks", { skip: !ROOT && "repository root not found" }, () => {
+  for (const f of [text(), read(join(ROOT, "README.md"))]) assert.match(f, /cannot read its input|input (it )?cannot (read|parse)|unreadable input/i);
 });

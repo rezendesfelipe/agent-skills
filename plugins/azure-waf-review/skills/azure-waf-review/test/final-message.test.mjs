@@ -26,6 +26,7 @@ test("before assessment.json exists the message has the run, the check counts an
   assert.match(field(r.stdout, "mcpUsed") ?? "", /false/);
   assert.match(r.stdout, /not human reviewed|não foi revisado por uma pessoa/i);
   assert.ok(!/Nothing in the tenant was changed/.test(r.stdout), "that sentence is the agent's own, decided by what it did, never printed by the engine");
+  assert.match(field(r.stdout, "guardEvidence") ?? "", /^none\b.*(cannot|does not) show.*guard/i, "the engine says plainly that this message is no evidence that the guard hook was active");
 });
 
 test("after render the severity, confidence and not-verified counts in the message are exactly the numbers of status --json, and the paths are the run's own", { skip }, () => {
@@ -107,4 +108,6 @@ test("the agent file tells the principal to trust only report/report.md and the 
   assert.match(t, /report\/report\.md/);
   assert.match(t, /Nothing in the tenant was changed/);
   assert.match(t, /only if (no|none)[^.]*denied/i);
+  assert.match(t, /own record/i);
+  assert.match(t, /not proof/i);
 });
