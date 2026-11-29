@@ -1,4 +1,4 @@
-// The command guard of the stacks-auditor subagent (hooks/stacks-auditor-guard.mjs). The guard is one layer,
+// The command guard of the stacks-auditor subagent (logic in hooks/guard-lib.mjs, entry hooks/stacks-auditor-guard.mjs). The guard is one layer,
 // not a guarantee (it fails open when Node cannot start it), so these tests pin what it does when it runs:
 // the hook is fed hook-input JSON on stdin and the exit code is asserted, as Claude Code would see it.
 import { test } from "node:test";
@@ -18,8 +18,9 @@ const sh = (p) => p.replaceAll("\\", "/");
 const join = (...parts) => sh(pjoin(...parts));
 const SKILL_DIR = join(HERE, "..");
 const PLUGIN = join(SKILL_DIR, "..", "..");
-const GUARD = join(PLUGIN, "hooks", "stacks-auditor-guard.mjs");
-const { SHAPES, USER_SKILL_FOLDERS, decide, pathsOf, guard, PLUGIN: GUARD_PLUGIN, AGENT: GUARD_AGENT, AGENTS } = await import(pathToFileURL(GUARD).href);
+const GUARD = join(PLUGIN, "hooks", "stacks-auditor-guard.mjs"); // the entry: only ever started as a process (test/guard-entry.test.mjs starts it through links)
+const LIB = join(PLUGIN, "hooks", "guard-lib.mjs"); // the logic: this is what the tests import
+const { SHAPES, USER_SKILL_FOLDERS, decide, pathsOf, guard, PLUGIN: GUARD_PLUGIN, AGENT: GUARD_AGENT, AGENTS } = await import(pathToFileURL(LIB).href);
 
 // The plugin's own engine: trusted. A fake home with one user-installed engine (.gemini) and stubs for the other cases.
 const ENGINE = join(SKILL_DIR, "scripts", "stacks.mjs");
@@ -261,7 +262,7 @@ test("the agent's ls -d line lists the plugin path then the user folders of the 
 });
 
 test("the guard's own file is not a way around: it is read-only code with no dependency", () => {
-  const src = readFileSync(GUARD, "utf8");
+  const src = readFileSync(LIB, "utf8");
   assert.ok(!/from "(?!node:)/.test(src), "imports only node: modules");
   assert.ok(existsSync(join(PLUGIN, "hooks", "hooks.json")));
 });

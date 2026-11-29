@@ -67,7 +67,7 @@ test("the auditor agent installs nothing: no npm in its text", () => {
 });
 
 test("the guard allows five shapes and denies every npm and npx command, even for a trusted folder", async () => {
-  const { SHAPES, decide } = await import(pathToFileURL(join(PLUGIN, "hooks", "stacks-auditor-guard.mjs")).href);
+  const { SHAPES, decide } = await import(pathToFileURL(join(PLUGIN, "hooks", "guard-lib.mjs")).href);
   assert.equal(SHAPES.length, 5);
   assert.ok(!SHAPES.some((s) => /npm/.test(s)));
   const home = tmp("ats-noinstall-home-");

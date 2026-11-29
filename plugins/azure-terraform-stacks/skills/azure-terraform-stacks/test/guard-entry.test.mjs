@@ -186,7 +186,7 @@ test("no test file imports the entry (it would run main() and read stdin); tests
         assert.ok(!/stacks-auditor-guard|\bENTRY\b|\bGUARD\b/.test(arg), `${n} imports the entry: ${m[0]}`);
       }
       // a file URL built from the entry's name (the differential test of the waf plugin does that, then imports the variable)
-      for (const l of text.split("\n")) assert.ok(!(/pathToFileURL|new URL/.test(l) && /stacks-auditor-guard/.test(l)), `${n} builds an import URL for the entry: ${l.trim()}`);
+      if (n !== "guard-entry.test.mjs") for (const l of text.split("\n")) assert.ok(!(/pathToFileURL|new URL/.test(l) && /stacks-auditor-guard/.test(l)), `${n} builds an import URL for the entry: ${l.trim()}`);
     }
   }
   assert.ok(seen > 20, "the scan saw the imports");

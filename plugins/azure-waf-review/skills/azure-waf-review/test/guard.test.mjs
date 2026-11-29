@@ -505,7 +505,7 @@ test("a command that is not a string, an unknown working directory and a relativ
 // ---------------------------------------------------------------------------------------------------------------------------------
 // differential tests against the guard of the stacks-auditor (shared shapes)
 // ---------------------------------------------------------------------------------------------------------------------------------
-const STACKS_GUARD = pathToFileURL(join(PLUGIN, "..", "azure-terraform-stacks", "hooks", "stacks-auditor-guard.mjs")).href;
+const STACKS_GUARD = pathToFileURL(join(PLUGIN, "..", "azure-terraform-stacks", "hooks", "guard-lib.mjs")).href;
 test("differential with the stacks-auditor guard: the same decision for the shared shapes on the metacharacter table, the tilde rule, '..', an engine inside the working directory and the namespaced agent_type", async (t) => {
   let S;
   try { S = await import(STACKS_GUARD); } catch { return t.skip("the azure-terraform-stacks plugin is not in this checkout"); }
