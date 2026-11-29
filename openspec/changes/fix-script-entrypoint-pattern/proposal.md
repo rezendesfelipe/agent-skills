@@ -1,6 +1,6 @@
 ## Status
 
-Proposed on 2026-11-29 as the follow-up of task 4.2 of `openspec/changes/fix-stacks-auditor-guard-entrypoint/tasks.md`; the maintainer authorized writing it on 2026-11-29 ("C, B, A e D", item A). **Gate 1 does not exist yet**: Q1 to Q7 in `design.md` are open, each with a recommendation. Nothing is implemented; this pull request changes only `openspec/changes/fix-script-entrypoint-pattern/`. `file:line` references point to `main` at 4eb41db.
+Proposed on 2026-11-29 as the follow-up of task 4.2 of `openspec/changes/fix-stacks-auditor-guard-entrypoint/tasks.md`; the maintainer authorized writing it on 2026-11-29 ("C, B, A e D", item A). Gate 1 is recorded: on 2026-11-29 the maintainer approved in two literal messages, "PR42: Q3. O que vc quer dizer com oodd harnerss? As demais questoes estao aprovadas." and, after the coordinator explained Q3 and recommended option A, "Perfeito. Aprovada também". These were relayed to this author by the coordinating agent; the author did not see them in the maintainer's own channel. So Q1 to Q7 are decided as recommended (recommendation adopted for each one), with Q3 = A: "`argv[1]` cannot be resolved" means a script started by `node -e`, a REPL, stdin, a debugger or a bundler, where `process.argv[1]` is absent or not a real file; option A runs `main` in that case.  Nothing is implemented; this pull request changes only `openspec/changes/fix-script-entrypoint-pattern/`. `file:line` references point to `main` at 4eb41db.
 
 ## Why
 

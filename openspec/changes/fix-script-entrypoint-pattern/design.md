@@ -1,6 +1,18 @@
 ## Status
 
-Gate 1: **not recorded**. Q1 to Q7 are open; each has a recommendation. Specs and tasks are written for the recommended answers and are adjusted if an answer differs.
+Gate 1 is recorded: on 2026-11-29 the maintainer approved in two literal messages, "PR42: Q3. O que vc quer dizer com oodd harnerss? As demais questoes estao aprovadas." and, after the coordinator explained Q3 and recommended option A, "Perfeito. Aprovada também". These were relayed to this author by the coordinating agent; the author did not see them in the maintainer's own channel. So Q1 to Q7 are decided as recommended (recommendation adopted for each one), with Q3 = A: "`argv[1]` cannot be resolved" means a script started by `node -e`, a REPL, stdin, a debugger or a bundler, where `process.argv[1]` is absent or not a real file; option A runs `main` in that case. Nothing is implemented; no version, tag or release exists.
+
+| Q | Decision (gate 1, 2026-11-29) |
+|---|---|
+| Q1 | decided, recommendation adopted. |
+| Q2 | decided, recommendation adopted. |
+| Q3 | decided, recommendation adopted (A: run `main`). |
+| Q4 | decided, recommendation adopted. |
+| Q5 | decided, recommendation adopted. |
+| Q6 | decided, recommendation adopted. |
+| Q7 | decided, recommendation adopted. |
+
+The options, pros and cons below stay as proposed.
 
 ## Context
 

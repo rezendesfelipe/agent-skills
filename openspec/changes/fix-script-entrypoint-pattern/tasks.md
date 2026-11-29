@@ -2,7 +2,7 @@ Paths are relative to the repository root. No task bumps a version, creates a ta
 
 ## 1. Gate 1 and baseline
 
-- [ ] 1.1 The maintainer answers Q1 to Q7 of `design.md` on the draft pull request. **Verify:** a written approval naming this change is linked on the pull request before any task below starts; specs and tasks are adjusted if an answer differs.
+- [ ] 1.1 The maintainer answers Q1 to Q7 of `design.md` on the draft pull request. **Verify:** a written approval naming this change is linked on the pull request before any task below starts; specs and tasks are adjusted if an answer differs. **Note (2026-11-29):** the approval is recorded in `design.md`, Status; left unticked until it is linked on the pull request.
 - [ ] 1.2 Baseline on `main`: `npm test`, `node scripts/validate-skills.mjs`, `npx --yes @fission-ai/openspec@1.7.0 validate --all --strict --no-interactive`, and in the skill folder `node scripts/vendor-yaml.mjs verify`. **Verify:** exit codes and counts in the pull request.
 
 ## 2. Red first
