@@ -69,6 +69,7 @@ export function renderFinalMessage(j, x) {
   L.push(`catalogVersion: ${JSON.stringify(j.catalogVersion)}`);
   L.push(`mcpUsed: ${j.mcpUsed}`);
   L.push(`humanReviewed: ${j.humanReviewed}`);
+  L.push("guardEvidence: none: this message cannot show that the guard hook was active; the Azure role of the identity is what keeps the tenant read-only");
   L.push("The verifier proves that a cited line exists in a sealed file and matches; it does not prove that the claim is a Well-Architected violation.");
   L.push("The data passed through the model provider. / Os dados passaram pelo provedor do modelo.");
   L.push("The report is not human reviewed. / O relatório não foi revisado por uma pessoa.");

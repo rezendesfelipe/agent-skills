@@ -714,7 +714,7 @@ test("MCP: any input key that looks like an authentication method with a value o
   }
   assert.equal(decideMcp(t, { subscription: "x", nested: { deep: [{ authentication: "key" }] } }).allow, false);
   assert.equal(decideMcp(t, { list: [{ auth: "connectionString" }] }).allow, false);
-  assert.equal(decideMcp(t, { subscription: "00000000-0000-0000-0000-000000000001", tenant: "x", "max-retries": 3 }).allow, true);
+  assert.equal(decideMcp("mcp__azure-waf__azmcp_policy_assignment_list", { subscription: "00000000-0000-0000-0000-000000000001", tenant: "x", "max-retries": 3 }).allow, true);
 });
 
 test("MCP through the hook process: a denied call exits 2; the same call from another agent exits 0; and the guard routes the tool names to the right rule", () => {
@@ -781,6 +781,10 @@ test("I1: a guard that cannot read its input fails closed (exit 2 with a message
   if (process.platform !== "win32") {
     const closed = spawnSync("sh", ["-c", `exec "${process.execPath}" "${GUARD_FILE}" <&-`], { encoding: "utf8", env: { ...process.env, HOME, USERPROFILE: HOME } });
     assert.equal(closed.status, 2, `a closed stdin: ${closed.stderr}`);
+    // stdin that is a folder: reading it throws (EISDIR), which is the read-error path of main()
+    const folder = spawnSync("sh", ["-c", `exec "${process.execPath}" "${GUARD_FILE}" < "${WORK}"`], { encoding: "utf8", env: { ...process.env, HOME, USERPROFILE: HOME } });
+    assert.equal(folder.status, 2, `stdin that cannot be read: ${folder.stderr}`);
+    assert.match(folder.stderr, /could not be read/);
   }
   assert.equal(spawnWith({ input: JSON.stringify({ tool_name: "Bash", tool_input: { command: "curl x" }, cwd: WORK }) }).status, 0, "a well-formed input of the main conversation is still not touched");
 });

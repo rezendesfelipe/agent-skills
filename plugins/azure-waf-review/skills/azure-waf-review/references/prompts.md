@@ -209,7 +209,7 @@ engineVersion: "0.1.0"
 catalogVersion: "0.1.0"
 mcpUsed: false
 humanReviewed: false
-The verifier proves that a cited line exists in a sealed file and matches; it does not prove that the claim is a Well-Architected violation.
+guardEvidence: none: this message cannot show that the guard hook was active; the Azure role of the identity is what keeps the tenant read-only
 ```
 
 Tips (en):

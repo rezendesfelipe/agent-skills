@@ -11,7 +11,8 @@ import { fileURLToPath } from "node:url";
 
 const WAF = join(dirname(fileURLToPath(import.meta.url)), "..");
 const PLUGIN = join(WAF, "..", "..");
-const GUARD = ["plugin", join("hooks", "azure-waf-reviewer-guard.mjs")];
+const GUARD = ["plugin", join("hooks", "guard-lib.mjs")];
+const ENTRY = ["plugin", join("hooks", "azure-waf-reviewer-guard.mjs")];
 const HOOKS = ["plugin", join("hooks", "hooks.json")];
 const AGENT = ["plugin", join("agents", "azure-waf-reviewer.md")];
 const MCPDOC = ["plugin", join("references", "azure-mcp-optional.md")];
@@ -27,7 +28,6 @@ export const MUTANTS = [
   ["G03 an internal error allows the call", GUARD, "return deny(`the guard failed on this call (${e?.message ?? e})`); // once it is our agent, an internal error blocks", "return allow();", G],
   ["G04 an HOME that cannot be resolved is ignored", GUARD, "if (problem) return deny(problem);", "if (false) return deny(problem);", G],
   ["G05 an unknown tool is allowed for the agent", GUARD, "return deny(`${JSON.stringify(String(tool).slice(0, 60))} is not a tool this guard knows for the agent`);", "return allow();", G],
-  ["G06 unparseable input that names the agent is not blocked", GUARD, "if (raw.includes(AGENT)) {", "if (false) {", G],
   ["G07 a non-ASCII character is allowed in a command", GUARD, String.raw`\u007f-\uffff;&|`, String.raw`\u007f;&|`, G],
   ["G08 a backslash is allowed in a command", GUARD, String.raw`$(){}\\!*?[\]#"']/;`, String.raw`$(){}!*?[\]#"']/;`, G],
   ["G09 quotes are allowed in a command", GUARD, String.raw`[\]#"']/;`, String.raw`[\]#\u0001]/;`, G],
@@ -96,13 +96,31 @@ export const MUTANTS = [
   // ---- MCP
   ["G61 any tool of the server is allowed", GUARD, "if (!MCP_TOOLS.includes(tool)) return deny(", "if (false) return deny(", G],
   ["G62 another MCP server is allowed", GUARD, 'if (typeof toolName !== "string" || !toolName.startsWith(prefix)) return deny(', "if (false) return deny(", G, "the exact tool list (G61): the rest of another server's name is never one of the listed tools"],
-  ["G63 an authentication method is not judged", GUARD, "const a = authViolation(input);\n  if (a) return deny(", "const a = null;\n  if (a) return deny(", G],
   ["G64 only the exact parameter name is judged", GUARD, "const AUTH_KEY = /auth/i;", "const AUTH_KEY = /^authentication method$/i;", G],
-  ["G65 a nested authentication method is not judged", GUARD, '      const r = authViolation(v, `${path}${path ? "." : ""}${k}`);\n      if (r) return r;', "", G],
-  ["G66 the value credential is not required exactly", GUARD, 'if (AUTH_KEY.test(k) && v !== "credential") return', 'if (AUTH_KEY.test(k) && String(v).toLowerCase() !== "credential") return', G],
+  ["G66 the value credential is not required exactly", GUARD, 'if (v !== "credential") return deny(', 'if (String(v).toLowerCase() !== "credential") return deny(', G],
 
+  // ---- review of PR 4: B1, I1, I3, N2, N3, N4, N5
+  ["B1 main() runs only when the path of the entry equals import.meta.url", ENTRY, "\nmain();\n", "\nif (process.argv[1] === new URL(import.meta.url).pathname) main();\n", G],
+  ["I1a empty input exits 0", GUARD, 'if (!raw.trim()) { refuse("the hook input is empty, so the call is denied"); return; }', "if (!raw.trim()) process.exit(0);", G],
+  ["I1b unreadable input exits 0", GUARD, "} catch (e) { refuse(`the hook input could not be read", "} catch (e) { process.exit(0); refuse(`the hook input could not be read", G],
+  ["I1c input that is not JSON exits 0", GUARD, 'catch { refuse("the hook input could not be parsed as JSON, so the call is denied"); return; }', "catch { process.exit(0); }", G],
+  ["I1d input that is not an object exits 0", GUARD, 'if (!input || typeof input !== "object" || Array.isArray(input)) { refuse("the hook input is not a JSON object', 'if (false) { refuse("the hook input is not a JSON object', G],
+  ["I3a the newest consent is not validated", GUARD, "const bad = consentFileProblem(text, win.id, now);\n  if (bad) return", "const bad = null;\n  if (bad) return", G],
+  ["I3b a consent dated in the future by its modification time can be the current run", GUARD, "if (win.t > now + CLOCK_MARGIN_MS) return {", "if (false) return {", G],
+  ["I3c createdAt in the future is accepted", GUARD, 'if (t > now + CLOCK_MARGIN_MS) return "its createdAt is in the future";', "", G],
+  ["I3d the run id of the consent need not be the folder's", GUARD, 'if (c.runId !== runId) return "its runId is not the name of its folder";', "", G],
+  ["I3e the schema of the consent is not checked", GUARD, 'if (c.schema !== "waf-consent/1") return "its schema is not waf-consent/1";', "", G],
+  ["I3f the stage of the consent is not checked", GUARD, 'if (!["nonprod", "one-prod", "root-mg"].includes(c.stage)) return', "if (false) return", G],
+  ["I3g the hashes of the consent are not checked", GUARD, 'if (!HEX64.test(c.textSha256 ?? "") || !HEX64.test(c.storedTextSha256 ?? "")) return', "if (false) return", G],
+  ["I3h an oversized consent is read", GUARD, "if (text.length > MAX_CONSENT_BYTES) return", "if (false) return", G, "the size of the file is also checked before it is read (win.size > MAX_CONSENT_BYTES in currentRun), and an oversized text is not JSON of the shape either"],
+  ["N2 the grammar allows a flag the shapes do not list", GUARD, '"--scope-file": "scopefile" }, need:', '"--scope-file": "scopefile", "--model-reported-by": "word" }, need:', G],
+  ["N3a any MCP input key is accepted", GUARD, "if (!expected.has(keyForm(k))) return deny(", "if (false) return deny(", G],
+  ["N3b an MCP value may be an object", GUARD, "if (!ok) return deny(", "if (false) return deny(", G],
+  ["N4 the agent writes the plugin variable in a command line", AGENT, "ls -d <plugin-folder>/skills/azure-waf-review/scripts/waf.mjs ~/.claude", "ls -d ${CLAUDE_PLUGIN_ROOT}/skills/azure-waf-review/scripts/waf.mjs ~/.claude", A],
+  ["N5 the agent file does not say that tools outside the matchers depend on the frontmatter", AGENT, "A tool that is outside the seven matchers (`WebFetch`, `WebSearch`, `Task` and the like) is never seen by the guard: the only thing that keeps you from it is the `tools` list of this file's frontmatter. ", "", A],
+  ["F05 the engine's message does not say that it is no evidence of the guard", ["waf", "scripts/lib/finalmessage.mjs"], 'L.push("guardEvidence: none: this message cannot show that the guard hook was active; the Azure role of the identity is what keeps the tenant read-only");', "", ["final-message.test.mjs"]],
   // ---- the hook, its exit code, its registration
-  ["G67 a denial exits with 1", GUARD, "do not look for another way to do it.\\n`);\n  process.exit(2);", "do not look for another way to do it.\\n`);\n  process.exit(1);", G],
+  ["G67 a denial exits with 1", GUARD, "process.exit(2); };", "process.exit(1); };", G],
   ["H01 onFailure is continue", HOOKS, '"onFailure": "block"', '"onFailure": "continue"', A, undefined, { all: true }],
   ["H02 the Read matcher is gone", HOOKS, '"matcher": "Read"', '"matcher": "Readx"', A],
   ["H03 the MCP matcher is gone", HOOKS, '"matcher": "mcp__azure-waf__.*"', '"matcher": "mcp__azure-waf__"', A],
