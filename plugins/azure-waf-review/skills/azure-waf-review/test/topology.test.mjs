@@ -176,3 +176,19 @@ test("topology is in the help of waf.mjs and no longer 'not in this build'", () 
   assert.match(h.out, /topology/);
   assert.ok(!/topology ships in PR 2/.test(h.out));
 });
+
+test("a resource whose name is a GUID gets a label made of its type and the last four characters, never the GUID", () => {
+  const fx = completeFixture();
+  const f = join(fx, "arg", "CO-ORP-001.json");
+  const d = readJson(f);
+  const sub = "00000000-0000-0000-0000-000000000001";
+  const name = "00000000-0000-0000-0000-000000000abc";
+  d.violations.pages[0].rows.push({ id: `/subscriptions/${sub}/resourceGroups/rg-app/providers/Microsoft.Compute/disks/${name}`, name, subscriptionId: sub, resourceGroup: "rg-app", location: "brazilsouth", diskSizeGb: 8, diskState: "Unattached" });
+  d.evaluated.pages[0].rows[0].n += 1;
+  writeJson(f, d);
+  const { runDir } = collectAll({ fixtures: fx });
+  const t = topo(runDir);
+  const disk = t.nodes.find((n) => n.kind === "microsoft.compute/disks" && /0abc$/.test(n.label));
+  assert.ok(disk, JSON.stringify(t.nodes.filter((n) => n.kind === "microsoft.compute/disks").map((n) => n.label)));
+  assert.equal(disk.label, "disks …0abc");
+});
