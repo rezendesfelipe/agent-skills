@@ -1,3 +1,22 @@
+## Status
+
+Gate 1 is recorded: on 2026-11-29 the maintainer approved with the literal message "Siga com as recomendações e está aprovado". So Q1 to Q10 are decided as recommended (recommendation adopted for each one). Nothing is implemented yet and no version, tag or release exists; the implementation, the live test (Q10) and the release (Q6 to Q8, gate 2 with its own explicit OK naming the version) are still ahead.
+
+| # | Decision (gate 1, 2026-11-29) |
+|---|---|
+| Q1 | decided, recommendation adopted: entry that always calls `main()` plus `hooks/guard-lib.mjs`. |
+| Q2 | decided, recommendation adopted: keep exit 0 for unreadable or invalid stdin, add one stderr line, pin with tests. |
+| Q3 | decided, recommendation adopted: hooks only now; the scripts of the audit go to a follow-up change. |
+| Q4 | decided, recommendation adopted: root test `test/hook-entries.test.mjs` in `npm test`. |
+| Q5 | decided, recommendation adopted: no `onFailure: "block"` and no exec form in this change. |
+| Q6 | decided, recommendation adopted: release only the plugin, no tag, no npm, after the live test. |
+| Q7 | decided, recommendation adopted: plugin version 0.4.0 (still a gate 2 act, needs the OK naming it). |
+| Q8 | decided, recommendation adopted: no npm release for this fix. |
+| Q9 | decided, recommendation adopted: CHANGELOG plus README notice, no security advisory. |
+| Q10 | decided, recommendation adopted: one live session closes the pending live test and a linked-path variant. |
+
+The tables below keep the options, pros, cons and the recommendation as they were proposed.
+
 ## Context
 
 The guard is registered for every `Bash` call of the session (`plugins/azure-terraform-stacks/hooks/hooks.json:10`, shell form `node "${CLAUDE_PLUGIN_ROOT}/hooks/stacks-auditor-guard.mjs"`, no `onFailure`). It acts only for the auditor. Its last line (`plugins/azure-terraform-stacks/hooks/stacks-auditor-guard.mjs:210`) runs `main()` only when the path node was given equals the module's real path. Evidence: `evidence/repro-2026-11-29.md`.
@@ -12,7 +31,7 @@ The guard is registered for every `Bash` call of the session (`plugins/azure-ter
 
 ## Decisions for the maintainer
 
-Each has a recommendation. Detail in "Decisions" below.
+All decided as recommended on 2026-11-29 (see Status). Each has a recommendation. Detail in "Decisions" below.
 
 | # | Question | Recommendation |
 |---|----------|----------------|

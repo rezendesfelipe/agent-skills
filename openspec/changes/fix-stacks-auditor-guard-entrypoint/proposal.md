@@ -1,6 +1,6 @@
 ## Status
 
-Proposed on 2026-11-29. **Gate 1 does not exist yet**: the maintainer has not approved this proposal in writing. Nothing is implemented. The open decisions are Q1 to Q10 in `design.md`, each with a recommendation. `file:line` references point to `main` at 1d7e544.
+Proposed on 2026-11-29. Gate 1 is recorded: on 2026-11-29 the maintainer approved with the literal message "Siga com as recomendações e está aprovado". So Q1 to Q10 are decided as recommended (recommendation adopted for each one). Nothing is implemented yet and no version, tag or release exists; the implementation, the live test (Q10) and the release (Q6 to Q8, gate 2 with its own explicit OK naming the version) are still ahead. `file:line` references point to `main` at 1d7e544. Decisions: see `design.md`, Status.
 
 ## Why
 

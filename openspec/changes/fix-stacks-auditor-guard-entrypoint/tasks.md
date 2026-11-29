@@ -2,7 +2,7 @@ Paths are relative to the repository root. `G` is `plugins/azure-terraform-stack
 
 ## 1. Gate 1 and baseline
 
-- [ ] 1.1 The maintainer answers Q1 to Q10 of `design.md` on the draft pull request of this proposal. **Verify:** a written approval is linked on the pull request before any task below starts; specs are adjusted if an answer differs.
+- [ ] 1.1 The maintainer answers Q1 to Q10 of `design.md` on the draft pull request of this proposal. **Verify:** a written approval is linked on the pull request before any task below starts; specs are adjusted if an answer differs. **Note (2026-11-29):** the maintainer approved with the message "Siga com as recomendações e está aprovado" (Q1 to Q10 as recommended; recorded in `design.md`, Status). Left unticked on purpose until the approval is linked on the pull request.
 - [ ] 1.2 Baseline on `main`: `node --test test/guard.test.mjs` in `S` (42 tests, all pass on 2026-11-29), `node scripts/validate-skills.mjs`, `npm test`, `npx --yes @fission-ai/openspec@1.7.0 validate --all --strict --no-interactive`. **Verify:** exit codes and counts in the pull request.
 
 ## 2. Red first
