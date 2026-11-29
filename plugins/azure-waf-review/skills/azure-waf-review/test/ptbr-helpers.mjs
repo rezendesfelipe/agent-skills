@@ -50,6 +50,12 @@ export function assessFlow({ runDir, cwd, severity = {}, only = null, summary = 
   const collected = join(runDir, "collected");
   const must = (r, what) => { if (r.code !== 0) throw new Error(`${what}: ${r.out}`); return r; };
   must(runAssess(["init", "--out", runDir, "--root", collected, "--model", "test-model", "--client", "Cliente Exemplo", "--title", "Revisão Well-Architected", "--author", "Autor Exemplo", "--version", "1.0", "--date", "2026-11-25", "--lang", "pt-BR", "--scope-file", SCOPE_FILE]), "init");
+  // what coverage.json says was not verified goes into the scope (out of scope) and the open questions into the decisions, as SKILL.md says
+  const cov = readJson(join(runDir, "coverage.json"));
+  const first = readJson(join(runDir, "assessment.json"));
+  first.scope.out = [...first.scope.out, ...cov.scopeOut];
+  first.decisions = cov.decisions.map((text) => ({ text }));
+  writeJson(join(runDir, "assessment.json"), first);
   must(runAssess(["inventory", "--out", runDir]), "inventory");
   const map = readJson(join(runDir, "map.json"));
   const a = readJson(join(runDir, "assessment.json"));

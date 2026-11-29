@@ -150,7 +150,7 @@ test("volume: 8,000 failing resources collapse into at most 2,000 resource nodes
   assert.ok(t.source.truncated.resourcesOmitted >= 6000, JSON.stringify(t.source.truncated));
   const groups = t.nodes.filter((n) => n.kind === "resourceGroup" && /^rg-bulk-/.test(n.label));
   assert.equal(groups.length, 40);
-  const omitted = groups.reduce((s, g) => s + Number(g.attributes.omitted ?? 0), 0);
+  const omitted = byKind(t, "resourceGroup").reduce((s, g) => s + Number(g.attributes.omitted ?? 0), 0);
   assert.equal(omitted, t.source.truncated.resourcesOmitted, "the per-group counts add up to the total");
   assert.ok(t.notCovered.some((m) => /2,?000|omitted|omitid|reduzid|colapsad/i.test(m)));
 });

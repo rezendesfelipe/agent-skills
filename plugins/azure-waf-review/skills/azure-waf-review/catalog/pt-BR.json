@@ -1,0 +1,135 @@
+{
+  "note": "Portuguese (Brazil) twins of the title, proves and doesNotProve of every check, for the finding texts of `map --lang pt-BR` and the coverage annex. They live apart from the catalog on purpose: the catalog and its hash are not changed. A test fails when a check has no twin, when a twin is not Portuguese text different from the English one, and when a caveat of the three join checks is lost. Technical terms of Azure (Owner, Defender, Resource Graph, Resource Health, Advisor) stay in English.",
+  "checks": {
+    "SE-STG-001": {
+      "title": "Contas de armazenamento permitem acesso público a blobs",
+      "proves": "A configuração da conta que permite leituras anônimas de blobs está ligada ou ausente.",
+      "doesNotProve": "Que algum contêiner esteja de fato público, ou que os dados sejam sensíveis. Uma conta em que a configuração está ausente (nula) é apontada porque contas mais antigas permitiam leituras anônimas quando ela estava ausente; não se lê se uma conta específica se comporta assim."
+    },
+    "SE-STG-002": {
+      "title": "Contas de armazenamento aceitam TLS antigo ou HTTP sem criptografia",
+      "proves": "A versão mínima de TLS é inferior à 1.2 ou a transferência segura está desligada.",
+      "doesNotProve": "Que os clientes usem de fato o protocolo antigo, ou que os dados em repouso estejam sem criptografia."
+    },
+    "SE-NET-001": {
+      "title": "Grupo de segurança de rede permite portas de gerenciamento a partir da Internet",
+      "proves": "Uma regra de um grupo de segurança de rede permite tráfego de entrada de *, Internet ou 0.0.0.0/0 para a porta 22, 3389 ou *.",
+      "doesNotProve": "A alcançabilidade efetiva depois de tabelas de rotas, do Azure Firewall ou de appliances virtuais de rede; a prioridade da regra e uma regra de negação que vem antes não são avaliadas; regras escritas com vários prefixos ou várias faixas de portas (as propriedades no plural) não são inspecionadas. As linhas são regras, enquanto a contagem avaliada é de grupos de segurança de rede, então os dois números têm unidades diferentes."
+    },
+    "SE-NET-002": {
+      "title": "Servidores SQL permitem acesso de rede público",
+      "proves": "A configuração de acesso de rede público do servidor SQL está Enabled.",
+      "doesNotProve": "Quais regras de firewall existem, ou se o servidor é alcançável a partir da Internet na prática."
+    },
+    "SE-KV-001": {
+      "title": "Cofres de chaves sem proteção contra eliminação definitiva",
+      "proves": "A proteção contra eliminação definitiva (purge protection) do cofre não está habilitada.",
+      "doesNotProve": "Qualquer coisa sobre os segredos, as chaves ou as políticas de acesso; os valores deles nunca são lidos."
+    },
+    "SE-IAM-001": {
+      "title": "Papel Owner atribuído a um usuário no escopo da assinatura",
+      "proves": "Uma atribuição do papel Owner no escopo da assinatura tem uma entidade do tipo User.",
+      "doesNotProve": "Quem é a entidade (isso exige o Microsoft Graph), se a atribuição é elegível ou ativa no PIM, ou atribuições em outros escopos."
+    },
+    "SE-DEF-001": {
+      "title": "Planos do Defender for Cloud desligados",
+      "proves": "O nível de preço de um plano do Defender for Cloud é Free.",
+      "doesNotProve": "Se outro produto cobre os mesmos recursos, ou se os alertas são tratados."
+    },
+    "SE-DEF-002": {
+      "title": "Avaliações do Defender não saudáveis",
+      "proves": "O Defender for Cloud informa a avaliação como Unhealthy para o recurso.",
+      "doesNotProve": "Que o problema seja explorável, ou que a lista de avaliações esteja completa (não existem avaliações para planos desligados)."
+    },
+    "SE-GOV-001": {
+      "title": "Assinatura sem atribuição de política",
+      "proves": "Nenhuma atribuição do Azure Policy está registrada para a assinatura.",
+      "doesNotProve": "Política que chega à assinatura de outro modo: uma atribuição em um grupo de gerenciamento (ou herdada de um) não tem subscriptionId e não é contada, então uma assinatura coberta apenas por uma atribuição de grupo de gerenciamento é apontada aqui como FALSO POSITIVO. Também não mostra a qualidade das políticas. Se o lado direito do join fosse cortado por um limite não documentado, assinaturas seriam apontadas sem correspondência pelo motivo errado (não verificado; teste manual M-3)."
+    },
+    "SE-Q-001": {
+      "title": "Controles de identidade no Microsoft Entra ID",
+      "proves": "A resposta de quem conhece a prática.",
+      "doesNotProve": "A configuração real; o Microsoft Entra ID não é lido na v1."
+    },
+    "RE-VM-001": {
+      "title": "Máquinas virtuais sem zona ou conjunto de disponibilidade",
+      "proves": "A VM não tem zona de disponibilidade e não está em um conjunto de disponibilidade.",
+      "doesNotProve": "Se a carga de trabalho tolera a perda de uma zona, ou se existe mais de uma instância."
+    },
+    "RE-BKP-001": {
+      "title": "Máquinas virtuais sem item de backup",
+      "proves": "Nenhum item protegido do Azure Backup tem a VM como origem.",
+      "doesNotProve": "Que uma restauração funcione, ou que outro produto de backup a proteja. Um item protegido de outra carga de trabalho cujo sourceResourceId é a VM conta como backup da VM (um falso negativo). Se o lado direito do join fosse cortado por um limite não documentado, VMs seriam apontadas como desprotegidas pelo motivo errado (não verificado; teste manual M-3)."
+    },
+    "RE-HLT-001": {
+      "title": "Recursos informados como indisponíveis pelo Resource Health",
+      "proves": "O Resource Health informa um estado de disponibilidade diferente de Available.",
+      "doesNotProve": "A causa, a duração, ou a saúde da própria aplicação."
+    },
+    "RE-Q-001": {
+      "title": "Objetivos de recuperação estão definidos",
+      "proves": "A resposta de quem conhece a prática.",
+      "doesNotProve": "Se os objetivos são cumpridos; nenhuma API mostra isso."
+    },
+    "CO-ORP-001": {
+      "title": "Discos gerenciados não anexados",
+      "proves": "O disco gerenciado não tem VM proprietária e seu estado é Unattached.",
+      "doesNotProve": "Quanto custa, ou se alguém o mantém de propósito (por exemplo, como origem de snapshot)."
+    },
+    "CO-ORP-002": {
+      "title": "Endereços IP públicos não associados",
+      "proves": "O endereço IP público não tem configuração de IP.",
+      "doesNotProve": "Quanto custa, ou se um registro DNS aponta para ele."
+    },
+    "CO-ADV-001": {
+      "title": "Recomendações de custo do Advisor",
+      "proves": "O Azure Advisor lista uma recomendação na categoria Cost para o recurso.",
+      "doesNotProve": "A economia em dinheiro (não há dados do Cost Management na v1), ou que a recomendação seja adequada à carga de trabalho."
+    },
+    "CO-TAG-001": {
+      "title": "Recursos sem a tag de centro de custo",
+      "proves": "O recurso não tem uma tag não vazia chamada costcenter.",
+      "doesNotProve": "Que o custo esteja alocado corretamente, ou que o valor da tag esteja certo. A chave da tag é comparada exatamente como costcenter (o Resource Graph compara nomes de tags diferenciando maiúsculas), então uma tag chamada CostCenter é apontada como ausente; a contagem avaliada é todo recurso da tabela, inclusive tipos que não podem ter tags, então a contagem de falhas é um limite superior. O valor da tag owner é pseudonimizado por um hash e nunca é mostrado."
+    },
+    "CO-RSV-001": {
+      "title": "Reservas e planos de economia",
+      "proves": "Nada: a v1 não tem fonte para isso.",
+      "doesNotProve": "Tudo; reservas e planos de economia não estão no Resource Graph e o Cost Management está fora do escopo na v1."
+    },
+    "CO-Q-001": {
+      "title": "Orçamentos e alertas de gastos",
+      "proves": "A resposta de quem conhece a prática.",
+      "doesNotProve": "Os valores ou o roteamento dos alertas; o Cost Management não é lido na v1."
+    },
+    "OE-LOCK-001": {
+      "title": "Assinaturas sem bloqueio de recurso",
+      "proves": "A lista de bloqueios da assinatura está vazia.",
+      "doesNotProve": "A intenção: um bloqueio é uma escolha, não uma exigência; bloqueios de grupo de recursos e de recurso são listados juntos, então uma assinatura com qualquer bloqueio passa."
+    },
+    "OE-DIAG-001": {
+      "title": "Configurações de diagnóstico em cada recurso",
+      "proves": "Nada: a v1 não tem fonte em escala de tenant para isso.",
+      "doesNotProve": "Tudo: as configurações de diagnóstico não são uma tabela do Resource Graph, e uma chamada REST por recurso não cabe no orçamento de consultas."
+    },
+    "OE-Q-001": {
+      "title": "Processo de incidentes e plantão",
+      "proves": "A resposta de quem conhece a prática.",
+      "doesNotProve": "Se o processo funciona; nenhuma API mostra isso."
+    },
+    "PE-ASP-001": {
+      "title": "Planos do App Service sem configuração de autoescala",
+      "proves": "Nenhuma configuração de autoescala tem o plano do App Service como alvo.",
+      "doesNotProve": "Se o plano precisa escalar, ou se a escala é feita de outro modo (manual, agenda em outro recurso). Só os níveis Free, Shared e Basic ficam fora das duas contagens: outros planos que não podem escalar automaticamente (por exemplo Consumption, 'Dynamic') não são excluídos e aparecem como planos sem configuração de autoescala. Se o lado direito do join fosse cortado por um limite não documentado, planos seriam apontados pelo motivo errado (não verificado; teste manual M-3)."
+    },
+    "PE-ADV-001": {
+      "title": "Recomendações de desempenho do Advisor",
+      "proves": "O Azure Advisor lista uma recomendação na categoria Performance para o recurso.",
+      "doesNotProve": "Que a carga de trabalho esteja lenta, ou que a recomendação seja adequada a ela."
+    },
+    "PE-Q-001": {
+      "title": "Metas de desempenho e testes de carga",
+      "proves": "A resposta de quem conhece a prática.",
+      "doesNotProve": "Se as metas são cumpridas; nenhuma API mostra isso."
+    }
+  }
+}

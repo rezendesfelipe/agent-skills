@@ -2,7 +2,7 @@
 //   collect --fixtures -> map -> coverage -> topology -> diagram -> assessment.json -> waf.mjs render
 // The REAL assess.mjs, the REAL diagram.mjs. No Azure, no network. Written before the implementation (red first).
 import assert from "node:assert/strict";
-import { appendFileSync, existsSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -49,6 +49,7 @@ test("golden: report.md and coverage.md of the synthetic tenant, in pt-BR, byte 
   const got = { "report.md": normalize(p.report("report.md")), "coverage.md": normalize(readText(join(p.runDir, "coverage.md"))), "annex-frameworks.md": normalize(p.report("annex-frameworks.md")) };
   for (const [name, text] of Object.entries(got)) {
     const f = join(GOLDEN, name);
+    if (process.env.UPDATE_GOLDEN === "1") { mkdirSync(GOLDEN, { recursive: true }); writeFileSync(f, text); }
     assert.ok(existsSync(f), `test/golden/pipeline/${name} is committed`);
     assert.equal(text, readText(f), `${name} differs from the golden file (regenerate with UPDATE_GOLDEN=1 after a reviewed change)`);
   }

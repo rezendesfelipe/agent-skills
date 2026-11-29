@@ -50,9 +50,9 @@ test("every control of every finding that map writes is in the shipped list: ver
   const { assessment } = assessFlow({ runDir });
   assert.ok(assessment.findings.length >= 15);
   const v = runAssess(["verify", "--out", runDir, "--catalog", `azure-waf=${CONTROLS}`, "--json"]);
-  const out = JSON.parse(v.out.slice(v.out.indexOf("{")));
-  assert.ok(out.controls.length > 0 && out.controls.every((c) => c.status === "pass"), JSON.stringify(out.controls.filter((c) => c.status !== "pass")));
-  assert.equal(out.ok, true);
+  assert.equal(JSON.parse(v.out.slice(v.out.indexOf("{"))).ok, true, v.out);
+  const controls = readJson(join(runDir, "assessment.json")).verification.controls;
+  assert.ok(controls.length > 0 && controls.every((c) => c.status === "pass"), JSON.stringify(controls.filter((c) => c.status !== "pass")));
 });
 
 test("an unknown WAF id (SE:99) fails the consistency check of assessment-report", { skip }, () => {
@@ -69,7 +69,8 @@ test("without a catalog the mapping is kept but labeled unchecked (the control t
   const { runDir } = collectAll({ fixtures: completeFixture() });
   assessFlow({ runDir, stopAt: "merge" });
   const v = runAssess(["verify", "--out", runDir, "--json"]);
-  const out = JSON.parse(v.out.slice(v.out.indexOf("{")));
-  assert.ok(out.controls.every((c) => c.status === "unchecked"));
+  assert.equal(v.code, 0, v.out);
+  const controls = readJson(join(runDir, "assessment.json")).verification.controls;
+  assert.ok(controls.length > 0 && controls.every((c) => c.status === "unchecked"), JSON.stringify(controls.slice(0, 3)));
   void tmp;
 });
