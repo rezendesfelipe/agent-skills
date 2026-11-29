@@ -81,7 +81,7 @@ test("severity badges: omitted without a severity summary, omitted when its reco
   assert.equal(badges(none.file), 0);
   assert.match(none.out.toString(), /severity badges omitted/i);
 
-  writeJson(sum, { schema: "waf-severity-summary/1", assessmentSha256: "0".repeat(64), counts: {} });
+  writeJson(sum, { schema: "waf-severity-summary/1", assessmentSha256: "0".repeat(64), counts: { Critical: 1, High: 2, Medium: 0, Low: 0, Info: 0 }, findings }); // everything right but the hash
   const stale = build(["--severity-summary", sum, "--assessment", assessment, "--force"], dir);
   assert.equal(stale.code, 0, stale.out);
   assert.equal(badges(stale.file), 0);
