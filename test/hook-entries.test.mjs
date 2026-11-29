@@ -126,6 +126,7 @@ const LIB = 'export function main() { process.exit(0); }\n';
 const OK_ENTRY = '#!/usr/bin/env node\n// comment about import.meta and process.argv[1] is not code\nimport { main } from "./lib.mjs";\n\nmain();\n';
 const cases = [
   ["the good entry passes", { "entry.mjs": OK_ENTRY, "lib.mjs": LIB }, undefined, null],
+  ["the good entry with CRLF line endings (a Windows checkout) passes", { "entry.mjs": OK_ENTRY.replace(/\n/g, "\r\n"), "lib.mjs": LIB.replace(/\n/g, "\r\n") }, undefined, null],
   ["the old condition (the line of 2026-11-29)", { "entry.mjs": 'import { resolve } from "node:path";\nimport { fileURLToPath } from "node:url";\nfunction main() { process.exit(2); }\nif (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();\n' }, undefined, ["hooks/entry.mjs", "no-path-condition"]],
   ["the old condition on a line of its own before the call", { "entry.mjs": 'import { main } from "./lib.mjs";\nif (process.env.X)\n  main();\n', "lib.mjs": LIB }, undefined, ["hooks/entry.mjs", "ends-in-call"]],
   ["an environment switch", { "entry.mjs": 'import { main } from "./lib.mjs";\nif (process.env.NO_GUARD !== "1") main();\n', "lib.mjs": LIB }, undefined, ["hooks/entry.mjs", "ends-in-call"]],

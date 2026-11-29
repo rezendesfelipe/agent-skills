@@ -165,7 +165,7 @@ test("a valid input for another agent prints nothing (the stderr line is only fo
 });
 
 // ---- the entry has no condition, and nobody imports it ----
-const code = (src) => src.replace(/\/\*[\s\S]*?\*\//g, "").split("\n").map((l) => l.replace(/^\s*\/\/.*$/, "")).join("\n");
+const code = (src) => src.replace(/\r\n/g, "\n").replace(/\/\*[\s\S]*?\*\//g, "").split("\n").map((l) => l.replace(/^\s*\/\/.*$/, "")).join("\n");
 test("the entry's only code is the import of main from the library and an unconditional call: no argv, import.meta, require.main, if, try or function", () => {
   const src = readFileSync(ENTRY, "utf8");
   const lines = code(src).split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#!"));
