@@ -318,8 +318,9 @@ function cmdSealCheck(args) {
  * With no manifest yet there is nothing sealed to check.
  */
 function sealGate(cmd, runDir, catalog, outputs) {
-  if (!existsSync(join(runDir, "collected", "manifest.json"))) return true;
-  const r = sealCheck({ runDir, catalog });
+  // no manifest is NOT "nothing to check": it is a run that was never collected or whose sealed data was removed, and either way there is
+  // nothing trusted to read, so the gate fails closed and removes the old output
+  const r = existsSync(join(runDir, "collected", "manifest.json")) ? sealCheck({ runDir, catalog }) : { ok: false, problems: ["collected/manifest.json is missing: nothing is sealed (run collect first, or the collected folder was removed)"] };
   if (r.ok) return true;
   for (const f of outputs) rmSync(join(runDir, f), { force: true });
   out(`${cmd} REFUSED: seal-check failed (${r.problems.length}); the collected data is not trusted, so nothing was read from it and no output was written:`);
@@ -372,8 +373,8 @@ function cmdStatus(args) {
   if (!s) return;
   // status reads run.json and the manifest: it runs seal-check itself and says so in the numbers (sealChecked, sealFailures)
   const hasManifest = existsSync(join(s.runDir, "collected", "manifest.json"));
-  const seal = hasManifest ? sealCheck({ runDir: s.runDir, catalog: s.catalog }) : { ok: true, problems: [] };
-  const j = { ...statusJson(s), sealChecked: seal.ok, sealFailures: seal.problems.length, sealNote: hasManifest ? null : "nothing is collected yet, so nothing is sealed" };
+  const seal = hasManifest ? sealCheck({ runDir: s.runDir, catalog: s.catalog }) : { ok: false, problems: ["collected/manifest.json is missing"] };
+  const j = { ...statusJson(s), sealChecked: seal.ok, sealFailures: seal.problems.length, sealNote: hasManifest ? null : "collected/manifest.json is missing: nothing is sealed (run collect first, or the collected folder was removed)" };
   if (!seal.ok) process.exitCode = 1;
   if (args.json) { out(JSON.stringify(j, null, 2)); return; }
   if (!seal.ok) { out(`WARNING: seal-check failed (${seal.problems.length}): the states below describe data that is not trusted. Run \`waf.mjs seal-check --run ${s.run.runId}\` for the list.`); }
@@ -403,7 +404,6 @@ function cmdQuestionnaire(args) {
 function cmdMap(args) {
   const { runDir } = runPaths(args);
   const run = loadRun(runDir);
-  if (!existsSync(join(runDir, "collected", "manifest.json"))) throw new UsageError("no collected/manifest.json; run collect first");
   const lang = checkLang(args.lang);
   if (!sealGate("map", runDir, loadCatalog(), ["map.json"])) return;
   const m = buildMap({ runDir, catalog: loadCatalog(), manifest: readManifest(runDir), runId: run.runId, lang });

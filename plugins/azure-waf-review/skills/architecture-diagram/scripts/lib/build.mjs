@@ -438,7 +438,7 @@ export function buildDiagram(topology, opts = {}) {
   const t = tokens;
   const diagrams = pages.map(({ page }, i) => {
     const body = page.cells.map(cellXml).join("\n");
-    return `  <diagram id="p${i + 1}-${h10(page.name)}" name="${esc(page.name)}">
+    return `  <diagram id="p${i + 1}-${h10(page.name)}" name="${esc(html(page.name))}">
     <mxGraphModel dx="1600" dy="1000" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" math="0" shadow="0" background="${t.background}" adaptiveColors="none">
       <root>
         <mxCell id="0" />

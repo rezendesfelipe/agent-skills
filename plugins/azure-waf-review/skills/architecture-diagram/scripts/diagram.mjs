@@ -83,7 +83,7 @@ function severitySource(args, topology) {
     if (sum.findings.length !== findings.length || sum.findings.some((f) => by.get(f?.id) !== f?.severity)) return no("the findings it lists differ from the severities in assessment.json");
   }
   const checked = `hash of assessment.json, run id ${topoRun === undefined ? "(not checked: the topology records none)" : JSON.stringify(topoRun)}, counts per severity`;
-  return { ok: true, counts: recount, note: `severity badges drawn: the summary matches by ${checked}` };
+  return { ok: true, counts: recount, note: `severity badges drawn: severity totals match assessment.json (${checked}); per-node badges are not verified individually (topology.json is not sealed)` };
 }
 
 function findDrawio() {
