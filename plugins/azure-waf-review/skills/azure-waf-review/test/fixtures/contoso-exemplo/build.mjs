@@ -11,7 +11,7 @@
 //   rest/<check>.json       REST GET answers per subscription
 //   key.json                the answer key: planted flaws, decoys, expected states
 //   tenant.json             the resource inventory the answers were derived from (for reading and for the key test)
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -225,7 +225,9 @@ export function build() {
   return out;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+// Entry: also through a link (realpath on both sides). shortcut: an argv[1] that is not a file runs main (fail toward running), so a harness that imports this with a bogus argv[1] would start it; test/script-entry.test.mjs is the control.
+const isMain = (() => { const a = process.argv[1]; if (!a) return false; try { return realpathSync(a) === realpathSync(fileURLToPath(import.meta.url)); } catch { return true; } })();
+if (isMain) {
   const here = dirname(fileURLToPath(import.meta.url));
   for (const [rel, content] of Object.entries(build())) {
     const p = join(here, rel);

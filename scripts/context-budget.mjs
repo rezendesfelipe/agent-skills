@@ -6,7 +6,7 @@
 // labeled as an approximation; it is never an exact measure. A number counted officially by the maintainer
 // (token counting of the Anthropic Messages API, run manually and locally) can be recorded in the budgets
 // file and is then used with the method `official:<model>`.
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseDocument } from "../src/lib/frontmatter.mjs";
@@ -164,4 +164,6 @@ function main(argv) {
   return over.length || errors.length ? 1 : 0;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = main(process.argv.slice(2));
+// Entry: also through a link (realpath on both sides). shortcut: an argv[1] that is not a file runs main (fail toward running), so a harness that imports this with a bogus argv[1] would start it; test/script-entry.test.mjs is the control.
+const isMain = (() => { const a = process.argv[1]; if (!a) return false; try { return realpathSync(a) === realpathSync(fileURLToPath(import.meta.url)); } catch { return true; } })();
+if (isMain) process.exitCode = main(process.argv.slice(2));
