@@ -10,7 +10,7 @@ import { FIXTURE, bigTopology, readText, run, tmp, topology, writeJson } from ".
 const build = (extra = [], dir = tmp()) => {
   const out = join(dir, "architecture.drawio");
   const r = run(["build", "--topology", FIXTURE, "--out", out, ...extra]);
-  return { ...r, out, dir };
+  return { ...r, file: out, dir };
 };
 
 test("--help names build and check, and --version prints a version", () => {
@@ -32,29 +32,29 @@ test("usage errors exit 2: no command, unknown command, unknown flag, missing --
 test("build writes the file and check passes on it; the run is deterministic on disk", () => {
   const a = build();
   assert.equal(a.code, 0, a.out);
-  const c = run(["check", a.out]);
+  const c = run(["check", a.file]);
   assert.equal(c.code, 0, c.out);
   const b = build();
-  assert.equal(readFileSync(a.out, "utf8"), readFileSync(b.out, "utf8"));
-  assert.ok(!readFileSync(a.out, "utf8").includes("\r"), "LF only");
+  assert.equal(readFileSync(a.file, "utf8"), readFileSync(b.file, "utf8"));
+  assert.ok(!readFileSync(a.file, "utf8").includes("\r"), "LF only");
 });
 
 test("build refuses to overwrite a file that was edited after generation, unless --force; check says it was edited", () => {
   const a = build();
   assert.equal(a.code, 0, a.out);
-  writeFileSync(a.out, readFileSync(a.out, "utf8").replace("Tenant", "Tenant (editado)"));
-  const again = run(["build", "--topology", FIXTURE, "--out", a.out]);
+  writeFileSync(a.file, readFileSync(a.file, "utf8").replace("Tenant", "Tenant (editado)"));
+  const again = run(["build", "--topology", FIXTURE, "--out", a.file]);
   assert.equal(again.code, 1, again.out);
   assert.match(again.out, /edited/i);
   assert.match(again.out, /--force/);
-  assert.match(readFileSync(a.out, "utf8"), /editado/, "the edited file is untouched");
-  const c = run(["check", a.out]);
+  assert.match(readFileSync(a.file, "utf8"), /editado/, "the edited file is untouched");
+  const c = run(["check", a.file]);
   assert.equal(c.code, 1);
   assert.match(c.out, /edited/i);
-  assert.equal(run(["check", a.out, "--edited"]).code, 0);
-  const forced = run(["build", "--topology", FIXTURE, "--out", a.out, "--force"]);
+  assert.equal(run(["check", a.file, "--edited"]).code, 0);
+  const forced = run(["build", "--topology", FIXTURE, "--out", a.file, "--force"]);
   assert.equal(forced.code, 0, forced.out);
-  assert.ok(!/editado/.test(readFileSync(a.out, "utf8")));
+  assert.ok(!/editado/.test(readFileSync(a.file, "utf8")));
 });
 
 test("build refuses to overwrite a file that is not a generated diagram, unless --force", () => {
@@ -76,24 +76,24 @@ test("severity badges: omitted without a severity summary, omitted when its reco
 
   const none = build([], dir);
   assert.equal(none.code, 0, none.out);
-  assert.equal(badges(none.out), 0);
+  assert.equal(badges(none.file), 0);
   assert.match(none.out.toString(), /severity badges omitted/i);
 
   writeJson(sum, { schema: "waf-severity-summary/1", assessmentSha256: "0".repeat(64), counts: {} });
   const stale = build(["--severity-summary", sum, "--assessment", assessment, "--force"], dir);
   assert.equal(stale.code, 0, stale.out);
-  assert.equal(badges(stale.out), 0);
+  assert.equal(badges(stale.file), 0);
   assert.match(stale.out, /severity badges omitted/i);
 
   const missing = build(["--severity-summary", join(dir, "absent.json"), "--assessment", assessment, "--force"], dir);
   assert.equal(missing.code, 0, missing.out);
-  assert.equal(badges(missing.out), 0);
+  assert.equal(badges(missing.file), 0);
 
   writeJson(sum, { schema: "waf-severity-summary/1", assessmentSha256: sha, counts: {} });
   const ok = build(["--severity-summary", sum, "--assessment", assessment, "--force"], dir);
   assert.equal(ok.code, 0, ok.out);
-  assert.ok(badges(ok.out) >= 2);
-  assert.equal(run(["check", ok.out]).code, 0);
+  assert.ok(badges(ok.file) >= 2);
+  assert.equal(run(["check", ok.file]).code, 0);
 });
 
 test("a severity summary given without the assessment, or an unreadable one, draws no badge and says why", () => {
@@ -110,18 +110,18 @@ test("a severity summary given without the assessment, or an unreadable one, dra
 
 test("--arm-ids puts ARM ids in tooltips; without it none is written; check needs the same flag", () => {
   const plain = build();
-  assert.ok(!readFileSync(plain.out, "utf8").includes("/subscriptions/"));
+  assert.ok(!readFileSync(plain.file, "utf8").includes("/subscriptions/"));
   const withIds = build(["--arm-ids"]);
   assert.equal(withIds.code, 0, withIds.out);
-  assert.match(readFileSync(withIds.out, "utf8"), /tooltip="\/subscriptions\//);
-  assert.equal(run(["check", withIds.out]).code, 1, "an ARM id is refused unless the check is told");
-  assert.equal(run(["check", withIds.out, "--arm-ids"]).code, 0);
+  assert.match(readFileSync(withIds.file, "utf8"), /tooltip="\/subscriptions\//);
+  assert.equal(run(["check", withIds.file]).code, 1, "an ARM id is refused unless the check is told");
+  assert.equal(run(["check", withIds.file, "--arm-ids"]).code, 0);
 });
 
 test("--lang pt-BR writes the legend in Portuguese", () => {
   const r = build(["--lang", "pt-BR"]);
   assert.equal(r.code, 0, r.out);
-  assert.match(readFileSync(r.out, "utf8"), /Legenda/);
+  assert.match(readFileSync(r.file, "utf8"), /Legenda/);
   assert.equal(build(["--lang", "xx"]).code, 2);
 });
 
