@@ -140,6 +140,10 @@ jobs:
           node-version: ${{ matrix.node }}
       - name: Test the azure-waf-review engine
         run: npm test
+      # The generic draw.io generator of the same plugin (skill architecture-diagram); no install, no network.
+      - name: Test the architecture-diagram engine
+        working-directory: plugins/azure-waf-review/skills/architecture-diagram
+        run: npm test
 
   # The engine needs no install: its one dependency (yaml) is vendored in scripts/vendor/yaml (OpenSpec change
   # vendor-stacks-engine-yaml), so these jobs do not run `npm ci`. The tests that compare the vendored copy with the npm package

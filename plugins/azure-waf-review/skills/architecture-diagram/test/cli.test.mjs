@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { FIXTURE, bigTopology, readText, run, tmp, topology, writeJson } from "./helpers.mjs";
 
@@ -149,7 +150,7 @@ test("a topology of 2,000 resources builds from the command line and check passe
 });
 
 test("the golden file: the small topology builds to exactly the committed bytes", () => {
-  const golden = join(import.meta.dirname ?? ".", "golden", "small.en.drawio");
+  const golden = fileURLToPath(new URL("./golden/small.en.drawio", import.meta.url));
   const dir = tmp();
   const out = join(dir, "a.drawio");
   assert.equal(run(["build", "--topology", FIXTURE, "--out", out, "--lang", "en"]).code, 0);

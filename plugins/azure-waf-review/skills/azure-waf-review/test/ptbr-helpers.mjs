@@ -27,7 +27,8 @@ export function completeFixture() {
 
 /** plan, collect, map, questionnaire, coverage and topology, all in pt-BR, through the command line. */
 export function collectAll({ fixtures = FIX, id = "r1", cwd = tmp("waf-cwd-"), strict = false, lang = "pt-BR", env = {} } = {}) {
-  const e = { XDG_STATE_HOME: tmp("waf-state-"), ...env };
+  const state = tmp("waf-state-");
+  const e = { XDG_STATE_HOME: state, LOCALAPPDATA: state, ...env };
   const steps = [
     ["plan", "--run-id", id, "--fixtures", fixtures, ...(strict ? ["--redact", "strict"] : [])],
     ["collect", "--run", id, "--fixtures", fixtures],

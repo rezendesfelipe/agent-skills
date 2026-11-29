@@ -1,0 +1,9 @@
+# Catalog format
+
+`catalog/<pillar>.json` holds the checks; `catalog/check.schema.json` and the validator in `scripts/lib/catalog.mjs` enforce the format; `catalog/index.json` has the catalog version. The catalog hash covers the checks, the WAF ids, the closed `az` list, the reviewed scalar paths and the consent reads, and is written to `run.json` and the manifest. The Portuguese twins of the texts (`catalog/pt-BR.json`) are outside the hash.
+
+A check has: `id` (`SE-STG-001`: pillar prefix, area, number), `pillar`, `title`, `waf` (recommendation ids with `docDate`, `url`, `relation` primary or related and a `why`, or `[]` with `wafReason`), `chain` (ordered sources from `collector`, `mcp`, `questionnaire`, ending in "not verified"; `mcp` only after `collector`), `sources`, `proves`, `doesNotProve`, `outputFields` (a closed list of typed scalars: string, bool, number, enum), `redact`, `limits`, `requires`, `severityHint` (an input to the model, not a severity).
+
+Collector kinds: `arg` (Resource Graph; an `evaluated` query ending in a count and a `violations` query), `rest-get` (a fixed URL template, GET only) and `az-read` (an exact argument vector from the closed list). Anything else is refused. The queries pass a KQL allowlist: no `take`, `limit` or `sample`, no `externaldata`, no `evaluate`, no batches, no comments, only reviewed scalar paths in the output, joins only with a documented kind. Never-projected types (settings, secrets, connection strings, definitions) are refused.
+
+The 26 checks of this version are a sample: 18 `arg`, 1 `rest-get`, 2 with no API and 5 practice-only questionnaire items. Their queries are valid by documentation and were not run against Resource Graph (manual test M-3). Every check says what it does not prove; copy that sentence, never soften it.
