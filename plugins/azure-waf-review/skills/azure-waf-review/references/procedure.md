@@ -1,0 +1,42 @@
+# Procedure and method
+
+The detailed procedure behind `SKILL.md`. The engine is `scripts/waf.mjs` (Node 20, no dependency); every command writes only inside `waf-review/<run-id>/` of the working folder.
+
+## 1. Before anything is read
+
+- The identity is dedicated to the audit: an isolated Azure CLI profile (`AZURE_CONFIG_DIR` pointing at an audit-only folder), the roles Reader and Security Reader and nothing else, preferably temporary or PIM access, separate from the user's daily account. The skill never assigns roles and never uses "elevate access". Security Reader also reaches more than configuration (log data of workspaces, support tickets, deployment history); the catalog never queries those, but the identity can.
+- The platform is Ubuntu on WSL with the Azure CLI inside it. `consent` refuses a Windows `az` seen from WSL (a path under `/mnt/` or ending in `.exe`, `.cmd`, `.bat`) with no acknowledgment, refuses native Windows, and refuses a profile that is not isolated.
+- **Stages** (the user's choice, recorded in `consent.json`; the agent cannot pass one): `nonprod`, then `one-prod`, then `root-mg`. The last two need typed confirmations that the provider's retention and terms were checked against the company policy and that a security acceptance of the deviation is recorded. Assigning roles at the root management group is the user's job, by someone who holds Owner or User Access Administrator there.
+- `plan --run-id <id> [--pillars security,reliability,cost,operations,performance]` takes scope, stage, redaction and budget from `consent.json`. A subset of pillars is allowed and is shown in `status --json`.
+
+## 2. What the collector does
+
+A fixed catalog of checks (Resource Graph KQL, one fixed REST read, closed `az` vectors). Each check runs two queries on the same scope, writes the offenders as JSONL parts of at most 1 MiB, and ends in exactly one state (`fail`, `pass`, `not-applicable`, `answered`, `needs-questionnaire` or `not-verified` with a reason). A failure of any page voids the check; a clean result with an incomplete scope is `not-verified:scope-incomplete`, never `pass`. Everything it writes is redacted first, then sealed in `collected/manifest.json`. `seal-check` is tamper-evident, not tamper-proof.
+
+## 3. Evidence and confidence
+
+| Source | Evidence kind | Confidence | Severity ceiling |
+|---|---|---|---|
+| Sealed collector line | `file` | verified | as classified; Critical needs the user's `reverify` with `match` |
+| Azure MCP answer typed by the model (only if the user opted in) | `statement`, source `azure-mcp:<namespace>/<command>` | reported (corroborated with a second source) | Medium |
+| Questionnaire answer | `statement`, source the answerer's role | reported | Medium |
+| MCP answer and a sealed line for the same check and ARM id | both | verified through the sealed line | as the sealed line |
+| Nothing | none | unverified, listed as not verified | n/a |
+
+The finding text carries the check, the query hash, the time, the part and the check's `doesNotProve` sentence (`map` writes it; do not remove it). The note about a `reverify` lives in `reverify/<check>.json`, not in `rationale`.
+
+**Instruction only.** The code does not enforce these three: a person who runs `assess.mjs render` or `assess.mjs verify` directly is not gated; the severity of non-Critical findings is not gated; `review --approve` is not enforced by code against an agent that is not under the guard. State them in the method annex of every report and follow them.
+
+## 4. The pipeline in pt-BR
+
+`collect`, `map --lang pt-BR`, `questionnaire`, `coverage --lang pt-BR`, `assess.mjs init --scope-file references/scope.azure-waf.pt-BR.json` (it registers the framework `azure-waf` with a version label, the read date and the URL), `inventory`, merge, `verify --catalog azure-waf=catalog/azure-waf-controls.json` (a control id that is not in the list of 59 ids fails the mapping), `classify`, `check`, then `waf.mjs render`. The report is stamped "not human reviewed"; the user approves in the main conversation (`review --approve`), never the agent.
+
+What goes where: the first table of `coverage.md` (also `summaryTable` of `coverage.json`) into the executive `summary`; `scopeOut` into `scope.out`; `decisions` (the unanswered questions with their text) into `decisions`. They are pasted by you, so read them back against `coverage.md`.
+
+## 5. Re-verification by the user
+
+`waf.mjs reverify --check <id> [--resource <ARM id>]` re-runs one catalog query with the user's login and writes `reverify/<id>.json` (`match`, `partial`, `changed`, `gone`, `error`). Without `--resource` the whole check is compared; with it, only the listed ids are covered and a Critical that cites more is not released. CI never calls the tenant; the tests use `--fixtures`.
+
+## 6. Limits you must state
+
+Resource Graph volume and throttling, the three join checks (the size of the join's right side is not documented), the WSL profile and interop settings, native Windows, opening the diagram in draw.io and the usefulness of the report to the client are not verified until the user's manual tests (`manual-test.md`).

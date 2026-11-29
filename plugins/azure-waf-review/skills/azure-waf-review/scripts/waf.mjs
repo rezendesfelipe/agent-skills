@@ -9,6 +9,8 @@ import { resolve as resolvePath } from "node:path";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { PILLARS, loadCatalog } from "./lib/catalog.mjs";
+import { checkLang } from "./lib/i18n.mjs";
+import { LEVEL_NAMES, buildTopology } from "./lib/topology.mjs";
 import { capCheckAndWrite } from "./lib/capcheck.mjs";
 import { ENGINE_VERSION, runCollect } from "./lib/collect.mjs";
 import { readConsent, runConsent } from "./lib/consent.mjs";
@@ -37,14 +39,16 @@ Commands the agent may run:
   collect       --run <id> [--pillar <name>] [--check <ID>] [--resume]
                 runs the catalog checks: paging to disk in parts of at most 1 MiB, one state per check, seals collected/manifest.json
   seal-check    --run <id> [--require-assessment]   the manifest, parts, summaries, consent, catalog hash and the real path of scope.root
-  coverage      --run <id> [--json] per-pillar counts (writes coverage.json and coverage.md)
+  coverage      --run <id> [--lang en|pt-BR] [--json]   per-pillar counts and every not-verified item (writes coverage.json and coverage.md)
   questionnaire --run <id>          writes questionnaire.json for the checks nothing else can answer
-  map           --run <id>          evidence entries and finding stubs for assessment-report (writes map.json)
+  map           --run <id> [--lang en|pt-BR]   evidence entries and finding stubs for assessment-report (writes map.json)
+  topology      --run <id> [--lang en|pt-BR] [--title <text>] [--levels L0,L1,L2]
+                seal-check, then topology.json from the sealed data: tenant, management group, subscriptions, resource groups and the resources
+                that failed a check, redacted, at most 2,000 resource nodes, and an explicit list of what it does not cover (for architecture-diagram)
   cap-check     --run <id>          after assess.mjs classify: refuses a Critical finding without a matching reverify (writes severity-summary.json only if it passes)
   render        --run <id>          seal-check, cap-check, assess.mjs render --unreviewed with constant arguments, seal-check again
   status        --run <id> [--json] the state of every check; with --json the counts the final message copies
 For tests and documentation only: plan --fixtures <dir> and collect --fixtures <dir> read the synthetic tenant (and accept --redact on plan).
-Later (PR 2): topology.
 Options: --help, --version
 Exit codes: 0 success, 1 a check or gate failed, 2 usage error or no login.
 Without --fixtures, plan and collect need a valid consent.json produced by the user with consent.`;
@@ -54,16 +58,16 @@ const FLAGS = {
   plan: { value: ["run-id", "run", "fixtures", "pillars", "redact"], bool: ["json"] },
   collect: { value: ["run", "fixtures", "pillar", "check"], bool: ["resume", "json"] },
   "seal-check": { value: ["run"], bool: ["json", "require-assessment"] },
-  coverage: { value: ["run"], bool: ["json"] },
+  coverage: { value: ["run", "lang"], bool: ["json"] },
+  topology: { value: ["run", "lang", "title", "levels"], bool: ["json"] },
   questionnaire: { value: ["run"], bool: ["json"] },
-  map: { value: ["run"], bool: ["json"] },
+  map: { value: ["run", "lang"], bool: ["json"] },
   status: { value: ["run"], bool: ["json"] },
   "cap-check": { value: ["run"], bool: ["json"] },
   render: { value: ["run"], bool: [] },
   reverify: { value: ["run", "check", "resource", "fixtures"], bool: [], list: ["resource"] },
   purge: { value: ["run", "transcripts"], bool: [] },
 };
-const LATER = new Set(["topology"]);
 /** A refusal that is not a usage error: the message goes to stderr and the exit code is as given. */
 class Refusal extends Error {
   constructor(message, code = 1) { super(message); this.code = code; }
@@ -308,10 +312,28 @@ function cmdSealCheck(args) {
   process.exitCode = 1;
 }
 
-function statusOf(args) {
+/**
+ * seal-check before sealed data is read (task 1.22 and the review of PR 2+3): when the collected data is not trusted the command refuses,
+ * exits 1 and removes the outputs it would have written, so nothing derived from a tampered part is left for the model to read.
+ * With no manifest yet there is nothing sealed to check.
+ */
+function sealGate(cmd, runDir, catalog, outputs) {
+  // no manifest is NOT "nothing to check": it is a run that was never collected or whose sealed data was removed, and either way there is
+  // nothing trusted to read, so the gate fails closed and removes the old output
+  const r = existsSync(join(runDir, "collected", "manifest.json")) ? sealCheck({ runDir, catalog }) : { ok: false, problems: ["collected/manifest.json is missing: nothing is sealed (run collect first, or the collected folder was removed)"] };
+  if (r.ok) return true;
+  for (const f of outputs) rmSync(join(runDir, f), { force: true });
+  out(`${cmd} REFUSED: seal-check failed (${r.problems.length}); the collected data is not trusted, so nothing was read from it and no output was written:`);
+  for (const p of r.problems) out(`  - ${p}`);
+  process.exitCode = 1;
+  return false;
+}
+
+function statusOf(args, gate = null) {
   const { runDir } = runPaths(args);
   const run = loadRun(runDir);
   const catalog = loadCatalog();
+  if (gate && !sealGate(gate.cmd, runDir, catalog, gate.outputs)) return null;
   const manifest = existsSync(join(runDir, "collected", "manifest.json")) ? readManifest(runDir) : { checks: {} };
   const a = readAnswers(runDir, catalog);
   if (a.error) { console.error(a.error); process.exitCode = 1; return null; }
@@ -349,22 +371,30 @@ function statusJson(s) {
 function cmdStatus(args) {
   const s = statusOf(args);
   if (!s) return;
-  if (args.json) { out(JSON.stringify(statusJson(s), null, 2)); return; }
+  // status reads run.json and the manifest: it runs seal-check itself and says so in the numbers (sealChecked, sealFailures)
+  const hasManifest = existsSync(join(s.runDir, "collected", "manifest.json"));
+  const seal = hasManifest ? sealCheck({ runDir: s.runDir, catalog: s.catalog }) : { ok: false, problems: ["collected/manifest.json is missing"] };
+  const j = { ...statusJson(s), sealChecked: seal.ok, sealFailures: seal.problems.length, sealNote: hasManifest ? null : "collected/manifest.json is missing: nothing is sealed (run collect first, or the collected folder was removed)" };
+  if (!seal.ok) process.exitCode = 1;
+  if (args.json) { out(JSON.stringify(j, null, 2)); return; }
+  if (!seal.ok) { out(`WARNING: seal-check failed (${seal.problems.length}): the states below describe data that is not trusted. Run \`waf.mjs seal-check --run ${s.run.runId}\` for the list.`); }
   for (const [id, v] of s.states) out(`${id}  ${v.label}`);
 }
 
 function cmdCoverage(args) {
-  const s = statusOf(args);
+  checkLang(args.lang);
+  const s = statusOf(args, { cmd: "coverage", outputs: ["coverage.md", "coverage.json"] });
   if (!s) return;
-  const { cov } = buildCoverage({ catalog: s.catalog, manifest: s.manifest, answers: s.answers, pillars: s.run.pillars, runId: s.run.runId });
+  const lang = checkLang(args.lang);
+  const { cov } = buildCoverage({ catalog: s.catalog, manifest: s.manifest, answers: s.answers, pillars: s.run.pillars, runId: s.run.runId, lang });
   writeJsonFile(join(s.runDir, "coverage.json"), cov);
-  const md = coverageMarkdown(cov);
+  const md = coverageMarkdown(cov, lang);
   writeFileAtomic(join(s.runDir, "coverage.md"), md);
   out(args.json ? JSON.stringify(cov, null, 2) : md);
 }
 
 function cmdQuestionnaire(args) {
-  const s = statusOf(args);
+  const s = statusOf(args, { cmd: "questionnaire", outputs: ["questionnaire.json"] });
   if (!s) return;
   const qn = buildQuestionnaire({ catalog: s.catalog, manifest: s.manifest, pillars: s.run.pillars });
   writeJsonFile(join(s.runDir, "questionnaire.json"), qn);
@@ -374,10 +404,42 @@ function cmdQuestionnaire(args) {
 function cmdMap(args) {
   const { runDir } = runPaths(args);
   const run = loadRun(runDir);
-  if (!existsSync(join(runDir, "collected", "manifest.json"))) throw new UsageError("no collected/manifest.json; run collect first");
-  const m = buildMap({ runDir, catalog: loadCatalog(), manifest: readManifest(runDir), runId: run.runId });
+  const lang = checkLang(args.lang);
+  if (!sealGate("map", runDir, loadCatalog(), ["map.json"])) return;
+  const m = buildMap({ runDir, catalog: loadCatalog(), manifest: readManifest(runDir), runId: run.runId, lang });
   writeJsonFile(join(runDir, "map.json"), m);
   out(`map.json: ${m.findings.length} finding stub(s), ${m.evidence.length} evidence entr${m.evidence.length === 1 ? "y" : "ies"}. Merge them into assessment.json, then run assess.mjs verify.`);
+}
+
+function cmdTopology(args) {
+  const { runDir } = runPaths(args);
+  rmSync(join(runDir, "topology.json"), { force: true }); // before anything is validated: a stale file is never left behind by a refusal
+  const run = loadRun(runDir);
+  const lang = checkLang(args.lang);
+  if (args.title !== undefined && (args.title.length > 60 || /[\r\n\u0000-\u001f]/.test(args.title))) throw new UsageError("--title is one line of at most 60 characters");
+  const levels = args.levels === undefined ? LEVEL_NAMES : args.levels.split(",").map((x) => x.trim());
+  const badLevel = levels.filter((x) => !LEVEL_NAMES.includes(x));
+  if (badLevel.length || !levels.length) throw new UsageError(`--levels takes ${LEVEL_NAMES.join(", ")} (L3 needs a grouping attribute that the collected data does not carry); got ${badLevel.join(", ") || "nothing"}`);
+  const file = join(runDir, "topology.json");
+  rmSync(file, { force: true }); // a topology of data that is not trusted is never left behind
+  if (!existsSync(join(runDir, "collected", "manifest.json"))) throw new Refusal("no collected/manifest.json: run collect first. Nothing was written.");
+  const catalog = loadCatalog();
+  const sc = sealCheck({ runDir, catalog });
+  if (!sc.ok) {
+    out(`topology REFUSED: seal-check failed (${sc.problems.length}); the collected data is not trusted and no topology was written:`);
+    for (const p of sc.problems) out(`  - ${p}`);
+    process.exitCode = 1;
+    return;
+  }
+  const t = buildTopology({ runDir, run, catalog, lang, title: args.title ?? null, levels });
+  writeJsonFile(file, t);
+  const kinds = new Map();
+  for (const n of t.nodes) { const k = n.kind === "subscription" ? "subscriptions" : n.kind === "resourceGroup" ? "resourceGroups" : n.kind.startsWith("microsoft.") ? "resources" : n.kind; kinds.set(k, (kinds.get(k) ?? 0) + 1); }
+  out(`topology.json: ${t.nodes.length} node(s) (${[...kinds].sort(([x], [y]) => (x < y ? -1 : 1)).map(([k, n]) => `${k}: ${n}`).join(", ")}), ${t.levels.length} level(s), ${t.notCovered.length} statement(s) of what it does not cover.`);
+  if (t.source.truncated.resourcesOmitted) out(`Resource nodes were capped at ${t.source.truncated.resourcesDrawn}; ${t.source.truncated.resourcesOmitted} more are counted per resource group.`);
+  if (t.source.labelsCut) out(`${t.source.labelsCut} label(s) were cut to 60 characters, the longest label the diagram accepts; the full names are in the collected parts.`);
+  out(t.source.severity.used ? "Severity badges: from severity-summary.json (valid for this assessment.json)." : `Severity badges: none (${t.source.severity.reason}).`);
+  out("Next: node <architecture-diagram>/scripts/diagram.mjs build --topology topology.json --out diagram/architecture.drawio");
 }
 
 function needTerminal(cmd) {
@@ -453,8 +515,12 @@ async function main() {
   const cmd = argv[0];
   if (!cmd || cmd === "--help" || cmd === "-h" || cmd === "help") { out(HELP); return; }
   if (cmd === "--version") { out(ENGINE_VERSION); return; }
-  if (LATER.has(cmd)) throw new UsageError(`${cmd} is not in this build (topology ships in PR 2)`);
   if (!FLAGS[cmd]) throw new UsageError(`unknown command "${cmd}". Run with --help.`);
+  if (cmd === "topology") {
+    // a refusal for a bad flag must not leave an old topology.json that looks current
+    const i = argv.indexOf("--run");
+    if (i > 0 && argv[i + 1]) { try { rmSync(join(process.cwd(), "waf-review", checkRunId(argv[i + 1], "--run"), "topology.json"), { force: true }); } catch { /* the run id is refused below */ } }
+  }
   const args = parse(argv);
   if (cmd === "plan") return cmdPlan(args);
   if (cmd === "collect") return cmdCollect(args);
@@ -464,6 +530,7 @@ async function main() {
   if (cmd === "questionnaire") return cmdQuestionnaire(args);
   if (cmd === "map") return cmdMap(args);
   if (cmd === "consent") return cmdConsent(args);
+  if (cmd === "topology") return cmdTopology(args);
   if (cmd === "cap-check") return cmdCapCheck(args);
   if (cmd === "render") return cmdRender(args);
   if (cmd === "reverify") return cmdReverify(args);

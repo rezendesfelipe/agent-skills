@@ -1,0 +1,10 @@
+{
+  "name": "azure-waf-review",
+  "description": "Reviews a private Azure tenant against the five Well-Architected pillars in read-only mode through a fixed-catalog collector with sealed output, states what was and was not verified per pillar, writes the report in Brazilian Portuguese through assessment-report and draws an editable draw.io diagram. Includes the generic architecture-diagram skill.",
+  "version": "0.1.0",
+  "author": {
+    "name": "rezendesfelipe"
+  },
+  "license": "MIT",
+  "repository": "https://github.com/rezendesfelipe/agent-skills"
+}

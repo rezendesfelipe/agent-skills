@@ -3,6 +3,7 @@
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PILLARS } from "./catalog.mjs";
+import { PILLAR_NAMES, REASON_NAMES, TXT, checkTexts } from "./i18n.mjs";
 import { sanitizeString } from "./redact.mjs";
 import { lf, sha256, writeFileAtomic, writeJsonFile } from "./util.mjs";
 
@@ -119,9 +120,10 @@ export function buildSummaries({ runDir, catalog, manifest, pillars }) {
 }
 
 // ---- coverage ------------------------------------------------------------------------------------------------------------
-export function buildCoverage({ catalog, manifest, answers, pillars, runId }) {
+export function buildCoverage({ catalog, manifest, answers, pillars, runId, lang = "en" }) {
   const states = effectiveStates({ catalog, manifest, answers, pillars });
-  const cov = { runId, stagesSkipped: manifest?.stagesSkipped ?? [], mcp: "not-used", note: "Checks in the catalog are a sample of each pillar's recommendations, not the framework. No numeric rating is given.", pillars: {} };
+  const T = TXT[lang];
+  const cov = { runId, lang, stagesSkipped: manifest?.stagesSkipped ?? [], mcp: "not-used", note: "Checks in the catalog are a sample of each pillar's recommendations, not the framework. No numeric rating is given.", pillars: {} };
   for (const p of PILLARS) {
     const cs = catalog.checks.filter((c) => c.pillar === p);
     const c = { checksInCatalog: cs.length, evaluatedSealed: 0, answeredMcpOnly: 0, answeredQuestionnaire: 0, notVerified: {}, needsQuestionnaire: 0, notRun: 0 };
@@ -139,18 +141,50 @@ export function buildCoverage({ catalog, manifest, answers, pillars, runId }) {
     c.wafIdsCovered = all.filter((id) => covered.has(id)).length;
     cov.pillars[p] = c;
   }
+  // what was not verified, one entry per check, with the question when the questionnaire is the way to answer it
+  cov.notVerified = [];
+  for (const k of catalog.checks) {
+    const s = states.get(k.id);
+    if (s.state !== "not-verified" && s.state !== "needs-questionnaire") continue;
+    const reason = s.state === "needs-questionnaire" ? "needs-questionnaire" : s.reason;
+    const entry = { check: k.id, pillar: k.pillar, title: checkTexts(k, lang).title, reason, reasonText: REASON_NAMES[lang][reason] ?? reason };
+    const q = k.sources?.questionnaire;
+    if (q && (reason === "needs-questionnaire" || reason === "unanswered")) { entry.questionnaireId = q.id; entry.question = q.text?.[lang] ?? q.text?.en; }
+    cov.notVerified.push(entry);
+  }
+  cov.summaryTable = summaryTable(cov, lang);
+  cov.scopeOut = cov.notVerified.map((x) => T.scopeOut(x.check, x.title, x.reasonText));
+  cov.decisions = cov.notVerified.filter((x) => x.question).map((x) => T.decision(x.questionnaireId, x.check, x.question));
   return { cov, states };
 }
 
-export function coverageMarkdown(cov) {
-  const L = [`# Coverage (run ${cov.runId})`, "", `Azure MCP: ${cov.mcp === "not-used" ? "not used in this run" : cov.mcp}.`, "", cov.note, "",
-    ...(cov.stagesSkipped?.length ? [`Stages skipped before this run: ${cov.stagesSkipped.join(", ")} (recorded at consent).`, ""] : []),
-    "| Pillar | Checks in catalog | Evaluated from sealed data | Answered by MCP only | Answered by questionnaire | Needs questionnaire | Not verified | Not run | WAF ids with a check |", "|---|---|---|---|---|---|---|---|---|"];
+/** The table for the executive summary of assessment.json (a header, a separator and five pillars), in the chosen language. */
+export function summaryTable(cov, lang) {
+  const T = TXT[lang];
+  const row = (cells) => `| ${cells.join(" | ")} |`;
+  const L = [row(T.summary.head), row(T.summary.head.map(() => "---"))];
   for (const [p, c] of Object.entries(cov.pillars)) {
-    const nv = Object.entries(c.notVerified).map(([r, n]) => `${r}: ${n}`).join(", ") || "0";
-    L.push(`| ${p} | ${c.checksInCatalog} | ${c.evaluatedSealed} | ${c.answeredMcpOnly} | ${c.answeredQuestionnaire} | ${c.needsQuestionnaire} | ${nv} | ${c.notRun} | ${c.wafIdsCovered} of ${c.wafIdsTotal} |`);
+    const nv = Object.entries(c.notVerified).map(([r, n]) => `${REASON_NAMES[lang][r] ?? r}: ${n}`).join(", ") || "0";
+    L.push(row([PILLAR_NAMES[lang][p], c.checksInCatalog, c.evaluatedSealed, c.answeredQuestionnaire, c.needsQuestionnaire, nv, T.coverage.of(c.wafIdsCovered, c.wafIdsTotal)]));
   }
-  L.push("", "A pillar with no findings means no findings in what was evaluated, nothing more.", "");
+  return L.join("\n");
+}
+
+export function coverageMarkdown(cov, lang = cov.lang ?? "en") {
+  const T = TXT[lang].coverage;
+  const row = (cells) => `| ${cells.join(" | ")} |`;
+  const L = [T.title(cov.runId), "", T.mcp, "", T.note, "",
+    ...(cov.stagesSkipped?.length ? [T.stages(cov.stagesSkipped.join(", ")), ""] : []),
+    row(T.head), row(T.head.map(() => "---"))];
+  for (const [p, c] of Object.entries(cov.pillars)) {
+    // the English annex keeps the codes it always had (pillar key, reason code); Portuguese gets names
+    const nv = Object.entries(c.notVerified).map(([r, n]) => `${lang === "en" ? r : REASON_NAMES[lang][r] ?? r}: ${n}`).join(", ") || "0";
+    L.push(row([lang === "en" ? p : PILLAR_NAMES[lang][p], c.checksInCatalog, c.evaluatedSealed, c.answeredMcpOnly, c.answeredQuestionnaire, c.needsQuestionnaire, nv, c.notRun, T.of(c.wafIdsCovered, c.wafIdsTotal)]));
+  }
+  L.push("", T.tail, "", `## ${T.nv}`, "", T.nvIntro, "");
+  if (!cov.notVerified?.length) L.push(T.none);
+  for (const x of cov.notVerified ?? []) { L.push(T.nvLine(x.check, x.title, x.reasonText)); if (x.question) L.push(T.question(x.question)); }
+  L.push("");
   return L.join("\n");
 }
 
@@ -169,7 +203,7 @@ export function buildQuestionnaire({ catalog, manifest, pillars }) {
 
 // ---- map --------------------------------------------------------------------------------------------------------------------
 /** Evidence entries (kind file, absence) and finding stubs for assessment-report, plus map.json bookkeeping the cap-check of PR 1b reads. */
-export function buildMap({ runDir, catalog, manifest, runId }) {
+export function buildMap({ runDir, catalog, manifest, runId, lang = "en" }) {
   const evidence = [];
   const findings = [];
   const checks = {};
@@ -189,9 +223,10 @@ export function buildMap({ runDir, catalog, manifest, runId }) {
       }
       const fid = `F-${String(findings.length + 1).padStart(3, "0")}`;
       const qh = e.querySha256?.violations?.slice(0, 12) ?? "";
+      const t = checkTexts(c, lang);
       findings.push({
-        id: fid, title: c.title,
-        statement: `Check ${c.id} found ${e.violations} offender(s) among ${e.evaluated} evaluated by the collector (query sha256 ${qh}, finished ${e.finishedAt}); the first offenders are cited from ${cited.map((x) => x.name).join(", ")}. ${c.proves} It does not prove: ${c.doesNotProve}${e.joinRisk ? " The query joins another table and the size of the join's right side is not documented, so a truncated right side would show false offenders (the right side was not verified, manual test M-3)." : ""}${e.scopeComplete === false ? " The scope was incomplete (a subscription was not readable), so a clean result elsewhere would not count as a pass." : ""}`,
+        id: fid, title: t.title,
+        statement: TXT[lang].finding({ id: c.id, violations: e.violations, evaluated: e.evaluated, qh, finished: e.finishedAt, parts: cited.map((x) => x.name).join(", "), proves: t.proves, doesNotProve: t.doesNotProve, join: Boolean(e.joinRisk), incomplete: e.scopeComplete === false }),
         evidence: ids,
         controls: c.waf.map((w) => ({ framework: "azure-waf", controlId: w.id })),
       });
@@ -202,7 +237,7 @@ export function buildMap({ runDir, catalog, manifest, runId }) {
       checks[c.id] = { finding: null, absenceEvidence: id, state: "pass", querySha256: e.querySha256, parts: e.parts.map((p) => ({ name: p.name, sha256: p.sha256 })) };
     }
   }
-  return { schema: "waf-map/1", runId, note: "Evidence entries and finding stubs for assessment.json. The model adds impact, likelihood, rationale and recommendation; it must not change the cited lines.", capTable: CAP_TABLE, evidence, findings, checks };
+  return { schema: "waf-map/1", runId, lang, note: "Evidence entries and finding stubs for assessment.json. The model adds impact, likelihood, rationale and recommendation; it must not change the cited lines.", capTable: CAP_TABLE, evidence, findings, checks };
 }
 
 export const writeJsonOut = writeJsonFile;

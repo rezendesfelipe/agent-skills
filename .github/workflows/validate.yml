@@ -119,8 +119,8 @@ jobs:
           echo "Skipped tests: ${skipped:-unknown}"
           test "${skipped:-unknown}" = "0"
 
-  # Engine tests of the future azure-waf-review skill (OpenSpec change add-azure-waf-review-agent, PR 1a), on Linux and Windows.
-  # The engine lives in incubating/azure-waf-review/ until the skill exists (PR 3). No install, no network, no credential.
+  # Engine tests of the azure-waf-review skill (OpenSpec change add-azure-waf-review-agent), on Linux and Windows.
+  # The engine lives in plugins/azure-waf-review/skills/azure-waf-review/ (it moved from incubating/ in PR 2+3). No install, no network, no credential.
   # A new job with its own name: it is not a required check and no required context is renamed.
   azure-waf-review:
     runs-on: ${{ matrix.os }}
@@ -132,13 +132,17 @@ jobs:
         node: [20, 24]
     defaults:
       run:
-        working-directory: incubating/azure-waf-review
+        working-directory: plugins/azure-waf-review/skills/azure-waf-review
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
       - name: Test the azure-waf-review engine
+        run: npm test
+      # The generic draw.io generator of the same plugin (skill architecture-diagram); no install, no network.
+      - name: Test the architecture-diagram engine
+        working-directory: plugins/azure-waf-review/skills/architecture-diagram
         run: npm test
 
   # The engine needs no install: its one dependency (yaml) is vendored in scripts/vendor/yaml (OpenSpec change

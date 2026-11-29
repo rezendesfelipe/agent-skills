@@ -120,6 +120,7 @@ For the other tools use the CLI, which converts the file.
 | [`azure-terraform-stacks`](plugins/azure-terraform-stacks/skills/azure-terraform-stacks/SKILL.md) | `azure-terraform-stacks` | `stacks-auditor`: reads an existing infrastructure repository and returns one audit report; read-only by design and by guard, not by guarantee (it keeps `Bash` to run the engine). Installed by the marketplace, or by `agent-skills add stacks-auditor` at user scope, which installs the skill with it (the auditor never runs an engine found inside the audited repository); Cursor and Codex need `--allow-broader-access`; the command guard exists on Claude Code only | Sets up and checks Terraform on Azure as independent stacks (one tfstate per stack and instance) with one parameterized Azure DevOps or GitHub Actions pipeline, an optional private AKS + PostgreSQL architecture (standalone or Azure Landing Zone), Argo CD delivery, a Terraform-to-Kustomize bridge that can open the pull request, an editable draw.io diagram, and a read-only auditor agent that audits an existing repository without a manifest. Needs Node.js 20+; Terraform, actionlint, kubectl and the draw.io desktop app are optional. |
 | [`docs-generator`](plugins/docs-generator/skills/docs-generator/SKILL.md) | `docs-generator` | none yet | Writes design documents and reports as structured Markdown and renders them to designed PDF and DOCX (cover, contents, executive summary, sources, annexes, change log), plus a matching Excel template and Office theme. Uses your Claude Design System or brand, or a research-based default theme. Needs Node.js 20+; PDF output also needs Chrome, Edge or Chromium. |
 | [`assessment-report`](plugins/assessment-report/skills/assessment-report/SKILL.md) | `assessment-report` | none yet | Produces a technical assessment report for a client in which every finding cites evidence that a script has verified (path, line range and quoted text, or a checked absence search), unverified claims are labelled and demoted by code, severity, effort and the 30/60/90-day roadmap follow fixed rules, and the result is an executive document with a technical annex in English, Portuguese or Spanish, rendered to PDF and DOCX by `docs-generator`. Read-only; no runtime dependencies. The workflow gates guard against shortcuts and accidents, not against an agent that edits the state files; `output` and snapshot evidence prove only consistency with a file the agent saved. Needs Node.js 20+; PDF and DOCX need the `docs-generator` plugin. |
+| [`azure-waf-review`](plugins/azure-waf-review/skills/azure-waf-review/SKILL.md) | `azure-waf-review`, `architecture-diagram` | none yet (the agent `azure-waf-reviewer`, its guard hook and the optional MCP document come in a later pull request of the same change) | Reviews a real, private Azure tenant against the five Well-Architected pillars, read-only, through a fixed-catalog collector (Resource Graph, one fixed REST read, a closed list of `az` reads) whose output is redacted and sealed; every finding cites a sealed line that `assessment-report` verifies, a Critical finding needs the user's own `reverify`, and the coverage per pillar says what was verified, answered by the questionnaire or not verified, with no score. Writes the report in Brazilian Portuguese through `assessment-report` and an editable draw.io diagram (skill `architecture-diagram`, generic: topology JSON to draw.io with a deterministic layout and the project design system). Collected data passes through the model provider, with or without any MCP; the collector removes the MCP-specific risks, not that one. Needs Node.js 20+ and, for a real tenant, the Azure CLI inside a Linux (WSL Ubuntu) audit distro with a dedicated Reader and Security Reader identity; nothing here was run against a real tenant (manual tests M-0 to M-12 are the user's). |
 
 ## Example prompts
 
@@ -165,6 +166,30 @@ Use the assessment-report skill to assess the repository in ./client-infra for E
 
 ```text pt-BR
 Use a skill assessment-report para avaliar o repositório em ./client-infra para a Cliente Exemplo S.A. Perguntas a responder: a equipe consegue se recuperar da perda do banco de dados principal, e como é controlado o acesso à produção? Em escopo: infra/ e os pipelines; fora de escopo: código da aplicação. Idioma: português do Brasil. Autor: <meu nome>, versão 0.1, data <hoje>. Escreva só em ./assessment-report/. Pare na etapa de revisão e mostre o pacote; não aprove.
+```
+
+### azure-waf-review
+
+Full list: [`references/prompts.md`](plugins/azure-waf-review/skills/azure-waf-review/references/prompts.md)
+
+```text en
+Use the azure-waf-review skill to run a Well-Architected review of my Azure tenant, read-only. I have already run consent myself (run id <id>) in my own terminal. Show me the subscriptions you can see and wait for my yes before you collect. Language of the report: pt-BR. Do not change anything and do not log in.
+```
+
+```text pt-BR
+Use a skill azure-waf-review para fazer uma revisão Well-Architected do meu tenant Azure, somente leitura. Eu já rodei o consent no meu próprio terminal (id da execução <id>). Mostre as assinaturas que você enxerga e espere o meu sim antes de coletar. Idioma do relatório: pt-BR. Não altere nada e não faça login.
+```
+
+### architecture-diagram
+
+Full list: [`references/prompts.md`](plugins/azure-waf-review/skills/architecture-diagram/references/prompts.md)
+
+```text en
+Use the architecture-diagram skill to draw the topology in <path to topology.json> as an editable draw.io file named architecture.drawio, with the project design system and the labels in English. Build it, run check, and tell me the pages, how many nodes each has, and what the topology says it does not cover. Do not draw anything that is not in the topology.
+```
+
+```text pt-BR
+Use a skill architecture-diagram para desenhar a topologia de <caminho do topology.json> como um arquivo draw.io editável chamado architecture.drawio, com o design system do projeto e os rótulos em português do Brasil. Gere, rode o check e diga quais são as páginas, quantos nós cada uma tem e o que a topologia diz que não cobre. Não desenhe nada que não esteja na topologia.
 ```
 
 ### stacks-auditor

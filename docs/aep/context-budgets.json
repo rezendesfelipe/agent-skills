@@ -5,6 +5,8 @@
     "skill:azure-terraform-stacks": { "budget": 5000 },
     "skill:docs-generator": { "budget": 3500 },
     "skill:assessment-report": { "budget": 3000 },
+    "skill:azure-waf-review": { "budget": 2500 },
+    "skill:architecture-diagram": { "budget": 1500 },
     "agent:stacks-auditor": { "budget": 9000 }
   }
 }

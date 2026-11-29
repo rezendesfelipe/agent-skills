@@ -21,6 +21,11 @@
       "name": "assessment-report",
       "source": "./plugins/assessment-report",
       "description": "Technical assessment reports where every finding cites evidence a script has verified, unverified items are labelled and demoted by code, severity and roadmap follow fixed rules, and the executive document plus technical annex renders through docs-generator."
+    },
+    {
+      "name": "azure-waf-review",
+      "source": "./plugins/azure-waf-review",
+      "description": "Read-only Well-Architected review of a private Azure tenant: a fixed-catalog collector with sealed output, coverage per pillar that says what was not verified, a Brazilian Portuguese report through assessment-report and an editable draw.io diagram (skill architecture-diagram). Never changes the tenant; collected data passes through the model provider."
     }
   ]
 }

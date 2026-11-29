@@ -1,0 +1,137 @@
+---
+title: "Revisão Well-Architected"
+subtitle: "Cliente Exemplo"
+author: "Autor Exemplo"
+date: "2026-11-25"
+version: "1.0"
+lang: "pt-BR"
+summary: |2
+  Revisão técnica com 17 achados.
+
+  | Pilar | Verificações | Avaliadas (dados selados) | Questionário | Aguardando | Não verificadas (motivos) | IDs WAF com verificação |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | Segurança | 10 | 9 | 0 | 1 | 0 | 6 de 12 |
+  | Confiabilidade | 4 | 3 | 0 | 1 | 0 | 3 de 10 |
+  | Otimização de custos | 6 | 4 | 0 | 1 | sem API: 1 | 3 de 14 |
+  | Excelência operacional | 3 | 1 | 0 | 1 | sem API: 1 | 1 de 11 |
+  | Eficiência de desempenho | 3 | 2 | 0 | 1 | 0 | 2 de 12 |
+sources:
+  - title: "Azure Well-Architected Framework (checklists de 2025-10-30 a 2026-06-26 (uma data por pilar, em catalog/waf-ids.json))"
+    url: "https://learn.microsoft.com/azure/well-architected/"
+    date: "2026-11-25"
+    accessed: "2026-11-25"
+annexes:
+  - title: "Registro de achados"
+    file: "annex-findings.md"
+  - title: "Índice de evidências e registro de verificação"
+    file: "annex-evidence.md"
+  - title: "Mapeamento de frameworks"
+    file: "annex-frameworks.md"
+  - title: "Método e limites"
+    file: "annex-method.md"
+changes:
+  - version: "1.0"
+    date: "2026-11-25"
+    author: "Autor Exemplo"
+    description: "Primeira emissão do relatório de avaliação com 17 achado(s) e 0 não verificado(s)."
+---
+
+> **Este relatório não foi revisado por uma pessoa. Foi gerado sem a aprovação de um revisor.**
+
+# Avaliação em resumo
+
+Esta avaliação de Cliente Exemplo registra 17 achado(s): 0 Crítico(s), 0 Alto(s), 0 Médio(s), 17 Baixo(s) e 0 Informativo(s). 0 afirmação(ões) não pôde(puderam) ser verificada(s) e aparece(m) separadamente. 0 achado(s) são ganhos rápidos.
+
+# Principais achados
+
+Estão listados aqui os 10 achados mais bem classificados de 17. Todos os achados, com a evidência citada, estão no Anexo A.
+
+| ID | Achado | Severidade | Confiança | Esforço |
+|---|---|---|---|---|
+| F-001 | Contas de armazenamento permitem acesso público a blobs | Baixa | Verificado | M |
+| F-002 | Contas de armazenamento aceitam TLS antigo ou HTTP sem criptografia | Baixa | Verificado | M |
+| F-003 | Grupo de segurança de rede permite portas de gerenciamento a partir da Internet | Baixa | Verificado | M |
+| F-004 | Cofres de chaves sem proteção contra eliminação definitiva | Baixa | Verificado | M |
+| F-005 | Papel Owner atribuído a um usuário no escopo da assinatura | Baixa | Verificado | M |
+| F-006 | Planos do Defender for Cloud desligados | Baixa | Verificado | M |
+| F-007 | Avaliações do Defender não saudáveis | Baixa | Verificado | M |
+| F-008 | Assinatura sem atribuição de política | Baixa | Verificado | M |
+| F-009 | Máquinas virtuais sem zona ou conjunto de disponibilidade | Baixa | Verificado | M |
+| F-010 | Máquinas virtuais sem item de backup | Baixa | Verificado | M |
+
+# Matriz de severidade e esforço
+
+IDs dos achados por severidade (linhas) e esforço estimado (colunas). O esforço é uma estimativa de ordem de grandeza do trabalho da equipe do cliente, em pessoa-dias.
+
+| Severidade / Esforço | S (1-2) | M (3-10) | L (11-30) | XL (\>30) |
+|---|---|---|---|---|
+| Crítica | - | - | - | - |
+| Alta | - | - | - | - |
+| Média | - | - | - | - |
+| Baixa | - | F-001, F-002, F-003, F-004, F-005, F-006, F-007, F-008, F-009, F-010, F-011, F-012, F-013, F-014, F-015, F-016, F-017 | - | - |
+
+## Ganhos rápidos
+
+Nenhum achado é, ao mesmo tempo, Alto ou Crítico e de esforço pequeno ou médio.
+
+# Roteiro: 30, 60 e 90 dias
+
+## Onda 1: dias 0-30
+
+Nenhuma ação nesta onda.
+
+## Onda 2: dias 31-60
+
+Nenhuma ação nesta onda.
+
+## Onda 3: dias 61-90
+
+Nenhuma ação nesta onda.
+
+# Decisões necessárias do cliente
+
+- Responder ao item Q-SE-Q-001 (SE-Q-001): A autenticação multifator é exigida de todos os administradores, e o acesso privilegiado tem prazo (por exemplo, PIM)?
+- Responder ao item Q-RE-Q-001 (RE-Q-001): Os objetivos de tempo e ponto de recuperação estão definidos para cada carga de trabalho e aprovados pelo responsável?
+- Responder ao item Q-CO-Q-001 (CO-Q-001): Existem orçamentos com alertas definidos para cada assinatura ou carga de trabalho, e quem recebe os alertas?
+- Responder ao item Q-OE-Q-001 (OE-Q-001): Existe um processo de incidentes documentado, com escala de plantão, e quando foi exercitado pela última vez?
+- Responder ao item Q-PE-Q-001 (PE-Q-001): As metas de desempenho estão definidas para cada carga de trabalho, e um teste de carga foi executado contra elas?
+
+# O que não pôde ser verificado
+
+Todo achado tem evidência; nada ficou sem verificação.
+
+# Escopo e limites
+
+**Dentro do escopo**
+
+- \*.jsonl
+- Revisão Well-Architected dos cinco pilares (Confiabilidade, Segurança, Otimização de custos, Excelência operacional e Eficiência de desempenho) sobre o que o coletor de somente leitura consegue ler: configuração por Azure Resource Graph e leituras REST fixas.
+- Respostas de questionário dadas pela pessoa que conhece a prática, registradas como declaração com o papel de quem respondeu.
+
+**Fora do escopo**
+
+- Nenhuma alteração no tenant: a revisão é somente leitura, não faz remediação, atribuição de papéis nem login.
+- Microsoft Entra ID (usuários, grupos, Conditional Access, PIM, MFA): não verificado na v1.
+- Dados de aplicação e conteúdo de plano de dados (valores de segredos, blobs, linhas de banco, logs com conteúdo de usuário): nunca lidos.
+- Custos em dinheiro (Cost Management), reservas e planos de economia: não verificado na v1.
+- O que o catálogo não cobre fica como não verificado, com o motivo; o relatório não dá nota numérica e não diz que algo está conforme.
+- Não verificado: SE-Q-001 (Controles de identidade no Microsoft Entra ID): aguarda o questionário
+- Não verificado: RE-Q-001 (Objetivos de recuperação estão definidos): aguarda o questionário
+- Não verificado: CO-RSV-001 (Reservas e planos de economia): sem API
+- Não verificado: CO-Q-001 (Orçamentos e alertas de gastos): aguarda o questionário
+- Não verificado: OE-DIAG-001 (Configurações de diagnóstico em cada recurso): sem API
+- Não verificado: OE-Q-001 (Processo de incidentes e plantão): aguarda o questionário
+- Não verificado: PE-Q-001 (Metas de desempenho e testes de carga): aguarda o questionário
+
+**Perguntas que esta avaliação responde**
+
+- Quais configurações do tenant se desviam das recomendações do Well-Architected que o catálogo consegue verificar?
+- O que ficou sem verificação, e por quê?
+
+**Premissas**
+
+- As verificações do catálogo são uma amostra das recomendações de cada pilar, não o framework inteiro.
+- Os dados vêm de um coletor de somente leitura, com uma identidade dedicada (Reader e Security Reader), e passam pelo provedor do modelo mesmo com o coletor; a verificação da política da empresa sobre isso é de quem consente.
+- Um achado selado prova que uma linha existia em um arquivo produzido pelo coletor naquele momento; um Crítico só sai no relatório depois de o usuário confirmar a consulta com reverify.
+
+Um script conferiu que cada trecho citado existe onde o relatório diz que existe. Ele não conferiu se o trecho sustenta a afirmação; esse julgamento é do leitor, e por isso os achados Críticos e Altos mostram as citações.
