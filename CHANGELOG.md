@@ -28,6 +28,7 @@ Change `add-prompt-examples` (OpenSpec; pull request #29) is also in this sectio
 
 ### Changed
 
+- **`azure-waf-review` consent stage rename.** `waf.mjs consent --stage one-prod` was renamed to `--stage prod` and now accepts one or more production subscriptions via `--subscriptions <guid,guid,...>` (no version bump, no tag, no release).
 - **The `azure-terraform-stacks` engine needs no installation.** Its one dependency, `yaml` 2.9.1, is vendored as a byte-for-byte copy of the published package (`dist/**/*.js`, `package.json`, the ISC `LICENSE`; 76 files) in `plugins/azure-terraform-stacks/skills/azure-terraform-stacks/scripts/vendor/yaml/`, and the engine reaches it through `scripts/lib/yaml.mjs`. No `npm ci`, no `node_modules/`, no network on first run. The engine's output and golden files are unchanged.
 - **The `stacks-auditor` agent installs nothing and the command guard no longer allows `npm`.** The one write of the auditor, `npm ci --prefix <skill folder> --omit=dev --ignore-scripts`, is gone from the agent's instructions and from the guard's allowlist (now five command shapes; `npm` and `npx` fall to the default denial). A copy of the skill from before this change fails with `Cannot find package 'yaml'`; the auditor then tells the user to update the skill.
 - `SKILL.md` step 1 now reads "No install step" (43 bytes shorter); the explanation is in `references/traps.md`.

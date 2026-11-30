@@ -29,7 +29,7 @@ import { UsageError, assertNotLink, checkRunId, runSha, sha256, writeFileAtomic,
 const HELP = `waf.mjs ${ENGINE_VERSION}: deterministic collector for the Azure Well-Architected review (read-only)
 
 Run by the USER in the user's own terminal (a terminal is required; the agent never runs these, and the guard of PR 4 denies them):
-  consent       --run-id <id> --stage nonprod|one-prod|root-mg --expected-subs <n> (--subscriptions <guid,...> | --management-group <id>)
+  consent       --run-id <id> --stage nonprod|prod|root-mg --expected-subs <n> (--subscriptions <guid,...> | --management-group <id>)
                 [--redact default|strict] [--query-budget <n>]
                 reads the identity and the subscriptions, shows the screen, and writes waf-review/<id>/consent.json after your typed answers
   reverify      --run <id> --check <ID> [--resource <ARM id>]...   re-runs one check query with your login and writes reverify/<ID>.json
@@ -118,7 +118,7 @@ const safeReal = (p) => { try { return realpathSync(p); } catch { return resolve
  */
 async function productionContext(runDir, runId) {
   const rc = readConsent(runDir, runId);
-  if (rc.problems.length) throw new Refusal(`no valid consent for run ${runId}:\n${rc.problems.map((m) => `  - ${m}`).join("\n")}\nA real tenant needs a consent.json that the USER produced: ask them to run, in their own terminal, \`node scripts/waf.mjs consent --run-id ${runId} --stage <nonprod|one-prod|root-mg> --expected-subs <n> ...\`. The agent cannot answer for them.`);
+  if (rc.problems.length) throw new Refusal(`no valid consent for run ${runId}:\n${rc.problems.map((m) => `  - ${m}`).join("\n")}\nA real tenant needs a consent.json that the USER produced: ask them to run, in their own terminal, \`node scripts/waf.mjs consent --run-id ${runId} --stage <nonprod|prod|root-mg> --expected-subs <n> ...\`. The agent cannot answer for them.`);
   const c = rc.consent;
   if (process.platform === "win32") throw new Refusal("native Windows is not supported by the production transport in this build (it fails closed; manual test M-10). Use WSL Ubuntu.");
   const found = resolveAz({ pathEnv: process.env.PATH });

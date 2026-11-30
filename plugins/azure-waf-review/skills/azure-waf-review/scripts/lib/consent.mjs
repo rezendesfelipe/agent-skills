@@ -14,8 +14,8 @@ import { kqlProblems } from "./kql.mjs";
 import { classifyAzPath, isolatedProfileProblem, runBaseProblem } from "./platform.mjs";
 import { GUID_RE, UsageError, canonicalSha, checkRunId, sha256, writeFileAtomic, writeJsonFile } from "./util.mjs";
 
-export const STAGES = ["nonprod", "one-prod", "root-mg"];
-export const PREVIOUS_STAGE = { "one-prod": "nonprod", "root-mg": "one-prod" };
+export const STAGES = ["nonprod", "prod", "root-mg"];
+export const PREVIOUS_STAGE = { prod: "nonprod", "root-mg": "prod" };
 export const DEFAULT_QUERY_BUDGET = 6000;
 export const PHRASES = {
   yes: "yes",
@@ -76,7 +76,6 @@ export function parseConsentArgs(a) {
   } else {
     if (mg) throw new UsageError(`--stage ${a.stage} takes a list of subscriptions, not --management-group`);
     if (!subs) throw new UsageError(`--stage ${a.stage} needs --subscriptions <guid,guid,...>`);
-    if (a.stage === "one-prod" && subs.length !== 1) throw new UsageError("--stage one-prod is exactly one production subscription");
   }
   return { stage: a.stage, expected, budget, redact, subs, mg };
 }
@@ -180,7 +179,7 @@ export function consentProblems(c, { runId } = {}) {
   if (runId !== undefined && c.runId !== runId) p.push(`runId ${JSON.stringify(c.runId)} is not the run folder's ${JSON.stringify(runId)}`);
   try { checkRunId(c.runId, "runId"); } catch (e) { p.push(e.message); }
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/.test(c.createdAt ?? "")) p.push("createdAt is not a UTC time");
-  if (!STAGES.includes(c.stage)) p.push("stage is not nonprod, one-prod or root-mg");
+  if (!STAGES.includes(c.stage)) p.push("stage is not nonprod, prod or root-mg");
   if (!["default", "strict"].includes(c.redact)) p.push("redact is not default or strict");
   if (!Number.isInteger(c.queryBudget) || c.queryBudget < 1 || c.queryBudget > 100000) p.push("queryBudget is not an integer from 1 to 100000");
   if (!Number.isInteger(c.expectedSubs) || c.expectedSubs < 1) p.push("expectedSubs is not a positive integer");
@@ -215,7 +214,6 @@ export function consentProblems(c, { runId } = {}) {
     if (c.readSubs !== s.visible) p.push("readSubs differs from scope.visible");
     if (c.expectedSubs !== c.readSubs) p.push("the typed count differs from the count read: the file is not a valid consent");
     if (s.complete !== (s.notCovered.length === 0 && s.visible === s.expected)) p.push("scope.complete does not follow from notCovered and the counts");
-    if (c.stage === "one-prod" && s.subscriptions.length !== 1) p.push("stage one-prod is exactly one subscription");
     const enabled = new Set(c.accounts.filter((a) => a?.state === "Enabled").map((a) => a.id));
     for (const x of s.subscriptions) if (!enabled.has(x)) p.push(`subscription ${x} is in scope but not Enabled in the account list`);
     for (const n of s.notCovered) if (!(GUID_RE.test(n?.id ?? "") && isStr(n?.state) && isStr(n?.reason))) p.push("a notCovered entry is incomplete");

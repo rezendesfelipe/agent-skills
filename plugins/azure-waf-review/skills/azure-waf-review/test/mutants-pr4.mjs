@@ -110,7 +110,7 @@ export const MUTANTS = [
   ["I3c createdAt in the future is accepted", GUARD, 'if (t > now + CLOCK_MARGIN_MS) return "its createdAt is in the future";', "", G],
   ["I3d the run id of the consent need not be the folder's", GUARD, 'if (c.runId !== runId) return "its runId is not the name of its folder";', "", G],
   ["I3e the schema of the consent is not checked", GUARD, 'if (c.schema !== "waf-consent/1") return "its schema is not waf-consent/1";', "", G],
-  ["I3f the stage of the consent is not checked", GUARD, 'if (!["nonprod", "one-prod", "root-mg"].includes(c.stage)) return', "if (false) return", G],
+  ["I3f the stage of the consent is not checked", GUARD, 'if (!["nonprod", "prod", "root-mg"].includes(c.stage)) return', "if (false) return", G],
   ["I3g the hashes of the consent are not checked", GUARD, 'if (!HEX64.test(c.textSha256 ?? "") || !HEX64.test(c.storedTextSha256 ?? "")) return', "if (false) return", G],
   ["I3h an oversized consent is read", GUARD, "if (text.length > MAX_CONSENT_BYTES) return", "if (false) return", G, "the size of the file is also checked before it is read (win.size > MAX_CONSENT_BYTES in currentRun), and an oversized text is not JSON of the shape either"],
   ["N2 the grammar allows a flag the shapes do not list", GUARD, '"--scope-file": "scopefile" }, need:', '"--scope-file": "scopefile", "--model-reported-by": "word" }, need:', G],

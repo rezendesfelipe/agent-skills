@@ -186,7 +186,7 @@ test("a skipped stage is recorded in run.json, the manifest, the summaries, cove
   const fx = completeFixture();
   const az = await stubAzForFixture(fx);
   const env = isolatedEnv({ PATH: az.dir });
-  const c = await consentForFixture({ env, azPath: az.bin, args: { stage: "one-prod", expectedSubs: "1", subscriptions: FSUB1 }, answers: [PHRASES.retention, PHRASES.acceptance, PHRASES.skip, PHRASES.yes] });
+  const c = await consentForFixture({ env, azPath: az.bin, args: { stage: "prod", expectedSubs: "1", subscriptions: FSUB1 }, answers: [PHRASES.retention, PHRASES.acceptance, PHRASES.skip, PHRASES.yes] });
   assert.deepEqual(c.consent.acks.previousStage, { reviewed: false, run: null, skipped: true, stagesSkipped: ["nonprod"] });
   const p = { cwd: c.cwd, env };
   assert.equal(plan(p).code, 0);
@@ -212,7 +212,7 @@ test("root-mg after nothing lists both earlier stages; a reviewed previous stage
   const args = { runId: "r1", stage: "root-mg", expectedSubs: "2", managementGroup: "mg-root", redact: "default" };
   const { r, file } = await go({ args, answers: [PHRASES.retention, PHRASES.acceptance, PHRASES.skip, PHRASES.yes] });
   assert.equal(r.ok, true, r.message);
-  assert.deepEqual(readJson(file).acks.previousStage.stagesSkipped, ["nonprod", "one-prod"]);
+  assert.deepEqual(readJson(file).acks.previousStage.stagesSkipped, ["nonprod", "prod"]);
   const fixtures = planAndCollect({});
   assert.deepEqual(readJson(join(fixtures.runDir, "run.json")).stagesSkipped ?? [], []);
   assert.deepEqual(JSON.parse(run(["status", "--run", "r1", "--json"], { cwd: fixtures.cwd }).stdout).stagesSkipped, []);

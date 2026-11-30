@@ -18,7 +18,7 @@ async function valid(over = {}) {
 const text = (c) => { c.storedText = `${c.storedText}\nextra`; };
 const MUTATIONS = {
   "stage nonprod to root-mg": (c) => { c.stage = "root-mg"; },
-  "stage nonprod to one-prod": (c) => { c.stage = "one-prod"; },
+  "stage nonprod to prod": (c) => { c.stage = "prod"; },
   "expectedSubs altered": (c) => { c.expectedSubs = 3; },
   "readSubs altered": (c) => { c.readSubs = 5; },
   "scope.visible altered": (c) => { c.scope.visible = 9; },
@@ -66,18 +66,20 @@ test("the run folder's own name must be the consent's run id", async () => {
   assert.ok(consentProblems(base, { runId: "r2" }).length > 0);
 });
 
-test("a one-prod or root-mg consent is not valid without its confirmations", async () => {
+test("a prod or root-mg consent is not valid without its confirmations, accepts multiple subscriptions, and detects tampering", async () => {
   const { consentProblems } = await lib();
-  const c = await valid({ args: { stage: "one-prod", expectedSubs: "1", subscriptions: SUB1 }, transport: consentTransport({ accounts: [sub(SUB1, "p")] }), answers: [PHRASES.retention, PHRASES.acceptance, PHRASES.skip, PHRASES.yes] });
+  const c = await valid({ args: { stage: "prod", expectedSubs: "1", subscriptions: SUB1 }, transport: consentTransport({ accounts: [sub(SUB1, "p")] }), answers: [PHRASES.retention, PHRASES.acceptance, PHRASES.skip, PHRASES.yes] });
   assert.deepEqual(consentProblems(c, { runId: "r1" }), []);
-  for (const mutate of [(x) => { x.acks.retention = false; }, (x) => { x.acks.acceptance = false; }, (x) => { x.acks.previousStage = null; }, (x) => { x.acks.previousStage = { reviewed: true, run: null, skipped: true }; }]) {
+  for (const mutate of [(x) => { x.acks.retention = false; }, (x) => { x.acks.acceptance = false; }, (x) => { x.acks.previousStage = null; }, (x) => { x.acks.previousStage = { reviewed: true, run: null, skipped: true }; }, (x) => { x.stage = "one-prod"; }]) {
     const x = structuredClone(c);
     mutate(x);
     assert.ok(consentProblems(x, { runId: "r1" }).length > 0);
   }
-  const two = structuredClone(c);
-  two.scope.subscriptions.push(SUB2);
-  assert.ok(consentProblems(two, { runId: "r1" }).length > 0, "one-prod is exactly one subscription");
+  const multi = await valid({ args: { stage: "prod", expectedSubs: "2", subscriptions: `${SUB1},${SUB2}` }, transport: consentTransport({ accounts: [sub(SUB1, "p1"), sub(SUB2, "p2")] }), answers: [PHRASES.retention, PHRASES.acceptance, PHRASES.skip, PHRASES.yes] });
+  assert.deepEqual(consentProblems(multi, { runId: "r1" }), []);
+  const tampered = structuredClone(c);
+  tampered.scope.subscriptions.push(SUB2);
+  assert.ok(consentProblems(tampered, { runId: "r1" }).length > 0, "tampering scope.subscriptions without updating counts/hashes fails");
 });
 
 test("what is not an object, or is missing, is a problem and not a crash", async () => {

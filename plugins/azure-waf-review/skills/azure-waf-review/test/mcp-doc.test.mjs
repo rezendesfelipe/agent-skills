@@ -91,7 +91,7 @@ test("mutation of the document's own block: each defect the spec names makes the
 test("the document states what the spec requires: the Learn sentence on production data, the eight workarounds, the staged escalation, a sandbox, the schema review at each update, a dedicated Reader and Security Reader identity, and that nothing about --read-only in the pinned version is verified", () => {
   const t = read(DOC);
   assert.ok(t.includes("Don't use a local Azure MCP Server to handle production data or production credentials."));
-  for (const re of [/\bnon-production\b/i, /one production subscription/i, /root management group/i, /sandbox/i, /schema/i, /each update|every update|at each update/i, /Reader and Security Reader/, /dedicated identity/i, /AZURE_CONFIG_DIR/, /elicitation/i, /\bSecret\b/, /candidate/i, /not verified/i, /M-8/, /M-9/, /Node(\.js)? 22/, /redact/i, /recorded decision|decision record|ADR/i, /collector/i, /tool filter/i, /the (Azure )?role|role is the (real )?boundary/i]) assert.match(t, re, String(re));
+  for (const re of [/\bnon-production\b/i, /one or more production subscriptions/i, /root management group/i, /sandbox/i, /schema/i, /each update|every update|at each update/i, /Reader and Security Reader/, /dedicated identity/i, /AZURE_CONFIG_DIR/, /elicitation/i, /\bSecret\b/, /candidate/i, /not verified/i, /M-8/, /M-9/, /Node(\.js)? 22/, /redact/i, /recorded decision|decision record|ADR/i, /collector/i, /tool filter/i, /the (Azure )?role|role is the (real )?boundary/i]) assert.match(t, re, String(re));
   const eight = t.match(/^\s*[1-8]\. \*\*/gm) ?? [];
   assert.equal(eight.length, 8, "the eight workarounds are a numbered list of eight");
   assert.match(t, /3\.0\.0/);

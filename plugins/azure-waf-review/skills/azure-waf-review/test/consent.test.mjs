@@ -299,11 +299,14 @@ test("the readable list lacking a subscription that resourcecontainers shows is 
 });
 
 // ------------------------------------------------------------------------------------------------ stages
-test("the stage arguments are checked: nonprod needs subscriptions, one-prod exactly one, root-mg a management group and no list", async () => {
+test("the stage arguments are checked: nonprod and prod need subscriptions, one-prod is rejected, root-mg needs a management group and no list", async () => {
   const cases = [
     [baseArgs({ stage: "bogus" }), 2],
+    [baseArgs({ stage: "one-prod" }), 2],
+    [baseArgs({ stage: "one-prod", expectedSubs: "1", subscriptions: SUB1 }), 2],
     [baseArgs({ subscriptions: undefined }), 2],
-    [baseArgs({ stage: "one-prod", expectedSubs: "2" }), 2],
+    [baseArgs({ stage: "prod", subscriptions: undefined }), 2],
+    [baseArgs({ stage: "prod", managementGroup: "mg-root" }), 2],
     [{ runId: "r1", stage: "root-mg", expectedSubs: "2", redact: "default" }, 2],
     [{ runId: "r1", stage: "root-mg", expectedSubs: "2", managementGroup: "mg-root", subscriptions: `${SUB1}`, redact: "default" }, 2],
     [baseArgs({ managementGroup: "mg-root" }), 2],
@@ -325,20 +328,29 @@ test("the stage arguments are checked: nonprod needs subscriptions, one-prod exa
   }
 });
 
-test("promotion to one-prod and root-mg asks for typed confirmations in order; a wrong word aborts and writes nothing", async () => {
-  const one = (answers) => go({ args: baseArgs({ stage: "one-prod", expectedSubs: "1", subscriptions: SUB1 }), transport: consentTransport({ accounts: [sub(SUB1, "prod")] }), answers });
+test("promotion to prod and root-mg asks for typed confirmations in order; prod accepts one or more subscriptions; a wrong word aborts and writes nothing", async () => {
+  const prodOne = (answers) => go({ args: baseArgs({ stage: "prod", expectedSubs: "1", subscriptions: SUB1 }), transport: consentTransport({ accounts: [sub(SUB1, "prod")] }), answers });
   for (const bad of [[PHRASES.retention.toLowerCase()], [PHRASES.retention, " ACCEPTANCE RECORDED"], [PHRASES.retention, PHRASES.acceptance, "PREVIOUS STAGE REVIEWED "], [PHRASES.retention, PHRASES.acceptance, PHRASES.skip, "Yes"], [PHRASES.retention, PHRASES.acceptance, PHRASES.skip, " yes"], [PHRASES.retention, PHRASES.acceptance, PHRASES.skip, "y"]]) {
-    const { r, file } = await one(bad);
+    const { r, file } = await prodOne(bad);
     assert.equal(r.ok, false, JSON.stringify(bad));
     assert.ok(!existsSync(file));
   }
-  const ok = await one([PHRASES.retention, PHRASES.acceptance, PHRASES.skip, PHRASES.yes]);
-  assert.equal(ok.r.ok, true, ok.r.message);
-  const c = readConsentFile(ok.file);
-  assert.equal(c.stage, "one-prod");
-  assert.equal(c.acks.retention, true);
-  assert.equal(c.acks.acceptance, true);
-  assert.deepEqual(c.acks.previousStage, { reviewed: false, run: null, skipped: true, stagesSkipped: ["nonprod"] });
+  const ok1 = await prodOne([PHRASES.retention, PHRASES.acceptance, PHRASES.skip, PHRASES.yes]);
+  assert.equal(ok1.r.ok, true, ok1.r.message);
+  const c1 = readConsentFile(ok1.file);
+  assert.equal(c1.stage, "prod");
+  assert.deepEqual(c1.scope.subscriptions, [SUB1]);
+  assert.equal(c1.acks.retention, true);
+  assert.equal(c1.acks.acceptance, true);
+  assert.deepEqual(c1.acks.previousStage, { reviewed: false, run: null, skipped: true, stagesSkipped: ["nonprod"] });
+
+  const ok2 = await go({ args: baseArgs({ stage: "prod", expectedSubs: "2", subscriptions: `${SUB1},${SUB2}` }), transport: consentTransport({ accounts: [sub(SUB1, "prod-1"), sub(SUB2, "prod-2")] }), answers: [PHRASES.retention, PHRASES.acceptance, PHRASES.skip, PHRASES.yes] });
+  assert.equal(ok2.r.ok, true, ok2.r.message);
+  const c2 = readConsentFile(ok2.file);
+  assert.equal(c2.stage, "prod");
+  assert.deepEqual(c2.scope.subscriptions, [SUB1, SUB2]);
+  assert.equal(c2.expectedSubs, 2);
+  assert.equal(c2.readSubs, 2);
 });
 
 test("a typed CRLF line ending from a Windows terminal does not defeat an exact answer, and nothing else is trimmed", async () => {
@@ -353,24 +365,24 @@ test("a previous stage that ran is looked up and cited; none found means a skip 
   const first = await go({ ctx, args: baseArgs({ runId: "np1" }), answers: [PHRASES.yes] });
   assert.equal(first.r.ok, true, first.r.message);
   // a nonprod consent without a collected manifest is not "a stage that ran"
-  const lone = await go({ ctx, args: baseArgs({ runId: "p0", stage: "one-prod", expectedSubs: "1", subscriptions: SUB1 }), transport: consentTransport({ accounts: [sub(SUB1, "prod")] }), answers: [PHRASES.retention, PHRASES.acceptance, PHRASES.previous, PHRASES.yes] });
+  const lone = await go({ ctx, args: baseArgs({ runId: "p0", stage: "prod", expectedSubs: "1", subscriptions: SUB1 }), transport: consentTransport({ accounts: [sub(SUB1, "prod")] }), answers: [PHRASES.retention, PHRASES.acceptance, PHRASES.previous, PHRASES.yes] });
   assert.equal(lone.r.ok, false, "PREVIOUS STAGE REVIEWED is offered only when a previous run is found");
   // make np1 look like a run that collected
   writeJson(join(ctx.cwd, "waf-review", "np1", "collected", "manifest.json"), { schema: "waf-manifest/1", checks: {} });
-  const ok = await go({ ctx, args: baseArgs({ runId: "p1", stage: "one-prod", expectedSubs: "1", subscriptions: SUB1 }), transport: consentTransport({ accounts: [sub(SUB1, "prod")] }), answers: [PHRASES.retention, PHRASES.acceptance, PHRASES.previous, PHRASES.yes] });
+  const ok = await go({ ctx, args: baseArgs({ runId: "p1", stage: "prod", expectedSubs: "1", subscriptions: SUB1 }), transport: consentTransport({ accounts: [sub(SUB1, "prod")] }), answers: [PHRASES.retention, PHRASES.acceptance, PHRASES.previous, PHRASES.yes] });
   assert.equal(ok.r.ok, true, ok.r.message);
   assert.match(ok.io.text(), /np1/);
   assert.deepEqual(readConsentFile(ok.file).acks.previousStage, { reviewed: true, run: "np1", skipped: false, stagesSkipped: [] });
-  // root-mg after only a nonprod run: one-prod was skipped
+  // root-mg after only a nonprod run: prod was skipped
   const root = await go({ ctx, args: { runId: "rm1", stage: "root-mg", expectedSubs: "2", managementGroup: "mg-root", redact: "default" }, answers: [PHRASES.retention, PHRASES.acceptance, PHRASES.previous, PHRASES.yes] });
-  assert.equal(root.r.ok, false, "one-prod never ran, so only the skip phrase is offered");
+  assert.equal(root.r.ok, false, "prod never ran, so only the skip phrase is offered");
 });
 
 test("a forged consent.json of a previous stage is not cited", async () => {
   const ctx = consentCtx();
   writeJson(join(ctx.cwd, "waf-review", "fake", "consent.json"), { schema: "waf-consent/1", runId: "fake", stage: "nonprod" });
   writeJson(join(ctx.cwd, "waf-review", "fake", "collected", "manifest.json"), { checks: {} });
-  const { r } = await go({ ctx, args: baseArgs({ runId: "p1", stage: "one-prod", expectedSubs: "1", subscriptions: SUB1 }), transport: consentTransport({ accounts: [sub(SUB1, "prod")] }), answers: [PHRASES.retention, PHRASES.acceptance, PHRASES.previous, PHRASES.yes] });
+  const { r } = await go({ ctx, args: baseArgs({ runId: "p1", stage: "prod", expectedSubs: "1", subscriptions: SUB1 }), transport: consentTransport({ accounts: [sub(SUB1, "prod")] }), answers: [PHRASES.retention, PHRASES.acceptance, PHRASES.previous, PHRASES.yes] });
   assert.equal(r.ok, false);
 });
 
