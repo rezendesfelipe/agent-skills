@@ -264,7 +264,7 @@ test("denied flags, in every spelling: the user's choices (stage, scope, redacti
   for (const f of bad) { no(`${base} ${f}`); no(`${base} --pillar security ${f}`); }
   no(`node ${E_WAF} plan --run-id r1 --redact none`);
   no(`node ${E_WAF} plan --run-id r1 --fixtures x`);
-  no(`node ${E_WAF} plan --run-id r1 --stage one-prod`);
+  no(`node ${E_WAF} plan --run-id r1 --stage prod`);
   no(`node ${E_WAF} plan --run-id r1 --pillars security --query-budget 1`);
 });
 
@@ -798,8 +798,12 @@ test("I3: the current run must hold a valid consent.json and a modification time
   assert.equal(currentRun(w).id, "run1", "a consent.json written by the engine's own library is accepted");
   const decideIn = (cmd) => decide(cmd, { cwd: w, home: HOME, env: ENV });
   assert.equal(decideIn(`node ${E_WAF} status --run run1`).allow, true);
+  // a valid prod consent is accepted by currentRun
+  writeConsent(base, "p1", { stage: "prod" }); set("p1", now - 50);
+  assert.equal(currentRun(w).id, "p1", "a consent.json with stage prod is accepted");
+  rmSync(join(base, "p1"), { recursive: true });
   // a forged run folder, newer, with a consent that is not one: refused, not preferred
-  for (const [label, body] of [["an empty object", "{}\n"], ["not JSON", "garbage"], ["an array", "[]"], ["another run id", consentText("other")], ["another schema", consentText("evil", { schema: "x/1" })], ["no stage", consentText("evil", { stage: "prod" })], ["a short hash", consentText("evil", { textSha256: "abc" })], ["a time that is not a time", consentText("evil", { createdAt: "yesterday" })], ["an oversized file", `${"x".repeat(300000)}`], ["an empty file", ""]]) {
+  for (const [label, body] of [["an empty object", "{}\n"], ["not JSON", "garbage"], ["an array", "[]"], ["another run id", consentText("other")], ["another schema", consentText("evil", { schema: "x/1" })], ["invalid stage", consentText("evil", { stage: "one-prod" })], ["a short hash", consentText("evil", { textSha256: "abc" })], ["a time that is not a time", consentText("evil", { createdAt: "yesterday" })], ["an oversized file", `${"x".repeat(300000)}`], ["an empty file", ""]]) {
     write(join(base, "evil", "consent.json"), body);
     set("evil", now - 10);
     const r = currentRun(w);

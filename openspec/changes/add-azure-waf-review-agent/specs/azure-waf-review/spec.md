@@ -174,7 +174,7 @@ The skill SHALL document, and `plan` SHALL check where it can, that the identity
 - **THEN** `plan` stops and names the role
 
 ### Requirement: Staged exposure and production gate
-`consent` SHALL take `--stage nonprod|one-prod|root-mg` and record it in `consent.json` (the agent cannot pass a stage), and for the stages `one-prod` and `root-mg` SHALL require typed confirmations that the model provider's retention and terms were checked against the company policy and that a security or compliance acceptance of the deviation from the Azure MCP guidance is recorded (a decision record, for which the skill ships a template), and that the previous stage ran (citing its run folder when present). Assigning roles at the root management group needs someone with Owner or User Access Administrator at that scope, which is the user's responsibility and is stated in the skill.
+`consent` SHALL take `--stage nonprod|prod|root-mg` and record it in `consent.json` (the agent cannot pass a stage), and for the stages `prod` and `root-mg` SHALL require typed confirmations that the model provider's retention and terms were checked against the company policy and that a security or compliance acceptance of the deviation from the Azure MCP guidance is recorded (a decision record, for which the skill ships a template), and that the previous stage ran (citing its run folder when present). Assigning roles at the root management group needs someone with Owner or User Access Administrator at that scope, which is the user's responsibility and is stated in the skill.
 
 #### Scenario: Skipping a stage
 - **WHEN** `consent --stage root-mg` runs and no earlier stage is recorded

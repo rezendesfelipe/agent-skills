@@ -3,7 +3,7 @@
 Fill this in and keep it with your own records, outside this repository. Do not write names of people, tenant names, subscription ids, client names or any secret in a copy that leaves your organization.
 
 - Date and author of the decision:
-- Scope: stage (non-production, one production subscription, root management group) and the number of subscriptions expected:
+- Scope: stage (non-production, one or more production subscriptions, root management group) and the number of subscriptions expected:
 - Identity: a dedicated identity, separate from the daily account, with Reader and Security Reader only (temporary or PIM access: yes or no, until when):
 - Tool: the fixed-catalog collector of `azure-waf-review` (read-only) and, only if used after validation outside production, the optional Azure MCP Server (pinned stable version, exact tool list). The vendor guidance "Don't use a local Azure MCP Server to handle production data or production credentials" is acknowledged here, with the reason for any deviation:
 - Data that passes through the model provider (configuration of resources, names, regions, SKUs, tag keys, network layout; never secret values or data-plane content), whether `--redact strict` is used, and the provider's retention and terms checked against the company policy (who checked, when, the result):

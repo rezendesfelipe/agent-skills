@@ -67,12 +67,12 @@ Only the first two names appear verbatim in the documentation; the others are **
 5. **Sandbox**: run the server in a container or a separate distro with restricted filesystem and network; for the whole audit, a separate WSL distro (below).
 6. **Redaction and no data plane**: `--redact strict` of the collector when the policy requires it, and no secret values, blobs or rows; the MCP answer is typed by the model into a `statement`, so it passes through the model provider like everything else.
 7. **A recorded decision**: an ADR or exception record for the conscious deviation, plus a security or compliance acceptance that includes the model provider's retention and terms. The record lives with you, not in this repository (`decision-record-template.md`).
-8. **Staged escalation**: non-production first, then one production subscription, then the root management group.
+8. **Staged escalation**: non-production first, then one or more production subscriptions, then the root management group.
 
 ## Staged escalation and who does what
 
 - **Stage 1, non-production.** Validate the server here: list the tools of the pinned version (M-8), compare with the list, start the server with the block above and check that the tool names are `mcp__azure-waf__*`, that a call outside the list and a call with the authentication method set to `key` are denied by the guard (M-9). Do not use the server in any other stage until this passed and was recorded.
-- **Stage 2, one production subscription**, and **stage 3, the root management group**: the collector alone is the path. Using the server there is a separate, recorded decision that goes against the vendor's sentence above. The consent of the review (`waf.mjs consent`, run by you in your own terminal) asks for the typed confirmations of the provider's retention and terms and of the recorded security acceptance for these stages.
+- **Stage 2, one or more production subscriptions**, and **stage 3, the root management group**: the collector alone is the path. Using the server there is a separate, recorded decision that goes against the vendor's sentence above. The consent of the review (`waf.mjs consent`, run by you in your own terminal) asks for the typed confirmations of the provider's retention and terms and of the recorded security acceptance for these stages.
 - Assigning roles at the root management group is done by someone who holds Owner or User Access Administrator at that scope. This project never assigns roles.
 
 ## The audit distro (WSL)

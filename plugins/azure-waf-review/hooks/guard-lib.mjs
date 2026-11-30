@@ -210,7 +210,7 @@ export function consentFileProblem(text, runId, now = Date.now()) {
   const t = Date.parse(c.createdAt);
   if (!Number.isFinite(t)) return "its createdAt is not a time";
   if (t > now + CLOCK_MARGIN_MS) return "its createdAt is in the future";
-  if (!["nonprod", "one-prod", "root-mg"].includes(c.stage)) return "its stage is not nonprod, one-prod or root-mg";
+  if (!["nonprod", "prod", "root-mg"].includes(c.stage)) return "its stage is not nonprod, prod or root-mg";
   if (!["default", "strict"].includes(c.redact)) return "its redact is not default or strict";
   if (!Number.isInteger(c.queryBudget) || c.queryBudget < 1 || c.queryBudget > 100000) return "its queryBudget is not an integer from 1 to 100000";
   if (!HEX64.test(c.textSha256 ?? "") || !HEX64.test(c.storedTextSha256 ?? "")) return "its text hashes are not SHA-256";

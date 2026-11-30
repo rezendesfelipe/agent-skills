@@ -1,6 +1,6 @@
 # Manual test by the user (private tenant)
 
-No agent ran any of this: the tenant is private and belongs to the user. Until a step is run and recorded, what it checks is **not verified**. Run the steps in this order, on Ubuntu under WSL first; each stage of the tenant (non-production, one production subscription, root management group) comes only after the previous one.
+No agent ran any of this: the tenant is private and belongs to the user. Until a step is run and recorded, what it checks is **not verified**. Run the steps in this order, on Ubuntu under WSL first; each stage of the tenant (non-production, one or more production subscriptions, root management group) comes only after the previous one.
 
 Prepare first: a dedicated identity with Reader and Security Reader only (temporary or PIM access, separate from the daily account); a separate WSL Ubuntu audit distro with Windows interop and automount off and the Azure CLI installed inside it (check the Microsoft documentation for `wsl.conf`, `wsl --export` and `wsl --import`, and for the CLI install; this project did not verify those commands); an isolated `AZURE_CONFIG_DIR`; a non-production subscription; for the later stages, the check of the provider's retention and terms against the company policy, the recorded security acceptance and someone who can assign roles at the scope.
 
