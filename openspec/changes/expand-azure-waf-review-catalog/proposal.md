@@ -1,38 +1,40 @@
 ## Status
 
-**Proposed (Gate 1 pending)** on 2026-11-30. Requested by the maintainer after the first real-tenant evaluation showed that the initial 26-check catalog of `azure-waf-review` produced thin reports lacking identity/RBAC depth, unused or possibly duplicate resource detection, and environment optimization recommendations. Nothing is implemented yet; this proposal touches only `openspec/changes/expand-azure-waf-review-catalog/`.
+**Proposed (Gate 1 pending)** on 2026-11-30 (updated with maintainer additions for Entra user inactivity / group permissions and 90-day Azure Monitor IaaS/PaaS utilization). Requested by the maintainer after the first real-tenant evaluation showed that the initial 26-check catalog of `azure-waf-review` produced thin reports lacking identity/RBAC depth, unused or possibly duplicate resource detection, and environment optimization recommendations. Nothing is implemented yet; this proposal touches only `openspec/changes/expand-azure-waf-review-catalog/`.
 
 ## Why
 
 The initial catalog shipped in `plugins/azure-waf-review/skills/azure-waf-review/catalog/` contains 26 checks (10 Security, 4 Reliability, 6 Cost, 3 Operations, 3 Performance). While sufficient to validate the sealed collector pipeline, a real-tenant consultancy review exposed three concrete gaps:
 
-1. **Identity & RBAC management (`security.json`):** only 2 items exist (`SE-IAM-001` for `Owner` at subscription scope, and `SE-Q-001` as a manual questionnaire prompt for Microsoft Entra ID). Excess `Contributor` / `User Access Administrator` assignments, privileged Service Principals, and overly permissive custom roles (`*` actions) in `authorizationresources` are not collected.
-2. **Unused, orphaned, and possibly duplicate resources (`cost.json`):** only 2 orphan checks exist (`CO-ORP-001` unattached managed disks, `CO-ORP-002` unassociated public IPs). Unattached NICs, unassociated NSGs, empty App Service plans, Load Balancers with empty backend pools, deallocated VMs, snapshots, and potentially duplicate resources (e.g., identical name+type across scopes or same type+location+resourceGroup patterns) are missed.
-3. **Environment optimization (`cost.json`, `performance.json`, `reliability.json`, `operations.json`):** Advisor is queried only for Cost (`CO-ADV-001`) and Performance (`PE-ADV-001`), missing Advisor HighAvailability (`Reliability`) and OperationalExcellence recommendations, legacy/unmanaged disk or StorageV1 SKUs, and actionable consolidation signals.
-
-Expanding the fixed catalog closes these gaps deterministically within the existing **Reader + Security Reader** identity boundary, without widening permissions or adding secret-bearing projections.
+1. **Identity & RBAC management (`security.json`):** only 2 items exist (`SE-IAM-001` for `Owner` at subscription scope, and `SE-Q-001` as a manual questionnaire prompt for Microsoft Entra ID). Excess `Contributor` / `User Access Administrator` assignments, privileged Service Principals, custom roles (`*` actions), **group RBAC permissions**, **user group counts**, and **days since last user sign-in** are not reported.
+2. **Unused, orphaned, and possibly duplicate resources (`cost.json`):** only 2 orphan checks exist (`CO-ORP-001` unattached managed disks, `CO-ORP-002` unassociated public IPs). Unattached NICs, unassociated NSGs, empty App Service plans, Load Balancers with empty backend pools, deallocated VMs, snapshots, and potentially duplicate resources are missed.
+3. **Environment optimization (`cost.json`, `performance.json`, `reliability.json`, `operations.json`):** Advisor is queried only for Cost (`CO-ADV-001`) and Performance (`PE-ADV-001`), missing Advisor HighAvailability (`Reliability`) and OperationalExcellence recommendations, legacy/unmanaged resource SKUs, and **90-day Azure Monitor utilization** for IaaS and PaaS resources (e.g., VMs, VMSS, App Service Plans, Azure SQL).
 
 ## What Changes
 
-- **Expand `catalog/security.json`** with read-only RBAC/identity checks over `authorizationresources` (and `resources` for Managed Identity / RBAC posture where safe), keeping all `NEVER_PROJECT_TYPES` and `scalar-paths.json` rules intact.
-- **Expand `catalog/cost.json`** with orphaned/unused resource checks (`CO-ORP-*` / `CO-VM-*` / `CO-SNP-*`) and a deterministic heuristic check for possibly duplicate resources (`CO-DUP-001`, clearly labeled as a candidate for human verification, never auto-deleted).
-- **Expand `catalog/reliability.json`, `catalog/operations.json`, and `catalog/performance.json`** with Advisor `HighAvailability` / `OperationalExcellence` checks and environment optimization checks (e.g., legacy/classic/unmanaged resource SKUs, missing lifecycle/autoscaling signals).
-- **Update `catalog/scalar-paths.json` and `catalog/pt-BR.json`** for any new scalar paths and Portuguese (`pt-BR`) finding templates/recommendations.
-- **Update synthetic fixtures and tests** (`test/fixtures/contoso-exemplo/`, `catalog.test.mjs`, `review2.test.mjs`, and KQL/scalar-path tests) to cover every new check.
+- **Expand `catalog/security.json` (Identity & RBAC):**
+  - Azure RBAC checks over `authorizationresources` (within Reader + Security Reader): `Contributor` / `User Access Administrator` on `User` principals, privileged `ServicePrincipal` assignments, wildcard custom roles, and **RBAC permissions assigned to `Group` principals**.
+  - Optional read-only Microsoft Graph checks (gated by Entra permission check, failing gracefully to `not-verified` with reason when the identity lacks Entra directory/audit read permissions): **days since last sign-in** (`signInActivity.lastSignInDateTime`) for users holding Azure RBAC assignments, and **group membership counts**.
+- **Expand `catalog/cost.json` (Unused, Orphaned & Duplicate Resources):**
+  - Orphaned/unused resource checks (`CO-ORP-003`..`CO-ORP-006`, `CO-VM-001`, `CO-SNP-001`) and candidate duplicate resource detection (`CO-DUP-001`, labeled for human confirmation).
+- **Expand `catalog/reliability.json`, `catalog/operations.json`, `catalog/performance.json`, and `catalog/cost.json` (Environment Optimization & 90-day Azure Monitor):**
+  - Advisor `HighAvailability` (`RE-ADV-001`) and `OperationalExcellence` (`OE-ADV-001`), plus legacy Storage SKUs (`CO-STG-001`, `RE-STG-001`).
+  - **90-day Azure Monitor utilization** (`PE-MON-001` / `CO-MON-001`) for IaaS (VMs, VMSS) and PaaS (App Service Plans, Azure SQL) via a bounded, read-only `monitor-metrics` collector source (`https://management.azure.com/{resourceId}/providers/microsoft.insights/metrics`, `timespan=P90D`, Reader-compatible).
+- **Update `catalog/scalar-paths.json`, `catalog/pt-BR.json`, `catalog/check.schema.json`, `scripts/lib/collect.mjs` (if `monitor-metrics` / `graph-read` kinds are approved), fixtures, and tests.**
 
 ## Non-goals
 
-- Adding Microsoft Graph API calls or Entra ID directory permissions (the audit identity remains strictly Azure RBAC **Reader + Security Reader**).
-- Changing the sealed collector architecture (`waf.mjs`), `consent.mjs` stages, or `guard-lib.mjs` command allowlists.
+- Requiring Entra ID Global Admin or write permissions (any Entra read remains strictly read-only and optional, degrading to `not-verified` if the audit identity only holds Azure Reader + Security Reader).
 - Auto-remediation or deleting/modifying any tenant resource.
+- Changing `consent.mjs` stages or `guard-lib.mjs` command allowlists.
 - Changing `package.json` or `plugin.json` versions (handled at Gate 2).
 
 ## Impact
 
-- `plugins/azure-waf-review/skills/azure-waf-review/catalog/` (`security.json`, `cost.json`, `reliability.json`, `operations.json`, `performance.json`, `scalar-paths.json`, `pt-BR.json`)
+- `plugins/azure-waf-review/skills/azure-waf-review/catalog/` (`security.json`, `cost.json`, `reliability.json`, `operations.json`, `performance.json`, `scalar-paths.json`, `pt-BR.json`, `check.schema.json`)
+- `plugins/azure-waf-review/skills/azure-waf-review/scripts/lib/` (`collect.mjs`, `catalog.mjs` if new read-only collector kinds `monitor-metrics` / `graph-read` are approved in Q5–Q6)
 - `plugins/azure-waf-review/skills/azure-waf-review/test/` and `test/fixtures/contoso-exemplo/`
-- `plugins/azure-waf-review/skills/azure-waf-review/references/prompts.md` (only if example counts or tips change; `SKILL.md` budget stays within 2500 tokens)
 
 ## Open Questions for Gate 1
 
-Recorded in `design.md` (`Q1`–`Q4`) for maintainer approval before implementation.
+Recorded in `design.md` (`Q1`–`Q6`) for maintainer approval before implementation.
