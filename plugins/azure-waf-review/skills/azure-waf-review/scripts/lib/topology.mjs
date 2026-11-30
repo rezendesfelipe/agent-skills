@@ -113,7 +113,12 @@ export function buildTopology({ runDir, run, catalog, lang = "en", title = null,
         const s = getSub(p.sub);
         if (p.scope === "subscription") { s.checks.add(checkId); if (typeof row.name === "string" && row.name && !s.name) s.name = row.name; }
         else if (p.scope === "subscription-scope") { s.scoped.add(row.id.toLowerCase()); s.checks.add(checkId); }
-        else if (p.scope === "resource") {
+        else if (p.scope === "resource" && p.kind === "microsoft.authorization/roleassignments") {
+          const gk = `${p.sub.toLowerCase()}|${p.rg.toLowerCase()}`;
+          if (!groups.has(gk)) groups.set(gk, { sub: p.sub, rg: p.rg });
+          s.scoped.add(row.id.toLowerCase());
+          s.checks.add(checkId);
+        } else if (p.scope === "resource") {
           const gk = `${p.sub.toLowerCase()}|${p.rg.toLowerCase()}`;
           if (!groups.has(gk)) groups.set(gk, { sub: p.sub, rg: p.rg });
           if (!res.has(p.key)) res.set(p.key, { kind: p.kind, name: null, tail: p.name, armId: p.armId, sub: p.sub, rg: p.rg, checks: new Set() });
@@ -134,7 +139,8 @@ export function buildTopology({ runDir, run, catalog, lang = "en", title = null,
     const p = parseArmId(id);
     if (!p) return [];
     const chain = [];
-    if (p.scope === "resource") chain.push(`res:${h8(p.key)}`, `rg:${h8(`${p.sub.toLowerCase()}|${p.rg.toLowerCase()}`)}`);
+    if (p.scope === "resource" && p.kind === "microsoft.authorization/roleassignments") chain.push(`rg:${h8(`${p.sub.toLowerCase()}|${p.rg.toLowerCase()}`)}`);
+    else if (p.scope === "resource") chain.push(`res:${h8(p.key)}`, `rg:${h8(`${p.sub.toLowerCase()}|${p.rg.toLowerCase()}`)}`);
     else if (p.scope === "group") chain.push(`rg:${h8(`${p.sub.toLowerCase()}|${p.rg.toLowerCase()}`)}`);
     chain.push(`sub:${h8(p.sub.toLowerCase())}`);
     return chain;

@@ -6,11 +6,11 @@ As verificações do catálogo são uma amostra das recomendações de cada pila
 
 | Pilar | Verificações no catálogo | Avaliadas com dados selados | Respondidas só pelo MCP | Respondidas por questionário | Precisam de questionário | Não verificadas | Não executadas | IDs WAF com verificação |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Segurança | 10 | 9 | 0 | 0 | 1 | 0 | 0 | 6 de 12 |
-| Confiabilidade | 4 | 3 | 0 | 0 | 1 | 0 | 0 | 3 de 10 |
-| Otimização de custos | 6 | 4 | 0 | 0 | 1 | sem API: 1 | 0 | 3 de 14 |
-| Excelência operacional | 3 | 1 | 0 | 0 | 1 | sem API: 1 | 0 | 1 de 11 |
-| Eficiência de desempenho | 3 | 2 | 0 | 0 | 1 | 0 | 0 | 2 de 12 |
+| Segurança | 15 | 14 | 0 | 0 | 1 | 0 | 0 | 6 de 12 |
+| Confiabilidade | 6 | 5 | 0 | 0 | 1 | 0 | 0 | 3 de 10 |
+| Otimização de custos | 15 | 13 | 0 | 0 | 1 | sem API: 1 | 0 | 4 de 14 |
+| Excelência operacional | 4 | 2 | 0 | 0 | 1 | sem API: 1 | 0 | 2 de 11 |
+| Eficiência de desempenho | 4 | 3 | 0 | 0 | 1 | 0 | 0 | 3 de 12 |
 
 Um pilar sem achados significa nenhum achado no que foi avaliado, nada além disso.
 

@@ -269,3 +269,39 @@ test("a check without a collector source is not queried: no-api or needs-questio
   assert.equal(r.manifest.checks["SE-Q-001"].state, "needs-questionnaire");
   assert.deepEqual(readdirSync(join(dir, "collected")).filter((f) => f.startsWith("SE-Q-001") || f.startsWith("CO-RSV-001")), []);
 });
+
+test("monitor-metrics: collects 90-day metrics, enforces queryBudget, and passes seal-check", async () => {
+  const dir = tmp("waf-mon-");
+  const r = await runCollect({ runDir: dir, catalog: CAT, transport: createFixtureTransport(FIX), scope: scope({ expected: 2 }), pillars: ["cost", "performance"], only: ["CO-MON-001", "PE-MON-001"], redact: { mode: "default", runId: "r1" }, sleep: async () => {}, now: NOW });
+  assert.equal(stateLabel(r.manifest.checks["CO-MON-001"]), "fail");
+  assert.equal(stateLabel(r.manifest.checks["PE-MON-001"]), "fail");
+  const coRows = jsonl(join(dir, "collected", "CO-MON-001.001.jsonl"));
+  assert.equal(coRows.length, 1);
+  assert.equal(coRows[0].avgUtilization, 1.5);
+  assert.equal(coRows[0].sampleDays, 90 - 89); // 1 daily sample point in synthetic fixture
+  // tight budget stops cleanly
+  const dir2 = tmp("waf-mon-budget-");
+  const r2 = await runCollect({ runDir: dir2, catalog: CAT, transport: createFixtureTransport(FIX), scope: scope({ expected: 2 }), pillars: ["cost"], only: ["CO-MON-001"], queryBudget: 3, redact: { mode: "default", runId: "r1" }, sleep: async () => {}, now: NOW });
+  assert.equal(r2.budgetReached, true);
+  assert.deepEqual(r2.notDone, ["CO-MON-001"]);
+});
+
+test("graph-read: redacts user PII under --redact strict and degrades to not-verified:no-permission on 403", async () => {
+  const { makeAliaser } = await import("../scripts/lib/redact.mjs");
+  const dir = tmp("waf-graph-strict-");
+  const aliaser = makeAliaser();
+  const r = await runCollect({ runDir: dir, catalog: CAT, transport: createFixtureTransport(FIX), scope: scope({ expected: 2 }), pillars: ["security"], only: ["SE-IAM-006"], redact: { mode: "strict", runId: "r1" }, aliaser, sleep: async () => {}, now: NOW });
+  assert.equal(stateLabel(r.manifest.checks["SE-IAM-006"]), "fail");
+  const line = readFileSync(join(dir, "collected", "SE-IAM-006.001.jsonl"), "utf8");
+  assert.ok(!line.includes("00000000-0000-0000-0000-000000000103"), "strict mode aliases principalId");
+  assert.match(line, /"principalId":"res-/);
+  assert.match(line, /"groupCount":12/);
+
+  // 403 / missing Entra permissions -> not-verified:no-permission
+  const s = setup();
+  const t = createFixtureTransport(FIX);
+  const noPermTransport = { resourceGraph: t.resourceGraph, restGet: t.restGet, azRead: t.azRead, graphGet: async () => ({ status: 403, errorClass: "no-permission" }) };
+  const e = await go("SE-IAM-006", noPermTransport, s);
+  assert.equal(stateLabel(e), "not-verified:no-permission");
+  assert.deepEqual(filesOf(s, "SE-IAM-006"), []);
+});

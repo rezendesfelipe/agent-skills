@@ -167,6 +167,68 @@
                   }
                 }
               }
+            },
+            {
+              "type": "object",
+              "required": [
+                "kind",
+                "scope",
+                "resourceQuery",
+                "targets",
+                "mode",
+                "avgThreshold",
+                "maxThreshold"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "monitor-metrics"
+                },
+                "scope": {
+                  "const": "tenant"
+                },
+                "resourceQuery": {
+                  "type": "string"
+                },
+                "targets": {
+                  "type": "object"
+                },
+                "mode": {
+                  "enum": [
+                    "underutilized",
+                    "saturated"
+                  ]
+                },
+                "avgThreshold": {
+                  "type": "number"
+                },
+                "maxThreshold": {
+                  "type": "number"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "required": [
+                "kind",
+                "scope",
+                "userQuery",
+                "inactivityDays"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "graph-read"
+                },
+                "scope": {
+                  "const": "tenant"
+                },
+                "userQuery": {
+                  "type": "string"
+                },
+                "inactivityDays": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
             }
           ]
         },

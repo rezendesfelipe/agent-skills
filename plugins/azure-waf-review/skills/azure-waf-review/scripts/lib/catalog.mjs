@@ -3,7 +3,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isAllowedAzVector, isAllowedUrl } from "./azread.mjs";
+import { MONITOR_METRIC_NAMES, isAllowedAzVector, isAllowedUrl } from "./azread.mjs";
 import { SCALAR, kqlProblems, neverTypeHits, projectionProblems, sourceProblems } from "./kql.mjs";
 import { sha256, stableStringify } from "./util.mjs";
 
@@ -16,7 +16,11 @@ const TYPES = ["string", "bool", "number", "enum"];
 export const TOP_KEYS = new Set(["id", "pillar", "title", "waf", "wafReason", "chain", "noApi", "sources", "proves", "doesNotProve", "outputFields", "redact", "limits", "requires", "severityHint"]);
 const GUID = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
 /** Built-in role definition ids are public constants of Azure (not tenant data) and may appear in a query. */
-const BUILTIN_GUIDS = new Set(["8e3af657-a8ff-443c-a75c-2fe8c4bcb635", "18d7d88d-d35e-4fb5-a5c3-7773c20a72d9"]);
+const BUILTIN_GUIDS = new Set([
+  "8e3af657-a8ff-443c-a75c-2fe8c4bcb635", // Owner
+  "b24988ac-6180-42a0-ab88-20f7382dd24c", // Contributor
+  "18d7d88d-d35e-4fb5-a5c3-7773c20a72d9", // User Access Administrator
+]);
 const isStr = (v) => typeof v === "string" && v.trim() !== "";
 
 /** @returns {string[]} problems of one check (empty when valid) */
@@ -66,7 +70,7 @@ export function validateCheck(check, { wafIds = new Set() } = {}) {
     if (chain.includes("mcp") && !(isStr(src.mcp?.namespace) && isStr(src.mcp?.command) && isStr(src.mcp?.equivalence))) at("sources.mcp needs namespace, command and equivalence");
   }
   if (col) {
-    if (!["arg", "rest-get", "az-read"].includes(col.kind)) at(`sources.collector.kind "${col.kind}" is not arg, rest-get or az-read`);
+    if (!["arg", "rest-get", "az-read", "monitor-metrics", "graph-read"].includes(col.kind)) at(`sources.collector.kind "${col.kind}" is not arg, rest-get, az-read, monitor-metrics or graph-read`);
     if (col.kind === "arg") {
       if (col.scope !== "tenant") at("an arg check has scope tenant");
       for (const role of ["evaluated", "violations"]) {
@@ -90,6 +94,24 @@ export function validateCheck(check, { wafIds = new Set() } = {}) {
       if (col.violationWhen !== "empty-value") at("rest-get violationWhen must be empty-value");
     } else if (col.kind === "az-read") {
       if (!isAllowedAzVector(col.vector)) at("az-read vector is not on the closed list");
+    } else if (col.kind === "monitor-metrics") {
+      if (col.scope !== "tenant") at("a monitor-metrics check has scope tenant");
+      for (const m of kqlProblems(col.resourceQuery)) at(`resourceQuery: ${m}`);
+      for (const g of String(col.resourceQuery ?? "").match(GUID) ?? []) if (!/^00000000-0000-0000-0000-\d{12}$/.test(g) && !BUILTIN_GUIDS.has(g.toLowerCase())) at(`resourceQuery: a GUID literal (${g}) is not allowed`);
+      for (const t of neverTypeHits(col.resourceQuery ?? "")) at(`resourceQuery: the type ${t} is never projected or read in v1`);
+      if (!col.targets || typeof col.targets !== "object" || !Object.keys(col.targets).length) at("monitor-metrics targets must be a non-empty map");
+      else for (const [rt, cfg] of Object.entries(col.targets)) {
+        if (!isStr(rt) || !MONITOR_METRIC_NAMES.has(cfg?.metric)) at(`monitor-metrics target "${rt}" has non-allowlisted metric "${cfg?.metric}"`);
+      }
+      if (!["underutilized", "saturated"].includes(col.mode)) at("monitor-metrics mode must be underutilized or saturated");
+      if (typeof col.avgThreshold !== "number" || !Number.isFinite(col.avgThreshold) || col.avgThreshold < 0) at("monitor-metrics avgThreshold must be a non-negative number");
+      if (typeof col.maxThreshold !== "number" || !Number.isFinite(col.maxThreshold) || col.maxThreshold < 0) at("monitor-metrics maxThreshold must be a non-negative number");
+    } else if (col.kind === "graph-read") {
+      if (col.scope !== "tenant") at("a graph-read check has scope tenant");
+      for (const m of kqlProblems(col.userQuery)) at(`userQuery: ${m}`);
+      for (const g of String(col.userQuery ?? "").match(GUID) ?? []) if (!/^00000000-0000-0000-0000-\d{12}$/.test(g) && !BUILTIN_GUIDS.has(g.toLowerCase())) at(`userQuery: a GUID literal (${g}) is not allowed`);
+      for (const t of neverTypeHits(col.userQuery ?? "")) at(`userQuery: the type ${t} is never projected or read in v1`);
+      if (!Number.isInteger(col.inactivityDays) || col.inactivityDays < 1) at("graph-read inactivityDays must be a positive integer");
     }
     if (col.kind !== "az-read") {
       const f = c.outputFields;
@@ -105,7 +127,7 @@ export function validateCheck(check, { wafIds = new Set() } = {}) {
           if (x?.type === "enum" && !(Array.isArray(x.values) && x.values.length && x.values.every(isStr))) at(`outputFields[${i}] is an enum without values`);
           if (x?.alias !== undefined && !["subscription", "resourceGroup", "resource"].includes(x.alias)) at(`outputFields[${i}].alias is not an alias class`);
           for (const k of Object.keys(x ?? {})) if (!["name", "type", "values", "tagKey", "alias", "source"].includes(k)) at(`outputFields[${i}] has an unknown key "${k}"`);
-          if (col.kind !== "arg") for (const m of sourceProblems(x ?? {})) at(m);
+          if (col.kind === "rest-get") for (const m of sourceProblems(x ?? {})) at(m);
         });
       }
       if (!Array.isArray(c.redact)) at("redact must be a list (may be empty)");
@@ -188,5 +210,7 @@ export const querySha = (check) => {
   const c = check.sources?.collector;
   if (c?.kind === "arg") return { evaluated: sha256(c.evaluated), violations: sha256(c.violations) };
   if (c?.kind === "rest-get") return { evaluated: sha256(c.url), violations: sha256(`${c.url}\0${c.violationWhen}`) };
+  if (c?.kind === "monitor-metrics") return { evaluated: sha256(c.resourceQuery), violations: sha256(stableStringify({ resourceQuery: c.resourceQuery, targets: c.targets, mode: c.mode, avgThreshold: c.avgThreshold, maxThreshold: c.maxThreshold })) };
+  if (c?.kind === "graph-read") return { evaluated: sha256(c.userQuery), violations: sha256(stableStringify({ userQuery: c.userQuery, inactivityDays: c.inactivityDays })) };
   return null;
 };

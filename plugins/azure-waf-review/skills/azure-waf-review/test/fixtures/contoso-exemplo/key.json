@@ -33,6 +33,36 @@
       ]
     },
     {
+      "check": "SE-IAM-002",
+      "armIds": [
+        "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-app/providers/Microsoft.Authorization/roleAssignments/00000000-0000-0000-0000-000000000706"
+      ]
+    },
+    {
+      "check": "SE-IAM-003",
+      "armIds": [
+        "/subscriptions/00000000-0000-0000-0000-000000000002/providers/Microsoft.Authorization/roleAssignments/00000000-0000-0000-0000-000000000704"
+      ]
+    },
+    {
+      "check": "SE-IAM-004",
+      "armIds": [
+        "/subscriptions/00000000-0000-0000-0000-000000000001/providers/Microsoft.Authorization/roleDefinitions/00000000-0000-0000-0000-000000000801"
+      ]
+    },
+    {
+      "check": "SE-IAM-005",
+      "armIds": [
+        "/subscriptions/00000000-0000-0000-0000-000000000001/providers/Microsoft.Authorization/roleAssignments/00000000-0000-0000-0000-000000000702"
+      ]
+    },
+    {
+      "check": "SE-IAM-006",
+      "armIds": [
+        "/subscriptions/00000000-0000-0000-0000-000000000001/providers/Microsoft.DirectoryServices/users/00000000-0000-0000-0000-000000000103"
+      ]
+    },
+    {
       "check": "SE-DEF-001",
       "armIds": [
         "/subscriptions/00000000-0000-0000-0000-000000000001/providers/Microsoft.Security/pricings/Containers",
@@ -79,6 +109,18 @@
       ]
     },
     {
+      "check": "RE-ADV-001",
+      "armIds": [
+        "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-app/providers/Microsoft.Compute/virtualMachines/vm-web-02/providers/Microsoft.Advisor/recommendations/00000000-0000-0000-0000-000000000611"
+      ]
+    },
+    {
+      "check": "RE-STG-001",
+      "armIds": [
+        "/subscriptions/00000000-0000-0000-0000-000000000002/resourceGroups/rg-np/providers/Microsoft.Storage/storageAccounts/stcontosonp02"
+      ]
+    },
+    {
       "check": "CO-ORP-001",
       "armIds": [
         "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-app/providers/Microsoft.Compute/disks/disk-orphan-02",
@@ -89,6 +131,61 @@
       "check": "CO-ORP-002",
       "armIds": [
         "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-hub/providers/Microsoft.Network/publicIPAddresses/pip-orphan"
+      ]
+    },
+    {
+      "check": "CO-ORP-003",
+      "armIds": [
+        "/subscriptions/00000000-0000-0000-0000-000000000002/resourceGroups/rg-np/providers/Microsoft.Network/networkInterfaces/nic-orphan-01"
+      ]
+    },
+    {
+      "check": "CO-ORP-004",
+      "armIds": [
+        "/subscriptions/00000000-0000-0000-0000-000000000002/resourceGroups/rg-np/providers/Microsoft.Network/networkSecurityGroups/nsg-orphan-01"
+      ]
+    },
+    {
+      "check": "CO-ORP-005",
+      "armIds": [
+        "/subscriptions/00000000-0000-0000-0000-000000000002/resourceGroups/rg-np/providers/Microsoft.Web/serverfarms/asp-free"
+      ]
+    },
+    {
+      "check": "CO-ORP-006",
+      "armIds": [
+        "/subscriptions/00000000-0000-0000-0000-000000000002/resourceGroups/rg-np/providers/Microsoft.Network/loadBalancers/lb-orphan-01"
+      ]
+    },
+    {
+      "check": "CO-VM-001",
+      "armIds": [
+        "/subscriptions/00000000-0000-0000-0000-000000000002/resourceGroups/rg-np/providers/Microsoft.Compute/virtualMachines/vm-test-01"
+      ]
+    },
+    {
+      "check": "CO-SNP-001",
+      "armIds": [
+        "/subscriptions/00000000-0000-0000-0000-000000000002/resourceGroups/rg-np/providers/Microsoft.Compute/snapshots/snap-old-01"
+      ]
+    },
+    {
+      "check": "CO-DUP-001",
+      "armIds": [
+        "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-app/providers/Microsoft.Network/virtualNetworks/vnet-shared",
+        "/subscriptions/00000000-0000-0000-0000-000000000002/resourceGroups/rg-np/providers/Microsoft.Network/virtualNetworks/vnet-shared"
+      ]
+    },
+    {
+      "check": "CO-STG-001",
+      "armIds": [
+        "/subscriptions/00000000-0000-0000-0000-000000000002/resourceGroups/rg-np/providers/Microsoft.Storage/storageAccounts/stcontosonp02"
+      ]
+    },
+    {
+      "check": "CO-MON-001",
+      "armIds": [
+        "/subscriptions/00000000-0000-0000-0000-000000000002/resourceGroups/rg-np/providers/Microsoft.Compute/virtualMachines/vm-test-01"
       ]
     },
     {
@@ -117,9 +214,21 @@
       ]
     },
     {
+      "check": "PE-MON-001",
+      "armIds": [
+        "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-app/providers/Microsoft.Compute/virtualMachines/vm-web-01"
+      ]
+    },
+    {
       "check": "OE-LOCK-001",
       "armIds": [
         "/subscriptions/00000000-0000-0000-0000-000000000002"
+      ]
+    },
+    {
+      "check": "OE-ADV-001",
+      "armIds": [
+        "/subscriptions/00000000-0000-0000-0000-000000000001/providers/Microsoft.Advisor/recommendations/00000000-0000-0000-0000-000000000621"
       ]
     }
   ],
@@ -169,19 +278,37 @@
     "SE-NET-002": "not-verified:scope-incomplete",
     "SE-KV-001": "fail",
     "SE-IAM-001": "fail",
+    "SE-IAM-002": "fail",
+    "SE-IAM-003": "fail",
+    "SE-IAM-004": "fail",
+    "SE-IAM-005": "fail",
+    "SE-IAM-006": "fail",
     "SE-DEF-001": "fail",
     "SE-DEF-002": "fail",
     "SE-GOV-001": "fail",
     "RE-VM-001": "fail",
     "RE-BKP-001": "fail",
     "RE-HLT-001": "fail",
+    "RE-ADV-001": "fail",
+    "RE-STG-001": "fail",
     "CO-ORP-001": "fail",
     "CO-ORP-002": "fail",
+    "CO-ORP-003": "fail",
+    "CO-ORP-004": "fail",
+    "CO-ORP-005": "fail",
+    "CO-ORP-006": "fail",
+    "CO-VM-001": "fail",
+    "CO-SNP-001": "fail",
+    "CO-DUP-001": "fail",
+    "CO-STG-001": "fail",
+    "CO-MON-001": "fail",
     "CO-ADV-001": "fail",
     "CO-TAG-001": "fail",
     "PE-ASP-001": "fail",
     "PE-ADV-001": "not-verified:scope-incomplete",
+    "PE-MON-001": "fail",
     "OE-LOCK-001": "fail",
+    "OE-ADV-001": "fail",
     "CO-RSV-001": "not-verified:no-api",
     "OE-DIAG-001": "not-verified:no-api",
     "SE-Q-001": "needs-questionnaire",
@@ -197,19 +324,37 @@
     "SE-NET-002": "pass",
     "SE-KV-001": "fail",
     "SE-IAM-001": "fail",
+    "SE-IAM-002": "fail",
+    "SE-IAM-003": "fail",
+    "SE-IAM-004": "fail",
+    "SE-IAM-005": "fail",
+    "SE-IAM-006": "fail",
     "SE-DEF-001": "fail",
     "SE-DEF-002": "fail",
     "SE-GOV-001": "fail",
     "RE-VM-001": "fail",
     "RE-BKP-001": "fail",
     "RE-HLT-001": "fail",
+    "RE-ADV-001": "fail",
+    "RE-STG-001": "fail",
     "CO-ORP-001": "fail",
     "CO-ORP-002": "fail",
+    "CO-ORP-003": "fail",
+    "CO-ORP-004": "fail",
+    "CO-ORP-005": "fail",
+    "CO-ORP-006": "fail",
+    "CO-VM-001": "fail",
+    "CO-SNP-001": "fail",
+    "CO-DUP-001": "fail",
+    "CO-STG-001": "fail",
+    "CO-MON-001": "fail",
     "CO-ADV-001": "fail",
     "CO-TAG-001": "fail",
     "PE-ASP-001": "fail",
     "PE-ADV-001": "not-applicable",
+    "PE-MON-001": "fail",
     "OE-LOCK-001": "fail",
+    "OE-ADV-001": "fail",
     "CO-RSV-001": "not-verified:no-api",
     "OE-DIAG-001": "not-verified:no-api",
     "SE-Q-001": "needs-questionnaire",

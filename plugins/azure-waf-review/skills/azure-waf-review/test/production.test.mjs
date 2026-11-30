@@ -146,7 +146,7 @@ test("collect through the production transport (a stub az) gives the states of t
   for (const x of rest) {
     assert.equal(x[1], "--method");
     assert.ok(x.at(-1) === "--only-show-errors");
-    assert.ok(x[x.indexOf("--url") + 1].startsWith("https://management.azure.com/"));
+    assert.ok(x[x.indexOf("--url") + 1].startsWith("https://management.azure.com/") || x[x.indexOf("--url") + 1].startsWith("https://graph.microsoft.com/v1.0/users/"));
     assert.ok(!x.some((y) => /^--(debug|verbose)$/.test(y)));
   }
   assert.ok(!log.some((x) => x.includes("login") || x.includes("get-access-token")));

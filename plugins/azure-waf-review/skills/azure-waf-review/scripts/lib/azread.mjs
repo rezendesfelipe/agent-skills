@@ -37,7 +37,9 @@ export function childEnv(parent = process.env, { platform = process.platform } =
 }
 
 export const MGMT_HOST = "management.azure.com";
+export const GRAPH_HOST = "graph.microsoft.com";
 export const ARG_PATH = "/providers/Microsoft.ResourceGraph/resources";
+export const MONITOR_METRIC_NAMES = new Set(["Percentage CPU", "CpuPercentage", "MemoryPercentage", "dtu_consumption_percent", "cpu_percent"]);
 
 /** Only https://management.azure.com, GET anywhere with an api-version, and the one read-only POST of Resource Graph. */
 export function isAllowedUrl(url, method) {
@@ -54,10 +56,41 @@ export function isAllowedUrl(url, method) {
   if (u.href !== url) return false;
   const segs = u.pathname.split("/").slice(1);
   if (!segs.length || segs.some((x) => x === "" || x === "." || x === "..")) return false;
-  if (!/^\?[A-Za-z0-9._-]+=[A-Za-z0-9._-]*(&[A-Za-z0-9._-]+=[A-Za-z0-9._-]*)*$/.test(u.search)) return false;
+  if (!/^\?[A-Za-z0-9._-]+=[A-Za-z0-9._,+-]*(&[A-Za-z0-9._-]+=[A-Za-z0-9._,+-]*)*$/.test(u.search)) return false;
   if (u.protocol !== "https:" || u.hostname !== MGMT_HOST || u.username || u.password || u.port) return false;
   if (!u.searchParams.get("api-version")) return false;
   const m = String(method).toUpperCase();
   if (m === "GET") return true;
   return m === "POST" && u.pathname === ARG_PATH;
+}
+
+/** Read-only Azure Monitor metrics URL: management.azure.com/.../providers/microsoft.insights/metrics with allowlisted metric names and aggregation. */
+export function isAllowedMonitorUrl(url) {
+  if (!isAllowedUrl(url, "GET")) return false;
+  const u = new URL(url);
+  if (!/\/providers\/microsoft\.insights\/metrics$/i.test(u.pathname)) return false;
+  if (u.searchParams.get("timespan") !== "P90D" || u.searchParams.get("interval") !== "PT1D") return false;
+  if (u.searchParams.get("aggregation") !== "Average,Maximum") return false;
+  const metrics = (u.searchParams.get("metricnames") ?? "").split(",").filter(Boolean);
+  return metrics.length > 0 && metrics.every((m) => MONITOR_METRIC_NAMES.has(m));
+}
+
+/** Read-only Microsoft Graph URL: https://graph.microsoft.com/v1.0/users/{guid} or /memberOf/$count, GET only. */
+export function isAllowedGraphUrl(url, method = "GET") {
+  if (String(method).toUpperCase() !== "GET") return false;
+  if (typeof url !== "string" || /[\\@%#\s\u0000-\u001f\u007f-\uffff]/.test(url)) return false;
+  if (!url.startsWith(`https://${GRAPH_HOST}/v1.0/users`)) return false;
+  let u;
+  try {
+    u = new URL(url);
+  } catch {
+    return false;
+  }
+  if (u.href !== url) return false;
+  if (u.protocol !== "https:" || u.hostname !== GRAPH_HOST || u.username || u.password || u.port) return false;
+  const segs = u.pathname.split("/").slice(1);
+  if (!segs.length || segs.some((x) => x === "" || x === "." || x === "..")) return false;
+  if (!/^\/v1\.0\/users\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:\/memberOf\/\$count)?$/i.test(u.pathname)) return false;
+  if (u.search && !/^\?[A-Za-z0-9._$-]+=[A-Za-z0-9._,+-]*(&[A-Za-z0-9._$-]+=[A-Za-z0-9._,+-]*)*$/.test(u.search)) return false;
+  return true;
 }

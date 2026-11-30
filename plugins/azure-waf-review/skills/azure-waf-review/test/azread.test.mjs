@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { AZ_READ_VECTORS, ALLOWED_ENV, azArgs, childEnv, isAllowedAzVector, isAllowedUrl } from "../scripts/lib/azread.mjs";
+import { AZ_READ_VECTORS, ALLOWED_ENV, azArgs, childEnv, isAllowedAzVector, isAllowedGraphUrl, isAllowedMonitorUrl, isAllowedUrl } from "../scripts/lib/azread.mjs";
 import { classifyAzPath, quoteWinArg, runBaseProblem } from "../scripts/lib/platform.mjs";
 import { classifyAzError, createAzTransport } from "../scripts/lib/transport.mjs";
 import { tmp } from "./helpers.mjs";
@@ -146,4 +146,31 @@ test("N-5: only the canonical form of https://management.azure.com/ is accepted 
     "https://management.azure.com:443/subscriptions/x?api-version=1", "https://management.azure.com:8443/subscriptions/x?api-version=1", "HTTPS://management.azure.com/subscriptions/x?api-version=1", "https://Management.Azure.Com/subscriptions/x?api-version=1", "https://MANAGEMENT.AZURE.COM/subscriptions/x?api-version=1",
     "https://management.azure.com./subscriptions/x?api-version=1", "https://management.azure.com", "https://management.azure.com/subscriptions/x/..?api-version=1", "https://management.azure.com/subscriptions/x?api-version=1&&",
   ]) assert.equal(isAllowedUrl(u, "GET"), false, u);
+});
+
+test("Monitor metrics URL allowlist: only management.azure.com/.../microsoft.insights/metrics with P90D/PT1D and allowlisted metrics", () => {
+  const ok = `https://management.azure.com/subscriptions/${GUID}/resourceGroups/rg/providers/Microsoft.Compute/virtualMachines/vm1/providers/microsoft.insights/metrics?api-version=2023-10-01&timespan=P90D&interval=PT1D&metricnames=Percentage+CPU&aggregation=Average,Maximum`;
+  assert.equal(isAllowedMonitorUrl(ok), true);
+  for (const bad of [
+    ok.replace("Percentage+CPU", "SecretMetric"),
+    ok.replace("P90D", "P1D"),
+    ok.replace("PT1D", "PT5M"),
+    ok.replace("Average,Maximum", "Total"),
+    `https://management.azure.com/subscriptions/${GUID}/resourceGroups/rg/providers/Microsoft.Compute/virtualMachines/vm1?api-version=2023-10-01&timespan=P90D&interval=PT1D&metricnames=Percentage+CPU&aggregation=Average,Maximum`,
+    ok.replace("management.azure.com", "evil.test"),
+  ]) assert.equal(isAllowedMonitorUrl(bad), false, bad);
+});
+
+test("Graph URL allowlist: only GET https://graph.microsoft.com/v1.0/users/{guid} or /memberOf/$count", () => {
+  assert.equal(isAllowedGraphUrl(`https://graph.microsoft.com/v1.0/users/${GUID}?$select=id,signInActivity`, "GET"), true);
+  assert.equal(isAllowedGraphUrl(`https://graph.microsoft.com/v1.0/users/${GUID}/memberOf/$count`, "GET"), true);
+  assert.equal(isAllowedGraphUrl(`https://graph.microsoft.com/v1.0/users/${GUID}`, "POST"), false);
+  for (const bad of [
+    `http://graph.microsoft.com/v1.0/users/${GUID}`,
+    `https://graph.microsoft.com.evil.test/v1.0/users/${GUID}`,
+    `https://graph.microsoft.com/v1.0/users/../groups`,
+    `https://graph.microsoft.com/v1.0/applications/${GUID}`,
+    `https://graph.microsoft.com/v1.0/users/not-a-guid`,
+    `https://graph.microsoft.com/v1.0/users/${GUID}@evil.test`,
+  ]) assert.equal(isAllowedGraphUrl(bad, "GET"), false, bad);
 });

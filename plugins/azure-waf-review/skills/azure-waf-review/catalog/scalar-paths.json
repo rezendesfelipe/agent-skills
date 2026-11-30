@@ -23,10 +23,18 @@
     "properties.shortDescription.problem": "string",
     "sku.name": "string",
     "properties.sourceResourceId": "string",
-    "properties.targetResourceUri": "string"
+    "properties.targetResourceUri": "string",
+    "properties.roleDefinitionId": "string",
+    "properties.roleName": "string",
+    "properties.type": "string",
+    "properties.numberOfSites": "number",
+    "properties.extended.instanceView.powerState.code": "string",
+    "kind": "string"
   },
   "derived": {
-    "coalesce(array_length(zones),0)": "number"
+    "coalesce(array_length(zones),0)": "number",
+    "tolower(type)": "string",
+    "strcat(tolower(name),'|',tolower(type))": "string"
   },
   "standardColumns": [
     "id",

@@ -148,7 +148,7 @@ test("summaries: 5,000 violations list ten and the count, and the pillar summary
   j.violations.pages = pages;
   j.evaluated.pages = [{ rows: [{ n: 5200 }] }];
   writeJson(f, j);
-  const { runDir } = planAndCollect({ fixtures: fx });
+  const { runDir } = planAndCollect({ fixtures: fx, collectExtra: ["--check", "SE-DEF-002"] });
   const s = readText(join(runDir, "collected", "summary", "security.md"));
   assert.ok(s.length <= 6000);
   assert.match(s, /5000/);

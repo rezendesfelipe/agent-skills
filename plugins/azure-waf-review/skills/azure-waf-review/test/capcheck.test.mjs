@@ -18,13 +18,13 @@ const editRev = (runDir, check, fn) => { const f = revFile(runDir, check); const
 const libCap = async (runDir, assessmentText) => (await import("../scripts/lib/capcheck.mjs")).capCheck({ runDir, catalog: loadCatalog(), assessmentText });
 
 test("no Critical finding: cap-check passes and writes severity-summary.json with counts and the hash of assessment.json", { skip }, () => {
-  const { cwd, runDir } = assessedRun({});
+  const { cwd, runDir, map } = assessedRun({});
   const r = cap(cwd);
   assert.equal(r.code, 0, r.out);
   const s = readJson(summaryFile(runDir));
   assert.equal(s.assessmentSha256, sha256(readFileSync(join(runDir, "assessment.json"))));
   assert.equal(s.counts.Critical, 0);
-  assert.equal(s.counts.Low, 17);
+  assert.equal(s.counts.Low, map.findings.length);
   assert.equal(s.runId, "r1");
 });
 
