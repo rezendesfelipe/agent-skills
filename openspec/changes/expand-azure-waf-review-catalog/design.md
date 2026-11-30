@@ -1,6 +1,6 @@
 ## Status
 
-Proposed on 2026-11-30 (updated with Q5–Q6 for Entra user inactivity/group counts and 90-day Azure Monitor IaaS/PaaS metrics). **Gate 1 pending**: implementation starts only after the maintainer approves this proposal and answers/confirms `Q1`–`Q6`.
+**Gate 1 approved** on 2026-11-30 ("Aprovado as recomendações" in session: `Q1`–`Q6` adopted as recommended).
 
 ## Context
 

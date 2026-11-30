@@ -1,6 +1,6 @@
 ## 0. Gate 1 (before implementation)
 
-- [ ] 0.1 Maintainer approves `expand-azure-waf-review-catalog` and confirms decisions `Q1`–`Q6` in `design.md`.
+- [x] 0.1 Maintainer approves `expand-azure-waf-review-catalog` and confirms decisions `Q1`–`Q6` in `design.md`.
 
 ## 1. Collector Extensions (if Q5–Q6 approved) & Schema
 

@@ -1,6 +1,6 @@
 ## Status
 
-**Proposed (Gate 1 pending)** on 2026-11-30 (updated with maintainer additions for Entra user inactivity / group permissions and 90-day Azure Monitor IaaS/PaaS utilization). Requested by the maintainer after the first real-tenant evaluation showed that the initial 26-check catalog of `azure-waf-review` produced thin reports lacking identity/RBAC depth, unused or possibly duplicate resource detection, and environment optimization recommendations. Nothing is implemented yet; this proposal touches only `openspec/changes/expand-azure-waf-review-catalog/`.
+**Gate 1 approved** by the maintainer on 2026-11-30 ("Aprovado as recomendações" in session, approving `Q1`–`Q6` as recommended). Implementation proceeds on `claude/implement-expand-waf-catalog`.
 
 ## Why
 
