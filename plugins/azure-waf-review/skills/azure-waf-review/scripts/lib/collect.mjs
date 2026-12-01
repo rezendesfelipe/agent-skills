@@ -151,12 +151,14 @@ const num = (rows) => {
   return typeof n === "number" && Number.isFinite(n) && n >= 0 ? n : null;
 };
 
-async function runRest(check, scope, transport, st) {
+async function runRest(check, scope, transport, st, onProgress = null) {
   const url = check.sources.collector.url;
   const rows = [];
   let n = 0;
   let pages = 0;
-  for (const sub of scope.subscriptions) {
+  const subTotal = scope.subscriptions.length;
+  for (let i = 0; i < subTotal; i++) {
+    const sub = scope.subscriptions[i];
     if (!GUID_RE.test(sub)) throw new Void("error", { class: "invalid-subscription", status: null });
     const target = url.replace("{subscriptionId}", sub);
     const r = await call(() => transport.restGet(target, { checkId: check.id, role: "violations", subscription: sub }), st);
@@ -166,19 +168,22 @@ async function runRest(check, scope, transport, st) {
     n++;
     if (!r.body.value.length) rows.push({ id: `/subscriptions/${sub}`, subscriptionId: sub });
     if (r.body.nextLink) throw new Void("truncated"); // paging of a REST list is not followed in v1
+    onProgress?.({ phase: "item", checkId: check.id, subDone: i + 1, subTotal, queries: st.budget.used ?? 0 });
   }
   return { evaluated: n, rows, pages: { evaluated: pages, violations: pages } };
 }
 
-async function runMonitorMetrics(check, scope, transport, st) {
+async function runMonitorMetrics(check, scope, transport, st, onProgress = null) {
   const col = check.sources.collector;
   const ev = await roleQuery(check, "evaluated", scope, transport, st, col.resourceQuery);
   const rows = [];
   let vPages = 0;
   const round2 = (v) => Math.round(v * 100) / 100;
-  for (const r of ev.rows) {
+  const targets = ev.rows.filter((r) => col.targets[String(r.resourceType ?? "").toLowerCase()]);
+  const subTotal = targets.length;
+  for (let i = 0; i < subTotal; i++) {
+    const r = targets[i];
     const cfg = col.targets[String(r.resourceType ?? "").toLowerCase()];
-    if (!cfg) continue;
     const metricParam = cfg.metric.replace(/ /g, "+");
     const url = `https://management.azure.com${r.id}/providers/microsoft.insights/metrics?api-version=2023-10-01&timespan=P90D&interval=PT1D&metricnames=${metricParam}&aggregation=Average,Maximum`;
     const res = await call(() => transport.restGet(url, { checkId: check.id, role: "metrics", resourceId: r.id, subscription: r.subscriptionId }), st);
@@ -194,6 +199,7 @@ async function runMonitorMetrics(check, scope, transport, st) {
         if (typeof pt.maximum === "number" && Number.isFinite(pt.maximum)) maxVal = maxVal === null ? pt.maximum : Math.max(maxVal, pt.maximum);
       }
     }
+    onProgress?.({ phase: "item", checkId: check.id, subDone: i + 1, subTotal, queries: st.budget.used ?? 0 });
     if (avgCount === 0 && maxVal === null) continue;
     const avgUtilization = avgCount > 0 ? round2(sumAvg / avgCount) : round2(maxVal);
     const maxUtilization = maxVal !== null ? round2(maxVal) : avgUtilization;
@@ -206,7 +212,7 @@ async function runMonitorMetrics(check, scope, transport, st) {
   return { evaluated: ev.rows.length, rows, pages: { evaluated: ev.pages, violations: vPages } };
 }
 
-async function runGraphRead(check, scope, transport, st, now) {
+async function runGraphRead(check, scope, transport, st, now, onProgress = null) {
   if (typeof transport.graphGet !== "function") throw new Void("no-permission", { class: "no-permission", status: 403 });
   const col = check.sources.collector;
   const ev = await roleQuery(check, "evaluated", scope, transport, st, col.userQuery);
@@ -218,6 +224,8 @@ async function runGraphRead(check, scope, transport, st, now) {
   const rows = [];
   let vPages = 0;
   const nowMs = Date.parse(now());
+  const subTotal = seen.size;
+  let subDone = 0;
   for (const { principalId, subscriptionId } of seen.values()) {
     const uUrl = `https://graph.microsoft.com/v1.0/users/${principalId}?$select=id,signInActivity`;
     const uRes = await call(() => transport.graphGet(uUrl, { checkId: check.id, role: "user", principalId }), st);
@@ -227,6 +235,8 @@ async function runGraphRead(check, scope, transport, st, now) {
     const gRes = await call(() => transport.graphGet(gUrl, { checkId: check.id, role: "groups", principalId, eventual: true }), st);
     if (gRes.timeout) throw new Void("timeout", { class: "timeout", status: null });
     vPages++;
+    subDone++;
+    onProgress?.({ phase: "item", checkId: check.id, subDone, subTotal, queries: st.budget.used ?? 0 });
     const last = uRes.body?.signInActivity?.lastSignInDateTime;
     const lastMs = last ? Date.parse(last) : NaN;
     const daysSinceLastSignIn = Number.isFinite(lastMs) ? Math.max(0, Math.floor((nowMs - lastMs) / 86_400_000)) : null;
@@ -262,7 +272,7 @@ export const usesJoin = (check) => check.sources.collector?.kind === "arg" && /\
  * Runs one collector check and returns its manifest entry. Parts are written under `collectedDir`; a voided check leaves none.
  * @returns {Promise<object>}
  */
-export async function collectCheck({ check, transport, scope, collectedDir, redact, sleep, now, budget, aliaser = null }) {
+export async function collectCheck({ check, transport, scope, collectedDir, redact, sleep, now, budget, aliaser = null, onProgress = null }) {
   const st = { budget, sleep, retries: [], waited: 0 };
   const entry = {
     checkId: check.id, pillar: check.pillar, source: "collector", startedAt: now(), querySha256: querySha(check),
@@ -279,13 +289,13 @@ export async function collectCheck({ check, transport, scope, collectedDir, reda
     let evaluated;
     let rows;
     if (check.sources.collector.kind === "rest-get") {
-      const r = await runRest(check, scope, transport, st);
+      const r = await runRest(check, scope, transport, st, onProgress);
       evaluated = r.evaluated; rows = r.rows; entry.pages = r.pages;
     } else if (check.sources.collector.kind === "monitor-metrics") {
-      const r = await runMonitorMetrics(check, scope, transport, st);
+      const r = await runMonitorMetrics(check, scope, transport, st, onProgress);
       evaluated = r.evaluated; rows = r.rows; entry.pages = r.pages;
     } else if (check.sources.collector.kind === "graph-read") {
-      const r = await runGraphRead(check, scope, transport, st, now);
+      const r = await runGraphRead(check, scope, transport, st, now, onProgress);
       evaluated = r.evaluated; rows = r.rows; entry.pages = r.pages;
     } else {
       const ev = await roleQuery(check, "evaluated", scope, transport, st);
@@ -342,7 +352,7 @@ export function partsValid(collectedDir, entry) {
  * Runs the checks of the chosen pillars. `only` limits it to ids; `resume` skips checks whose entry is still valid.
  * Writes collected/manifest.json after every check, so an interrupted run resumes.
  */
-export async function runCollect({ runDir, catalog, transport, scope, pillars = PILLARS, only = null, resume = false, redact, runSha256 = null, consentSha256 = null, stagesSkipped = [], queryBudget = 6000, sleep, now = () => new Date().toISOString(), aliaser = null, azVersion = "unknown", fixtures = false }) {
+export async function runCollect({ runDir, catalog, transport, scope, pillars = PILLARS, only = null, resume = false, redact, runSha256 = null, consentSha256 = null, stagesSkipped = [], queryBudget = 6000, sleep, now = () => new Date().toISOString(), aliaser = null, azVersion = "unknown", fixtures = false, onProgress = null }) {
   const collectedDir = join(runDir, "collected");
   for (const sub of scope.subscriptions ?? []) if (!GUID_RE.test(sub)) throw new UsageError(`subscription id ${JSON.stringify(String(sub).slice(0, 60))} is not a GUID`);
   mkdirSync(collectedDir, { recursive: true, mode: 0o700 });
@@ -366,32 +376,61 @@ export async function runCollect({ runDir, catalog, transport, scope, pillars = 
   manifest.generatedAt = now();
   const budget = { remaining: queryBudget, used: 0 };
   const todo = catalog.checks.filter((c) => pillars.includes(c.pillar) && (!only || only.includes(c.id)));
+  const total = todo.length;
   const notDone = [];
   let budgetReached = false;
   const save = () => writeJsonFile(manifestPath, manifest);
+  const stateOf = (e) => (e.state === "not-verified" ? `not-verified:${e.reason}` : e.state);
 
-  for (const check of todo) {
+  for (let i = 0; i < total; i++) {
+    const check = todo[i];
+    const index = i + 1;
     const prior = manifest.checks[check.id];
-    if (resume && prior && prior.catalogSha256 === catalog.sha256 && partsValid(collectedDir, prior)) continue;
-    if (budgetReached) { notDone.push(check.id); continue; }
+    if (resume && prior && prior.catalogSha256 === catalog.sha256 && partsValid(collectedDir, prior)) {
+      onProgress?.({ phase: "done", checkId: check.id, index, total, state: stateOf(prior), queries: budget.used });
+      continue;
+    }
+    if (budgetReached) {
+      notDone.push(check.id);
+      onProgress?.({ phase: "done", checkId: check.id, index, total, state: "budget-stop", queries: budget.used });
+      continue;
+    }
     const col = check.sources.collector;
     const base = { checkId: check.id, pillar: check.pillar, catalogSha256: catalog.sha256 };
     if (!col || col.kind === "az-read") {
       removeParts(collectedDir, check.id);
-      manifest.checks[check.id] = col
+      const entry = col
         ? { ...base, source: "none", state: "not-verified", reason: "no-api", note: "az-read checks are not run as catalog checks in v1" }
         : check.chain.includes("questionnaire")
           ? { ...base, source: "questionnaire", state: "needs-questionnaire" }
           : { ...base, source: "none", state: "not-verified", reason: "no-api", note: check.noApi };
+      manifest.checks[check.id] = entry;
       save();
+      onProgress?.({ phase: "done", checkId: check.id, index, total, state: stateOf(entry), queries: budget.used });
       continue;
     }
     const need = col.kind === "rest-get" ? Math.max(scope.subscriptions.length, 1) : 2;
-    if (budget.remaining < need) { budgetReached = true; notDone.push(check.id); continue; }
-    const e = await collectCheck({ check, transport, scope, collectedDir, redact, sleep, now, budget, aliaser });
-    if (e.budgetStop) { budgetReached = true; notDone.push(check.id); save(); continue; }
+    if (budget.remaining < need) {
+      budgetReached = true;
+      notDone.push(check.id);
+      onProgress?.({ phase: "done", checkId: check.id, index, total, state: "budget-stop", queries: budget.used });
+      continue;
+    }
+    onProgress?.({ phase: "start", checkId: check.id, index, total, queries: budget.used });
+    const e = await collectCheck({
+      check, transport, scope, collectedDir, redact, sleep, now, budget, aliaser,
+      onProgress: onProgress ? (ev) => onProgress({ ...ev, index, total }) : null,
+    });
+    if (e.budgetStop) {
+      budgetReached = true;
+      notDone.push(check.id);
+      save();
+      onProgress?.({ phase: "done", checkId: check.id, index, total, state: "budget-stop", queries: budget.used });
+      continue;
+    }
     manifest.checks[check.id] = { ...base, ...e };
     save();
+    onProgress?.({ phase: "done", checkId: check.id, index, total, state: stateOf(e), queries: budget.used });
   }
   manifest.queries = (manifest.queries ?? 0) + budget.used;
   save();

@@ -93,6 +93,32 @@ function parse(argv) {
 }
 
 const out = (s = "") => console.log(s);
+const step = (args, msg) => { if (!args.json && !args.message) process.stderr.write(`${msg}\n`); };
+function makeProgress(enabled) {
+  if (!enabled) return { onProgress: null, finish() {} };
+  const tty = Boolean(process.stderr.isTTY);
+  let wrote = false;
+  return {
+    onProgress(ev) {
+      const total = Math.max(ev.total ?? 1, 1);
+      const done = ev.phase === "done" ? ev.index : Math.max(0, (ev.index ?? 1) - 1);
+      const pct = Math.min(100, Math.round((done / total) * 100));
+      const q = ev.queries ?? 0;
+      if (tty) {
+        const filled = Math.round((pct / 100) * 20);
+        const bar = `${"█".repeat(filled)}${"░".repeat(20 - filled)}`;
+        const detail = ev.phase === "item" ? `(${ev.subDone}/${ev.subTotal}, queries: ${q})` : ev.phase === "done" ? `-> ${ev.state} (queries: ${q})` : `(queries: ${q})`;
+        process.stderr.write(`\r[${bar}] ${done}/${total} (${pct}%) ${ev.checkId} ${detail}\x1b[K`);
+        wrote = true;
+      } else if (ev.phase === "done") {
+        process.stderr.write(`[${ev.index}/${total} ${pct}%] ${ev.checkId} -> ${ev.state} (q=${q})\n`);
+      } else if (ev.phase === "item" && (ev.subDone === ev.subTotal || ev.subDone % 10 === 0)) {
+        process.stderr.write(`[${ev.index}/${total} ${pct}%] ${ev.checkId} (${ev.subDone}/${ev.subTotal})\n`);
+      }
+    },
+    finish() { if (tty && wrote) process.stderr.write("\n"); },
+  };
+}
 const stateBase = () => (process.platform === "win32" ? join(process.env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local"), "waf-review") : join(process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "waf-review"));
 const aliasFile = (runId) => join(stateBase(), runId, "aliases.json");
 
@@ -197,6 +223,7 @@ async function cmdPlan(args) {
   const redact = ctx ? ctx.consent.redact : args.redact ?? "default";
   if (!["default", "strict"].includes(redact)) throw new UsageError("--redact is default or strict (there is no way to turn redaction off)");
   if (existsSync(join(runDir, "run.json"))) throw new Refusal(`Refused: ${runDir} already has a run.json; choose another --run-id.`);
+  step(args, "plan: reading subscriptions and building run plan...");
   const catalog = loadCatalog();
   let accounts;
   let scope;
@@ -281,21 +308,29 @@ async function cmdCollect(args) {
   const aliaser = aliaserFor(run);
   const lock = join(runDir, ".lock");
   try { writeFileSync(lock, `${process.pid}\n`, { flag: "wx", mode: 0o600 }); } catch { console.error(`Refused: ${lock} exists, so another collect holds this run. Delete the file only if no collect is running.`); process.exitCode = 1; return; }
+  step(args, `collect: running ${pillars.join(", ")} checks...`);
+  const prog = makeProgress(!args.json && !args.message);
   let r;
   try {
   r = await runCollect({
     runDir, catalog, transport, scope: { kind: "subscriptions", subscriptions: run.scope.subscriptions, visible: run.scope.visible, expected: run.scope.expected, complete: run.scope.complete },
     pillars, only: args.check ? [args.check] : null, resume: Boolean(args.resume), redact: { mode: run.redact, runId: run.runId }, runSha256: runSha(run), consentSha256: ctx?.consentSha ?? null, stagesSkipped: run.stagesSkipped ?? [], queryBudget: run.queryBudget,
-    sleep: (ms) => new Promise((res) => setTimeout(res, ms)), aliaser, azVersion: ctx ? ctx.azVersion : "fixture", fixtures: !ctx,
+    sleep: (ms) => new Promise((res) => setTimeout(res, ms)), aliaser, azVersion: ctx ? ctx.azVersion : "fixture", fixtures: !ctx, onProgress: prog.onProgress,
   });
-  } finally { rmSync(lock, { force: true }); }
+  } finally { prog.finish(); rmSync(lock, { force: true }); }
   saveAliases(run, aliaser);
+  step(args, "collect: writing pillar summaries...");
   const summarized = [...new Set(catalog.checks.filter((c) => pillars.includes(c.pillar)).map((c) => c.pillar))];
   const hashes = buildSummaries({ runDir, catalog, manifest: r.manifest, pillars: summarized });
   r.manifest.summaries = { ...(r.manifest.summaries ?? {}), ...hashes };
   writeJsonFile(join(runDir, "collected", "manifest.json"), r.manifest);
   const counts = {};
   for (const e of Object.values(r.manifest.checks)) { const k = e.state === "not-verified" ? `not-verified:${e.reason}` : e.state; counts[k] = (counts[k] ?? 0) + 1; }
+  if (args.json) {
+    out(JSON.stringify({ runId, checks: Object.keys(r.manifest.checks).length, counts, queries: r.queries, budgetReached: r.budgetReached, notDone: r.notDone }, null, 2));
+    if (r.budgetReached) process.exitCode = 1;
+    return;
+  }
   out(`Collected ${Object.keys(r.manifest.checks).length} check(s) in ${runDir}${path_sep()}collected; queries used: ${r.queries}.`);
   for (const [k, n] of Object.entries(counts).sort()) out(`  ${k}: ${n}`);
   if (r.budgetReached) { out(`Query budget reached. Not done: ${r.notDone.join(", ")}`); process.exitCode = 1; }
@@ -305,6 +340,7 @@ const path_sep = () => (process.platform === "win32" ? "\\" : "/");
 function cmdSealCheck(args) {
   const { runDir } = runPaths(args);
   loadRun(runDir);
+  step(args, "seal-check: verifying manifest and parts...");
   const r = sealCheck({ runDir, catalog: loadCatalog(), requireAssessment: Boolean(args["require-assessment"]) });
   for (const n of r.notes) out(`note: ${n}`);
   if (r.ok) { out("seal-check passed: every file in collected/ is sealed, every part matches the manifest, the catalog hash and run.json match, and nothing contradicts the sealed counts."); return; }
@@ -370,6 +406,7 @@ function statusJson(s) {
 }
 
 function cmdStatus(args) {
+  step(args, "status: reading manifest and verifying seal...");
   const s = statusOf(args);
   if (!s) return;
   // status reads run.json and the manifest: it runs seal-check itself and says so in the numbers (sealChecked, sealFailures)
@@ -391,6 +428,7 @@ function cmdStatus(args) {
 
 function cmdCoverage(args) {
   checkLang(args.lang);
+  step(args, "coverage: verifying seal and building coverage report...");
   const s = statusOf(args, { cmd: "coverage", outputs: ["coverage.md", "coverage.json"] });
   if (!s) return;
   const lang = checkLang(args.lang);
@@ -402,6 +440,7 @@ function cmdCoverage(args) {
 }
 
 function cmdQuestionnaire(args) {
+  step(args, "questionnaire: verifying seal and building questionnaire...");
   const s = statusOf(args, { cmd: "questionnaire", outputs: ["questionnaire.json"] });
   if (!s) return;
   const qn = buildQuestionnaire({ catalog: s.catalog, manifest: s.manifest, pillars: s.run.pillars });
@@ -413,6 +452,7 @@ function cmdMap(args) {
   const { runDir } = runPaths(args);
   const run = loadRun(runDir);
   const lang = checkLang(args.lang);
+  step(args, "map: verifying seal and mapping findings...");
   if (!sealGate("map", runDir, loadCatalog(), ["map.json"])) return;
   const m = buildMap({ runDir, catalog: loadCatalog(), manifest: readManifest(runDir), runId: run.runId, lang });
   writeJsonFile(join(runDir, "map.json"), m);
@@ -435,6 +475,7 @@ function cmdTopology(args) {
   rmSync(file, { force: true }); // a topology of data that is not trusted is never left behind
   if (!existsSync(join(runDir, "collected", "manifest.json"))) throw new Refusal("no collected/manifest.json: run collect first. Nothing was written.");
   const catalog = loadCatalog();
+  step(args, `topology: verifying seal and building ${mode} topology...`);
   const sc = sealCheck({ runDir, catalog });
   if (!sc.ok) {
     out(`topology REFUSED: seal-check failed (${sc.problems.length}); the collected data is not trusted and no topology was written:`);
@@ -460,6 +501,7 @@ function needTerminal(cmd) {
 
 async function cmdConsent(args) {
   needTerminal("consent");
+  step(args, "consent: starting interactive consent flow...");
   const argsIn = { runId: args["run-id"], stage: args.stage, expectedSubs: args["expected-subs"], subscriptions: args.subscriptions, managementGroup: args["management-group"], redact: args.redact, queryBudget: args["query-budget"] };
   const found = resolveAz({ pathEnv: process.env.PATH });
   const wsl = isWsl();
@@ -475,6 +517,7 @@ async function cmdConsent(args) {
 function cmdCapCheck(args) {
   const { runDir } = runPaths(args);
   loadRun(runDir);
+  step(args, "cap-check: verifying Critical findings against reverify...");
   const r = capCheckAndWrite({ runDir, catalog: loadCatalog() });
   if (r.ok) { out(`cap-check passed: ${r.criticals.length} Critical finding(s), each with a matching reverify. severity-summary.json written.`); return; }
   out(`cap-check FAILED (${r.problems.length}); severity-summary.json was not written:`);
@@ -485,6 +528,7 @@ function cmdCapCheck(args) {
 async function cmdRender(args) {
   const { runDir } = runPaths(args);
   const run = loadRun(runDir);
+  step(args, "render: running seal-check, cap-check, and rendering report...");
   const r = await runRender({ runDir, catalog: loadCatalog(), hooks: {} });
   if (run.fixtures !== false) out("FIXTURES RUN: the data is the synthetic tenant, not a real one.");
   if (r.ok) { out(`render passed: ${r.trace.join(" -> ")}.`); if (r.output) out(r.output); return; }
@@ -507,6 +551,7 @@ async function cmdReverify(args) {
     if (early.length) throw new Refusal(`run.json no longer matches the consent; nothing was asked of Azure:\n${early.map((m) => `  - ${m}`).join("\n")}`);
     transport = (await productionContext(runDir, id)).transport;
   }
+  step(args, `reverify: re-running ${args.check}...`);
   const rec = await reverifyCheck({ runDir, catalog, transport, checkId: args.check, resources: args.resource ?? [], sleep: (ms) => new Promise((res) => setTimeout(res, ms)), aliaser: aliaserFor(run) });
   out(`reverify ${args.check}: ${rec.state} (scope ${rec.scope}, ${rec.covered.length} ARM id(s) compared) written to reverify/${args.check}.json`);
   if (rec.state !== "match") process.exitCode = 1;

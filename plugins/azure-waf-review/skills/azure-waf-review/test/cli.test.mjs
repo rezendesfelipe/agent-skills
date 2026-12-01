@@ -352,3 +352,32 @@ test("the typed count alone does not hide a subscription missing from resourceco
   assert.equal(j.scope.complete, false);
   assert.ok(j.scope.notCovered.some((x) => x.id === s.containers[2]));
 });
+
+test("collect writes progress on stderr and keeps stdout clean; --json and --message keep stderr empty", () => {
+  const cwd = tmp("waf-prog-cli-");
+  const p = run(["plan", "--run-id", "r1", "--fixtures", FIX, "--pillars", "reliability"], { cwd });
+  assert.equal(p.code, 0, p.stderr);
+  assert.match(p.stderr, /plan:/);
+  const c = run(["collect", "--run", "r1", "--fixtures", FIX], { cwd });
+  assert.equal(c.code, 0, c.stderr);
+  assert.match(c.stderr, /collect:/);
+  assert.match(c.stderr, /\[\d+\/\d+ \d+%\]/);
+  assert.match(c.stdout, /^Collected \d+ check\(s\) in /);
+  assert.doesNotMatch(c.stdout, /\[\d+\/\d+ \d+%\]/);
+
+  const cwd2 = tmp("waf-prog-json-");
+  const p2 = run(["plan", "--run-id", "r2", "--fixtures", FIX, "--pillars", "reliability", "--json"], { cwd: cwd2 });
+  assert.equal(p2.code, 0, p2.stderr);
+  assert.equal(p2.stderr, "");
+  assert.equal(JSON.parse(p2.stdout).runId, "r2");
+  const c2 = run(["collect", "--run", "r2", "--fixtures", FIX, "--json"], { cwd: cwd2 });
+  assert.equal(c2.code, 0, c2.stderr);
+  assert.equal(c2.stderr, "");
+  const cj = JSON.parse(c2.stdout);
+  assert.equal(cj.runId, "r2");
+  assert.ok(cj.checks >= 4);
+  const s2 = run(["status", "--run", "r2", "--message"], { cwd: cwd2 });
+  assert.equal(s2.code, 0, s2.stderr);
+  assert.equal(s2.stderr, "");
+});
+
