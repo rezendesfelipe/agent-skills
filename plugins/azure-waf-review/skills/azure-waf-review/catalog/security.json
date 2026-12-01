@@ -989,6 +989,213 @@
       ]
     },
     {
+      "id": "SE-DEF-003",
+      "pillar": "security",
+      "title": "Subscriptions with Defender Secure Score below 70%",
+      "waf": [
+        {
+          "id": "SE:10",
+          "framework": "azure-waf",
+          "docDate": "2026-06-26",
+          "url": "https://learn.microsoft.com/azure/well-architected/security/checklist",
+          "relation": "primary",
+          "why": "Defender Secure Score aggregates posture controls across subscriptions to guide security monitoring."
+        }
+      ],
+      "chain": [
+        "collector"
+      ],
+      "sources": {
+        "collector": {
+          "kind": "arg",
+          "scope": "tenant",
+          "evaluated": "securityresources | where type =~ 'microsoft.security/securescores' | summarize n=count()",
+          "violations": "securityresources | where type =~ 'microsoft.security/securescores' | where todouble(properties.score.percentage) < 0.7 | project id, subscriptionId, displayName=tostring(properties.displayName), scorePercentage=todouble(properties.score.percentage)"
+        }
+      },
+      "proves": "Microsoft Defender for Cloud reports a Secure Score percentage below 0.7 (70%) for the subscription.",
+      "doesNotProve": "Which specific recommendations lowered the score, or whether compensating controls exist outside Defender for Cloud.",
+      "outputFields": [
+        {
+          "name": "id",
+          "type": "string"
+        },
+        {
+          "name": "subscriptionId",
+          "type": "string",
+          "alias": "subscription"
+        },
+        {
+          "name": "displayName",
+          "type": "string",
+          "source": "properties.displayName"
+        },
+        {
+          "name": "scorePercentage",
+          "type": "number",
+          "source": "todouble(properties.score.percentage)"
+        }
+      ],
+      "redact": [],
+      "limits": {
+        "maxRows": 20000,
+        "maxPages": 20,
+        "maxParts": 40,
+        "timeoutSec": 30
+      },
+      "requires": [
+        "Security Reader"
+      ]
+    },
+    {
+      "id": "SE-POL-001",
+      "pillar": "security",
+      "title": "Azure Policy non-compliant resources",
+      "waf": [
+        {
+          "id": "SE:01",
+          "framework": "azure-waf",
+          "docDate": "2026-06-26",
+          "url": "https://learn.microsoft.com/azure/well-architected/security/checklist",
+          "relation": "primary",
+          "why": "Azure Policy compliance states measure adherence to the organization's security baseline."
+        },
+        {
+          "id": "SE:08",
+          "framework": "azure-waf",
+          "docDate": "2026-06-26",
+          "url": "https://learn.microsoft.com/azure/well-architected/security/checklist",
+          "relation": "related",
+          "why": "Non-compliant states highlight resources that deviate from hardening policies."
+        }
+      ],
+      "chain": [
+        "collector"
+      ],
+      "sources": {
+        "collector": {
+          "kind": "arg",
+          "scope": "tenant",
+          "evaluated": "policyresources | where type =~ 'microsoft.policyinsights/policystates' | summarize n=count()",
+          "violations": "policyresources | where type =~ 'microsoft.policyinsights/policystates' | where tostring(properties.complianceState) =~ 'NonCompliant' | project id, subscriptionId, complianceState=tostring(properties.complianceState), policyAssignmentName=tostring(properties.policyAssignmentName), resourceId=tostring(properties.resourceId)"
+        }
+      },
+      "proves": "Azure Policy records a NonCompliant policy state for the resource and assignment.",
+      "doesNotProve": "Whether the policy is configured in Audit or Deny mode, or whether an exemption is pending.",
+      "outputFields": [
+        {
+          "name": "id",
+          "type": "string"
+        },
+        {
+          "name": "subscriptionId",
+          "type": "string",
+          "alias": "subscription"
+        },
+        {
+          "name": "complianceState",
+          "type": "string",
+          "source": "properties.complianceState"
+        },
+        {
+          "name": "policyAssignmentName",
+          "type": "string",
+          "source": "properties.policyAssignmentName"
+        },
+        {
+          "name": "resourceId",
+          "type": "string",
+          "source": "properties.resourceId"
+        }
+      ],
+      "redact": [],
+      "limits": {
+        "maxRows": 20000,
+        "maxPages": 20,
+        "maxParts": 40,
+        "timeoutSec": 30
+      },
+      "requires": [
+        "Reader"
+      ]
+    },
+    {
+      "id": "SE-MI-001",
+      "pillar": "security",
+      "title": "Compute, Data Factory, and Container Registry resources without Managed Identity",
+      "waf": [
+        {
+          "id": "SE:05",
+          "framework": "azure-waf",
+          "docDate": "2026-06-26",
+          "url": "https://learn.microsoft.com/azure/well-architected/security/checklist",
+          "relation": "primary",
+          "why": "Managed identities eliminate hardcoded service credentials for Azure-to-Azure authentication."
+        },
+        {
+          "id": "SE:09",
+          "framework": "azure-waf",
+          "docDate": "2026-06-26",
+          "url": "https://learn.microsoft.com/azure/well-architected/security/checklist",
+          "relation": "related",
+          "why": "Using managed identities reduces secret sprawl in workloads and pipelines."
+        }
+      ],
+      "chain": [
+        "collector"
+      ],
+      "sources": {
+        "collector": {
+          "kind": "arg",
+          "scope": "tenant",
+          "evaluated": "resources | where type in~ ('microsoft.compute/virtualmachines','microsoft.datafactory/factories','microsoft.containerregistry/registries') | summarize n=count()",
+          "violations": "resources | where type in~ ('microsoft.compute/virtualmachines','microsoft.datafactory/factories','microsoft.containerregistry/registries') | where isnull(identity.type) or tostring(identity.type) =~ 'None' | project id, name, subscriptionId, resourceGroup, location, identityType=tostring(identity.type)"
+        }
+      },
+      "proves": "The resource has no system-assigned or user-assigned Managed Identity configured.",
+      "doesNotProve": "Whether the workload needs to access other Azure services, or whether it uses workload identity or another credential store.",
+      "outputFields": [
+        {
+          "name": "id",
+          "type": "string"
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "alias": "resource"
+        },
+        {
+          "name": "subscriptionId",
+          "type": "string",
+          "alias": "subscription"
+        },
+        {
+          "name": "resourceGroup",
+          "type": "string",
+          "alias": "resourceGroup"
+        },
+        {
+          "name": "location",
+          "type": "string"
+        },
+        {
+          "name": "identityType",
+          "type": "string",
+          "source": "identity.type"
+        }
+      ],
+      "redact": [],
+      "limits": {
+        "maxRows": 20000,
+        "maxPages": 20,
+        "maxParts": 40,
+        "timeoutSec": 30
+      },
+      "requires": [
+        "Reader"
+      ]
+    },
+    {
       "id": "SE-Q-001",
       "pillar": "security",
       "title": "Identity controls in Microsoft Entra ID",

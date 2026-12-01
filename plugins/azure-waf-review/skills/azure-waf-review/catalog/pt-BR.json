@@ -71,6 +71,21 @@
       "proves": "Nenhuma atribuição do Azure Policy está registrada para a assinatura.",
       "doesNotProve": "Política que chega à assinatura de outro modo: uma atribuição em um grupo de gerenciamento (ou herdada de um) não tem subscriptionId e não é contada, então uma assinatura coberta apenas por uma atribuição de grupo de gerenciamento é apontada aqui como FALSO POSITIVO. Também não mostra a qualidade das políticas. Se o lado direito do join fosse cortado por um limite não documentado, assinaturas seriam apontadas sem correspondência pelo motivo errado (não verificado; teste manual M-3)."
     },
+    "SE-DEF-003": {
+      "title": "Assinaturas com Defender Secure Score abaixo de 70%",
+      "proves": "O Microsoft Defender for Cloud informa um percentual de Secure Score abaixo de 0,7 (70%) para a assinatura.",
+      "doesNotProve": "Quais recomendações específicas reduziram o percentual, ou se existem controles compensatórios fora do Defender for Cloud."
+    },
+    "SE-POL-001": {
+      "title": "Recursos em não conformidade no Azure Policy",
+      "proves": "O Azure Policy registra um estado de conformidade NonCompliant para o recurso e a atribuição.",
+      "doesNotProve": "Se a política está configurada em modo Audit ou Deny, ou se há uma isenção pendente."
+    },
+    "SE-MI-001": {
+      "title": "Recursos de computação, Data Factory e Container Registry sem Identidade Gerenciada",
+      "proves": "O recurso não possui Identidade Gerenciada atribuída pelo sistema ou pelo usuário configurada.",
+      "doesNotProve": "Se a carga de trabalho precisa acessar outros serviços do Azure, ou se usa workload identity ou outro cofre de credenciais."
+    },
     "SE-Q-001": {
       "title": "Controles de identidade no Microsoft Entra ID",
       "proves": "A resposta de quem conhece a prática.",
@@ -100,6 +115,21 @@
       "title": "Contas de armazenamento usando redundância local (Standard_LRS)",
       "proves": "O SKU da conta de armazenamento é Standard_LRS.",
       "doesNotProve": "Que redundância zonal ou geográfica seja obrigatória: LRS pode ser intencional para dados não críticos, efêmeros ou de desenvolvimento/teste."
+    },
+    "RE-NET-001": {
+      "title": "Redes virtuais com emparelhamentos (peerings) desconectados",
+      "proves": "Pelo menos um emparelhamento (peering) na rede virtual está no estado Disconnected.",
+      "doesNotProve": "Se a rede virtual remota foi desativada intencionalmente ou se o tráfego é roteado por outro caminho."
+    },
+    "RE-SH-001": {
+      "title": "Eventos ativos do Azure Service Health",
+      "proves": "O Azure Service Health informa um evento Active (incidente, manutenção ou aviso) afetando a assinatura.",
+      "doesNotProve": "Se alguma carga de trabalho específica na assinatura está degradada pelo evento."
+    },
+    "RE-ASR-001": {
+      "title": "Itens replicados não saudáveis no Azure Site Recovery",
+      "proves": "O Azure Site Recovery informa replicationHealth diferente de Normal para o item replicado.",
+      "doesNotProve": "Se um teste de failover foi executado ou se as metas de RPO/RTO da carga de trabalho são atendidas."
     },
     "RE-Q-001": {
       "title": "Objetivos de recuperação estão definidos",
@@ -171,6 +201,26 @@
       "proves": "O recurso não tem uma tag não vazia chamada costcenter.",
       "doesNotProve": "Que o custo esteja alocado corretamente, ou que o valor da tag esteja certo. A chave da tag é comparada exatamente como costcenter (o Resource Graph compara nomes de tags diferenciando maiúsculas), então uma tag chamada CostCenter é apontada como ausente; a contagem avaliada é todo recurso da tabela, inclusive tipos que não podem ter tags, então a contagem de falhas é um limite superior. O valor da tag owner é pseudonimizado por um hash e nunca é mostrado."
     },
+    "CO-AHB-001": {
+      "title": "Máquinas virtuais Windows sem Azure Hybrid Benefit",
+      "proves": "A máquina virtual Windows possui licenseType vazio, indicando que o Azure Hybrid Benefit não está habilitado.",
+      "doesNotProve": "Se a organização possui licenças elegíveis de Windows Server com Software Assurance ou benefícios de assinatura CSP."
+    },
+    "CO-PRK-001": {
+      "title": "Máquinas virtuais sem agendamento de desligamento automático",
+      "proves": "Nenhum recurso microsoft.devtestlab/schedules ComputeVmShutdownTask aponta para a máquina virtual.",
+      "doesNotProve": "Que o desligamento automático seja adequado: VMs de produção 24x7 ficam ligadas intencionalmente, e automações externas (Azure Automation, Logic Apps, runbooks de FinOps) não são detectadas aqui. Se o lado direito do join fosse cortado por um limite não documentado, VMs seriam apontadas como sem agendamento pelo motivo errado (não verificado; teste manual M-3)."
+    },
+    "CO-BUD-001": {
+      "title": "Assinaturas sem orçamentos no Cost Management",
+      "proves": "A lista Microsoft.Consumption/budgets da assinatura está vazia.",
+      "doesNotProve": "Se existem orçamentos definidos no escopo de grupo de gerenciamento ou conta de faturamento, ou se os alertas são roteados para um canal ativo."
+    },
+    "CO-FIN-001": {
+      "title": "Assinaturas sem exportações do Cost Management",
+      "proves": "A lista Microsoft.CostManagement/exports da assinatura está vazia.",
+      "doesNotProve": "Se existem exportações configuradas no escopo da conta de faturamento, inscrição ou grupo de gerenciamento."
+    },
     "CO-RSV-001": {
       "title": "Reservas e planos de economia",
       "proves": "Nada: a v1 não tem fonte para isso.",
@@ -196,6 +246,26 @@
       "proves": "Nada: a v1 não tem fonte em escala de tenant para isso.",
       "doesNotProve": "Tudo: as configurações de diagnóstico não são uma tabela do Resource Graph, e uma chamada REST por recurso não cabe no orçamento de consultas."
     },
+    "OE-MON-001": {
+      "title": "Workspaces do Log Analytics com retenção inferior a 30 dias",
+      "proves": "A configuração retentionInDays do workspace do Log Analytics está abaixo de 30 dias.",
+      "doesNotProve": "Se os logs são arquivados em uma conta de armazenamento ou Data Explorer para retenção de longo prazo, ou se a retenção por tabela difere."
+    },
+    "OE-ALT-001": {
+      "title": "Assinaturas sem regras de alerta de métrica no Azure Monitor",
+      "proves": "A lista Microsoft.Insights/metricAlerts da assinatura está vazia.",
+      "doesNotProve": "Se alertas de pesquisa de log, alertas de log de atividades ou ferramentas externas de monitoramento (como Prometheus/Grafana ou Datadog) são usados."
+    },
+    "OE-TAG-001": {
+      "title": "Recursos sem tags de governança owner ou environment",
+      "proves": "O recurso não possui uma tag não vazia chamada owner ou environment.",
+      "doesNotProve": "Se existem tags equivalentes com outra capitalização ou nome (o Resource Graph compara nomes de tags diferenciando maiúsculas), ou se o tipo de recurso suporta tags. Os valores das tags são pseudonimizados por um hash e nunca são mostrados."
+    },
+    "OE-MIG-001": {
+      "title": "Cargas de trabalho externas e cobertura de descoberta no Azure Migrate",
+      "proves": "A resposta de quem conhece a prática de migração e descoberta.",
+      "doesNotProve": "A completude da descoberta por appliances do Azure Migrate ou a precisão do CMDB; cargas de trabalho externas não são visíveis no Azure Resource Manager."
+    },
     "OE-Q-001": {
       "title": "Processo de incidentes e plantão",
       "proves": "A resposta de quem conhece a prática.",
@@ -215,6 +285,16 @@
       "title": "Recursos IaaS e PaaS saturados em 90 dias (Azure Monitor)",
       "proves": "Métricas diárias de 90 dias do Azure Monitor (P90D, PT1D) informam CPU média >= 70% ou CPU máxima >= 85%.",
       "doesNotProve": "Se a carga de trabalho sofreu latência visível ao usuário, ou se picos curtos foram suavizados pela agregação PT1D."
+    },
+    "PE-AKS-001": {
+      "title": "Clusters AKS com pool padrão de nó único ou autoescala desabilitada",
+      "proves": "O primeiro pool de agentes do cluster AKS tem menos de 2 nós ou não possui o cluster autoscaler habilitado.",
+      "doesNotProve": "Se pools de nós de usuário adicionais possuem autoescala habilitada, ou se KEDA/HPA ou Karpenter (NAP) são usados em vez disso."
+    },
+    "PE-MON-002": {
+      "title": "Memória ou DTU de PaaS saturados em 90 dias (Azure Monitor)",
+      "proves": "Métricas diárias de 90 dias do Azure Monitor (P90D, PT1D) informam memória/DTU média >= 75% ou máxima >= 90%.",
+      "doesNotProve": "Se picos curtos foram suavizados pela agregação PT1D, ou se bancos SQL vCore usam métricas de CPU/armazenamento em vez de DTU."
     },
     "PE-Q-001": {
       "title": "Metas de desempenho e testes de carga",

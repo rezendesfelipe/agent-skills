@@ -48,7 +48,7 @@ test("the key: every location it names exists in the fixture", () => {
   const ids = new Set(t.resources.map((r) => r.id));
   for (const d of KEY.decoys) assert.ok(ids.has(d.armId), d.armId);
   for (const f of KEY.flaws) {
-    assert.ok(existsSync(join(FIX, f.check === "OE-LOCK-001" ? "rest" : "arg", `${f.check}.json`)), f.check);
+    assert.ok(existsSync(join(FIX, ["OE-LOCK-001", "CO-BUD-001", "CO-FIN-001", "OE-ALT-001"].includes(f.check) ? "rest" : "arg", `${f.check}.json`)), f.check);
     assert.ok(f.armIds.length > 0);
   }
   assert.equal(Object.keys(t.subscriptions).length, 3);
