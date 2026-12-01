@@ -6,6 +6,7 @@ import { appendFileSync, existsSync, readFileSync, readdirSync, writeFileSync } 
 import { join } from "node:path";
 import { test } from "node:test";
 import { scanString } from "../scripts/lib/secrets.mjs";
+import { shortenGuids } from "../scripts/lib/topology.mjs";
 import { FIX, readJson, run, tmp, writeJson } from "./helpers.mjs";
 import { DIAGRAM_DIR, collectAll, completeFixture, diagram, hasDiagram } from "./ptbr-helpers.mjs";
 
@@ -286,3 +287,12 @@ test("running topology modes sequentially keeps all three topology files in the 
   }
 });
 
+
+test("a GUID inside a longer resource name is shortened, so the diagram never refuses the label", () => {
+  const g = "1f182ece-b5d4-4559-919a-ed371980d184";
+  assert.equal(shortenGuids(`DefaultWorkspace-${g}-CCAN`), "DefaultWorkspace-…d184-CCAN");
+  assert.equal(shortenGuids(`pe-sql.nic.${g.toUpperCase()}`), "pe-sql.nic.…D184");
+  assert.equal(shortenGuids("vm-web-01"), "vm-web-01", "a name without a GUID is untouched");
+  assert.equal(shortenGuids(`a-${g}-b-${g}`), "a-…d184-b-…d184", "every GUID of the name");
+  assert.equal(shortenGuids("12345678-1234-1234-1234-12345678"), "12345678-1234-1234-1234-12345678", "a near-miss is not a GUID");
+});
