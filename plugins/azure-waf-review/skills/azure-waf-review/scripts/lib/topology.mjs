@@ -22,6 +22,12 @@ const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const h8 = (s) => createHash("sha256").update(s).digest("hex").slice(0, 8);
 const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 export const MAX_LABEL = 60;
+const BUILTIN_ROLES = {
+  "8e3af657-a8ff-443c-a75c-2fe8c4bcb635": "Owner",
+  "b24988ac-6180-42a0-ab88-20f7382dd24c": "Contributor",
+  "acdd72a7-3385-48ef-bd42-f606fba81ae7": "Reader",
+  "18d7d88d-d35e-4fb5-a5c3-7773c20a72d9": "User Access Administrator",
+};
 
 /** One ARM id, split. `scope`: "subscription" (the id is the subscription), "subscription-scope" (a resource at subscription level), "resource". */
 export function parseArmId(id) {
@@ -88,8 +94,202 @@ export function severityByKey({ runDir, manifest, run }) {
   return { used: true, perFinding };
 }
 
+export const TOPO_MODES = ["findings", "dependencies", "iam"];
+export const TOPO_FILES = {
+  findings: "topology.json",
+  dependencies: "topology-dependencies.json",
+  iam: "topology-iam.json",
+};
+
+function dedupEdges(rawEdges, nodeIds) {
+  const seen = new Set();
+  const out = [];
+  for (const e of rawEdges) {
+    if (!e || e.from === e.to || !nodeIds.has(e.from) || !nodeIds.has(e.to)) continue;
+    const k = `${e.from}|${e.to}|${e.kind}|${e.label ?? ""}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(e);
+  }
+  return out.sort((a, b) => cmp(a.from, b.from) || cmp(a.to, b.to) || cmp(a.kind, b.kind) || cmp(a.label ?? "", b.label ?? ""));
+}
+
+function addScopeHierarchy({ nodes, subs, groups, scope, strict, T, fit, badgesFor, subRes }) {
+  const mgRaw = scope.managementGroup;
+  let top = "tenant";
+  if (mgRaw) {
+    nodes.push({ id: "mg", kind: "managementGroup", label: !strict && !GUID.test(mgRaw) ? String(mgRaw).slice(0, 60) : T.mg, parent: "tenant" });
+    top = "mg";
+  }
+  const subLabel = (s) => (strict ? s.seg : s.name ?? T.sub(s.seg.slice(-4)));
+  const getSub = (seg) => { const k = seg.toLowerCase(); if (!subs.has(k)) subs.set(k, { seg, name: null, checks: new Set(), scoped: new Set() }); return subs.get(k); };
+  if (!strict) {
+    for (const id of scope.subscriptions ?? []) getSub(id);
+    for (const n of scope.notCovered ?? []) if (GUID.test(n.id ?? "")) getSub(n.id);
+  }
+  const notReadIds = new Set((scope.notCovered ?? []).map((n) => String(n.id).toLowerCase()));
+  let notReadDrawn = 0;
+  for (const [k, s] of [...subs].sort(([x], [y]) => cmp(x, y))) {
+    const id = `sub:${h8(k)}`;
+    const n = { id, kind: "subscription", label: fit(subLabel(s)), parent: top, attributes: {} };
+    if (!strict && notReadIds.has(k)) { n.badges = [{ kind: "info", text: T.notRead }]; notReadDrawn++; }
+    if (s.scoped.size) n.attributes.subscriptionScope = String(s.scoped.size);
+    n.attributes.checks = [...s.checks].sort().join(",");
+    if (!n.attributes.checks) delete n.attributes.checks;
+    if (subRes) n.attributes.resources = String(subRes.get(k) ?? 0);
+    const b = badgesFor(id);
+    if (b.length) n.badges = [...(n.badges ?? []), ...b];
+    nodes.push(n);
+  }
+  if (strict) {
+    const seen = subs.size;
+    const readable = Number.isInteger(scope.visible) ? Math.max(0, scope.visible - seen) : 0;
+    const unread = (scope.notCovered ?? []).length;
+    if (readable) nodes.push({ id: "sub:other", kind: "subscription", label: T.otherSubs(readable), parent: top, attributes: { aggregate: "true" } });
+    if (unread) { nodes.push({ id: "sub:unread", kind: "subscription", label: T.unread(unread), parent: top, badges: [{ kind: "info", text: T.notRead }], attributes: { aggregate: "true" } }); notReadDrawn += unread; }
+  }
+  return { top, notReadDrawn };
+}
+
+function buildIamTopology({ runDir, run, catalog, manifest, states, lang, title, levels, T, fit }) {
+  const strict = run.redact === "strict";
+  const subs = new Map();
+  const groups = new Map();
+  const identities = new Map(); // lower principalId -> { id, raw, kind, checks:Set, groupCount, daysSinceLastSignIn }
+  const rowIdToPrincipal = new Map();
+  const getSub = (seg) => { const k = seg.toLowerCase(); if (!subs.has(k)) subs.set(k, { seg, name: null, checks: new Set(), scoped: new Set() }); return subs.get(k); };
+  const scope = run.scope ?? {};
+  const mgRaw = scope.managementGroup;
+  const rawEdges = [];
+  let unparsed = 0;
+
+  for (const [checkId, e] of Object.entries(manifest.checks ?? {}).sort(([x], [y]) => cmp(x, y))) {
+    if (!checkId.startsWith("SE-IAM-")) continue;
+    for (const part of e.parts ?? []) {
+      for (const row of readPart(runDir, part.name)) {
+        const pId = parseArmId(row.id);
+        const pScope = typeof row.scope === "string" ? parseArmId(row.scope) : null;
+        const rawSub = pScope?.sub ?? pId?.sub ?? (typeof row.subscriptionId === "string" && row.subscriptionId ? row.subscriptionId : null);
+        const subSeg = rawSub && strict && GUID.test(rawSub) ? `sub-${h8(rawSub.toLowerCase())}` : rawSub;
+        if (subSeg) getSub(subSeg).checks.add(checkId);
+        else if (!pId && !pScope) unparsed++;
+
+        if (typeof row.principalId !== "string" || !row.principalId) continue;
+        const pk = row.principalId.toLowerCase();
+        const idNode = `id:${h8(pk)}`;
+        const pt = String(row.principalType ?? "").toLowerCase();
+        const kind = pt === "user" || checkId === "SE-IAM-006" ? "identity:user" : pt === "group" ? "identity:group" : pt === "serviceprincipal" ? "identity:serviceprincipal" : "identity:other";
+        if (!identities.has(pk)) identities.set(pk, { id: idNode, raw: row.principalId, kind, checks: new Set(), groupCount: null, daysSinceLastSignIn: null });
+        const idObj = identities.get(pk);
+        if (idObj.kind === "identity:other" && kind !== "identity:other") idObj.kind = kind;
+        idObj.checks.add(checkId);
+        if (Number.isFinite(row.groupCount)) idObj.groupCount = row.groupCount;
+        if (Number.isFinite(row.daysSinceLastSignIn)) idObj.daysSinceLastSignIn = row.daysSinceLastSignIn;
+        if (typeof row.id === "string") rowIdToPrincipal.set(row.id, idNode);
+
+        let targetId = null;
+        if (typeof row.scope === "string" && /^\/providers\/Microsoft\.Management\/managementGroups\//i.test(row.scope)) {
+          targetId = mgRaw ? "mg" : "tenant";
+        } else {
+          const sp = pScope ?? pId;
+          if (sp?.sub) {
+            getSub(sp.sub);
+            if ((sp.scope === "group" || sp.scope === "resource") && sp.rg) {
+              const gk = `${sp.sub.toLowerCase()}|${sp.rg.toLowerCase()}`;
+              if (!groups.has(gk)) groups.set(gk, { sub: sp.sub, rg: sp.rg });
+              targetId = `rg:${h8(gk)}`;
+            } else {
+              targetId = `sub:${h8(sp.sub.toLowerCase())}`;
+            }
+          }
+        }
+        if (targetId) {
+          let roleLabel = checkId;
+          if (typeof row.roleName === "string" && row.roleName) roleLabel = row.roleName;
+          else if (typeof row.roleDefinitionId === "string" && row.roleDefinitionId) {
+            const tail = (row.roleDefinitionId.split("/").at(-1) ?? "").toLowerCase();
+            roleLabel = BUILTIN_ROLES[tail] ?? (GUID.test(tail) ? `role:${tail.slice(-4)}` : tail || checkId);
+          }
+          rawEdges.push({ from: idNode, to: targetId, kind: "rbac", label: fit(roleLabel) });
+        }
+      }
+    }
+  }
+
+  const sev = severityByKey({ runDir, manifest, run });
+  const countsByNode = new Map();
+  if (sev.used) for (const f of sev.perFinding) {
+    const touched = new Set();
+    for (const rid of f.ids) {
+      if (rowIdToPrincipal.has(rid)) touched.add(rowIdToPrincipal.get(rid));
+      const p = parseArmId(rid);
+      if (!p) continue;
+      if ((p.scope === "group" || p.scope === "resource") && p.rg) touched.add(`rg:${h8(`${p.sub.toLowerCase()}|${p.rg.toLowerCase()}`)}`);
+      touched.add(`sub:${h8(p.sub.toLowerCase())}`);
+    }
+    for (const n of touched) { const c = countsByNode.get(n) ?? {}; c[f.severity] = (c[f.severity] ?? 0) + 1; countsByNode.set(n, c); }
+  }
+  const badgesFor = (id) => SEVERITIES.filter((k) => countsByNode.get(id)?.[k]).map((k) => ({ kind: "severity", severity: k, count: countsByNode.get(id)[k] }));
+
+  const nodes = [{ id: "tenant", kind: "tenant", label: T.tenant, parent: null }];
+  const { top, notReadDrawn } = addScopeHierarchy({ nodes, subs, groups, scope, strict, T, fit, badgesFor, subRes: null });
+  for (const [gk, g] of [...groups].sort(([x], [y]) => cmp(x, y))) {
+    const id = `rg:${h8(gk)}`;
+    const n = { id, kind: "resourceGroup", label: fit(g.rg), parent: `sub:${h8(g.sub.toLowerCase())}` };
+    const b = badgesFor(id);
+    if (b.length) n.badges = b;
+    nodes.push(n);
+  }
+  const keptIdentities = [...identities.entries()].sort(([x], [y]) => cmp(x, y)).slice(0, MAX_RESOURCE_NODES);
+  for (const [, idObj] of keptIdentities) {
+    const tag = strict ? h8(idObj.raw.toLowerCase()) : GUID.test(idObj.raw) ? `…${idObj.raw.slice(-4)}` : idObj.raw.slice(0, 20);
+    const attributes = { checks: [...idObj.checks].sort().join(",") };
+    if (idObj.groupCount !== null) attributes.groupCount = String(idObj.groupCount);
+    if (idObj.daysSinceLastSignIn !== null) attributes.daysSinceLastSignIn = String(idObj.daysSinceLastSignIn);
+    const n = { id: idObj.id, kind: idObj.kind, label: fit(T.identity(idObj.kind, tag)), parent: top, attributes };
+    const b = badgesFor(idObj.id);
+    if (b.length) n.badges = b;
+    nodes.push(n);
+  }
+
+  const nodeIds = new Set(nodes.map((n) => n.id));
+  const edges = dedupEdges(rawEdges, nodeIds);
+  const nv = [...states].filter(([, v]) => v.state === "not-verified" || v.state === "needs-questionnaire").map(([id, v]) => ({ check: id, reason: v.state === "needs-questionnaire" ? "needs-questionnaire" : v.reason })).sort((x, y) => cmp(x.check, y.check));
+  const nvReasons = {};
+  for (const x of nv) nvReasons[x.reason] = (nvReasons[x.reason] ?? 0) + 1;
+  const NC = T.notCovered;
+  const notCovered = [NC.iam];
+  const unreadCount = notReadDrawn || (scope.notCovered ?? []).length;
+  if (unreadCount) notCovered.push(NC.scope(unreadCount));
+  if (nv.length) notCovered.push(NC.notVerified(nv.length, Object.entries(nvReasons).sort(([x], [y]) => cmp(x, y)).map(([r, n]) => `${REASON_NAMES[lang][r] ?? r}: ${n}`).join(", ")));
+  if (run.fixtures !== false) notCovered.push(NC.fixtures);
+
+  const lv = [
+    { id: "L0", title: T.layers.iam, type: "tree", kinds: ["tenant", "managementGroup", "subscription", "resourceGroup", "identity:user", "identity:group", "identity:serviceprincipal", "identity:other"] },
+  ].filter((l) => levels.includes(l.id));
+  if (!lv.length) lv.push({ id: "L0", title: T.layers.iam, type: "tree", kinds: ["tenant", "managementGroup", "subscription", "resourceGroup", "identity:user", "identity:group", "identity:serviceprincipal", "identity:other"] });
+
+  return {
+    schemaVersion: 1,
+    title: (title ?? T.titleIam(run.runId)).slice(0, 200),
+    source: {
+      kind: "azure-waf-review", runId: run.runId, fixtures: run.fixtures !== false, redact: run.redact, engineVersion: ENGINE_VERSION, catalogSha256: catalog.sha256.slice(0, 12),
+      manifestSha256: sha256(readFileSync(join(runDir, "collected", "manifest.json"))).slice(0, 16), lang,
+      scope: { visible: scope.visible ?? null, expected: scope.expected ?? null, complete: scope.complete ?? null },
+      notVerified: nv, unparsedLines: unparsed,
+      truncated: { resourcesDrawn: keptIdentities.length, resourcesOmitted: Math.max(0, identities.size - keptIdentities.length) }, labelsCut: 0,
+      severity: sev.used ? { used: true } : { used: false, reason: sev.reason },
+    },
+    nodes,
+    edges,
+    levels: lv,
+    notCovered,
+  };
+}
+
 /** @returns {object} the topology (schemaVersion 1) of the architecture-diagram skill, plus what it does not cover */
-export function buildTopology({ runDir, run, catalog, lang = "en", title = null, levels = LEVEL_NAMES }) {
+export function buildTopology({ runDir, run, catalog, lang = "en", title = null, levels = LEVEL_NAMES, mode = "findings" }) {
+  if (!TOPO_MODES.includes(mode)) throw new Error(`unknown topology mode ${JSON.stringify(mode)}`);
   const T = TXT[lang].topo;
   let labelsCut = 0;
   // the diagram refuses a label of more than 60 characters, so the topology cuts it the same way and says how many it cut
@@ -98,12 +298,28 @@ export function buildTopology({ runDir, run, catalog, lang = "en", title = null,
   const strict = run.redact === "strict";
   const a = readAnswers(runDir, catalog);
   const states = effectiveStates({ catalog, manifest, answers: a.answers ?? null, pillars: run.pillars });
+  if (mode === "iam") return buildIamTopology({ runDir, run, catalog, manifest, states, lang, title, levels, T, fit });
 
   // 1. the lines, folded by resource
   const subs = new Map(); // lower sub segment -> { seg, name, checks:Set, scoped:Set }
   const groups = new Map(); // lower sub|rg -> { sub, rg }
   const res = new Map(); // key -> { kind, name, armId, sub, rg, checks:Set }
   const getSub = (seg) => { const k = seg.toLowerCase(); if (!subs.has(k)) subs.set(k, { seg, name: null, checks: new Set(), scoped: new Set() }); return subs.get(k); };
+  const resolveArmNode = (armId) => {
+    const p = parseArmId(armId);
+    if (!p) return null;
+    getSub(p.sub);
+    if (p.scope === "subscription" || p.scope === "subscription-scope" || p.scope === "other") return `sub:${h8(p.sub.toLowerCase())}`;
+    const gk = `${p.sub.toLowerCase()}|${p.rg.toLowerCase()}`;
+    if (!groups.has(gk)) groups.set(gk, { sub: p.sub, rg: p.rg });
+    if (p.scope === "group" || (p.scope === "resource" && p.kind === "microsoft.authorization/roleassignments")) return `rg:${h8(gk)}`;
+    if (p.scope === "resource") {
+      if (!res.has(p.key)) res.set(p.key, { kind: p.kind, name: null, tail: p.name, armId: p.armId, sub: p.sub, rg: p.rg, checks: new Set() });
+      return `res:${h8(p.key)}`;
+    }
+    return null;
+  };
+  const rawEdges = [];
   let unparsed = 0;
   for (const [checkId, e] of Object.entries(manifest.checks ?? {}).sort(([x], [y]) => cmp(x, y))) {
     for (const part of e.parts ?? []) {
@@ -128,6 +344,21 @@ export function buildTopology({ runDir, run, catalog, lang = "en", title = null,
           if (typeof row.name === "string" && row.name && row.id.toLowerCase() === p.armId.toLowerCase()) r.name = row.name;
         } else if (p.scope === "group") { const gk = `${p.sub.toLowerCase()}|${p.rg.toLowerCase()}`; if (!groups.has(gk)) groups.set(gk, { sub: p.sub, rg: p.rg }); s.checks.add(checkId); }
         else unparsed++;
+
+        if (mode === "dependencies") {
+          const self = resolveArmNode(row.id);
+          const src = typeof row.sourceResourceId === "string" ? resolveArmNode(row.sourceResourceId) : null;
+          const tgt = typeof row.targetResourceUri === "string" ? resolveArmNode(row.targetResourceUri) : typeof row.targetResourceId === "string" ? resolveArmNode(row.targetResourceId) : null;
+          if (src && tgt && src !== tgt) rawEdges.push({ from: src, to: tgt, kind: "dependsOn", label: fit(checkId) });
+          else {
+            if (src && self && src !== self) rawEdges.push({ from: self, to: src, kind: "source", label: fit(checkId) });
+            if (tgt && self && tgt !== self) rawEdges.push({ from: self, to: tgt, kind: "target", label: fit(checkId) });
+          }
+          const resRef = typeof row.resourceId === "string" ? resolveArmNode(row.resourceId) : null;
+          if (resRef && self && resRef !== self) rawEdges.push({ from: self, to: resRef, kind: "resource", label: fit(checkId) });
+          const scopeRef = typeof row.scope === "string" ? resolveArmNode(row.scope) : null;
+          if (scopeRef && self && scopeRef !== self) rawEdges.push({ from: self, to: scopeRef, kind: "scope", label: fit(checkId) });
+        }
       }
     }
   }
@@ -154,40 +385,10 @@ export function buildTopology({ runDir, run, catalog, lang = "en", title = null,
   // 3. nodes
   const nodes = [{ id: "tenant", kind: "tenant", label: T.tenant, parent: null }];
   const scope = run.scope ?? {};
-  const mgRaw = scope.managementGroup;
-  let top = "tenant";
-  if (mgRaw) {
-    nodes.push({ id: "mg", kind: "managementGroup", label: !strict && !GUID.test(mgRaw) ? String(mgRaw).slice(0, 60) : T.mg, parent: "tenant" });
-    top = "mg";
-  }
-  const subLabel = (s) => (strict ? s.seg : s.name ?? T.sub(s.seg.slice(-4)));
-  const subKeysSeen = new Set(subs.keys());
-  if (!strict) {
-    for (const id of scope.subscriptions ?? []) getSub(id);
-    for (const n of scope.notCovered ?? []) if (GUID.test(n.id ?? "")) getSub(n.id);
-  }
-  const notReadIds = new Set((scope.notCovered ?? []).map((n) => String(n.id).toLowerCase()));
-  let notReadDrawn = 0;
-  for (const [k, s] of [...subs].sort(([x], [y]) => cmp(x, y))) {
-    void subKeysSeen;
-    const id = `sub:${h8(k)}`;
-    const n = { id, kind: "subscription", label: fit(subLabel(s)), parent: top, attributes: {} };
-    if (!strict && notReadIds.has(k)) { n.badges = [{ kind: "info", text: T.notRead }]; notReadDrawn++; }
-    if (s.scoped.size) n.attributes.subscriptionScope = String(s.scoped.size);
-    n.attributes.checks = [...s.checks].sort().join(",");
-    if (!n.attributes.checks) delete n.attributes.checks;
-    const b = badgesFor(id);
-    if (b.length) n.badges = [...(n.badges ?? []), ...b];
-    nodes.push(n);
-  }
-  if (strict) {
-    // the run's own ids are real subscription ids: only counts leave run.json in strict mode
-    const seen = subs.size;
-    const readable = Number.isInteger(scope.visible) ? Math.max(0, scope.visible - seen) : 0;
-    const unread = (scope.notCovered ?? []).length;
-    if (readable) nodes.push({ id: "sub:other", kind: "subscription", label: T.otherSubs(readable), parent: top, attributes: { aggregate: "true" } });
-    if (unread) { nodes.push({ id: "sub:unread", kind: "subscription", label: T.unread(unread), parent: top, badges: [{ kind: "info", text: T.notRead }], attributes: { aggregate: "true" } }); notReadDrawn += unread; }
-  }
+  const subRes = new Map();
+  for (const r of res.values()) subRes.set(r.sub.toLowerCase(), (subRes.get(r.sub.toLowerCase()) ?? 0) + 1);
+  const { notReadDrawn } = addScopeHierarchy({ nodes, subs, groups, scope, strict, T, fit, badgesFor, subRes });
+
   // resource groups and resources, with the cap
   const ranked = [...res.entries()].sort(([ka, a1], [kb, b1]) => b1.checks.size - a1.checks.size || cmp(ka, kb));
   const kept = new Set(ranked.slice(0, MAX_RESOURCE_NODES).map(([k]) => k));
@@ -213,15 +414,17 @@ export function buildTopology({ runDir, run, catalog, lang = "en", title = null,
     const raw = r.name ?? r.tail ?? short;
     const label = GUID.test(raw) ? `${short} …${raw.slice(-4)}` : raw;
     const id = `res:${h8(k)}`;
-    const n = { id, kind: r.kind, label: fit(label), parent: `rg:${h8(`${r.sub.toLowerCase()}|${r.rg.toLowerCase()}`)}`, attributes: { checks: [...r.checks].sort().join(","), armId: r.armId } };
+    const attrs = { armId: r.armId };
+    if (r.checks.size) attrs.checks = [...r.checks].sort().join(",");
+    else attrs.placeholder = "true";
+    const n = { id, kind: r.kind, label: fit(label), parent: `rg:${h8(`${r.sub.toLowerCase()}|${r.rg.toLowerCase()}`)}`, attributes: attrs };
     const b = badgesFor(id);
     if (b.length) n.badges = b;
     nodes.push(n);
   }
-  // a subscription knows how many resources it has with findings
-  const subRes = new Map();
-  for (const r of res.values()) subRes.set(r.sub.toLowerCase(), (subRes.get(r.sub.toLowerCase()) ?? 0) + 1);
-  for (const n of nodes) if (n.kind === "subscription" && !n.attributes?.aggregate) { const k = [...subs.keys()].find((x) => `sub:${h8(x)}` === n.id); n.attributes.resources = String(subRes.get(k) ?? 0); }
+
+  const nodeIds = new Set(nodes.map((n) => n.id));
+  const edges = mode === "dependencies" ? dedupEdges(rawEdges, nodeIds) : [];
 
   // 4. what is not covered, said in the topology itself
   const omitted = [...omittedByGroup.values()].reduce((x, y) => x + y, 0);
@@ -229,7 +432,7 @@ export function buildTopology({ runDir, run, catalog, lang = "en", title = null,
   const nvReasons = {};
   for (const x of nv) nvReasons[x.reason] = (nvReasons[x.reason] ?? 0) + 1;
   const NC = T.notCovered;
-  const notCovered = [NC.offenders, NC.inventory, NC.relations, NC.counts];
+  const notCovered = [NC.offenders, NC.inventory, mode === "dependencies" ? NC.depsRelations : NC.relations, NC.counts];
   if (omitted) notCovered.push(NC.truncated(MAX_RESOURCE_NODES, omitted));
   const unreadCount = notReadDrawn || (scope.notCovered ?? []).length;
   if (unreadCount) notCovered.push(NC.scope(unreadCount));
@@ -244,7 +447,7 @@ export function buildTopology({ runDir, run, catalog, lang = "en", title = null,
   ].filter((l) => levels.includes(l.id));
   return {
     schemaVersion: 1,
-    title: (title ?? T.title(run.runId)).slice(0, 200),
+    title: (title ?? (mode === "dependencies" ? T.titleDeps(run.runId) : T.title(run.runId))).slice(0, 200),
     source: {
       kind: "azure-waf-review", runId: run.runId, fixtures: run.fixtures !== false, redact: run.redact, engineVersion: ENGINE_VERSION, catalogSha256: catalog.sha256.slice(0, 12),
       manifestSha256: sha256(readFileSync(join(runDir, "collected", "manifest.json"))).slice(0, 16), lang,
@@ -254,7 +457,7 @@ export function buildTopology({ runDir, run, catalog, lang = "en", title = null,
       severity: sev.used ? { used: true } : { used: false, reason: sev.reason },
     },
     nodes,
-    edges: [],
+    edges,
     levels: lv,
     notCovered,
   };

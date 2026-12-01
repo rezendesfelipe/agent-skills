@@ -160,7 +160,7 @@ const ALLOWED = [
   `node ${E_WAF} collect --run r1`, `node ${E_WAF} collect --pillar security --run ${R}`, `node ${E_WAF} collect --run r1 --pillar cost --check CO-ORP-001 --resume --json`,
   `node ${E_WAF} seal-check --run r1`, `node ${E_WAF} seal-check --run r1 --require-assessment --json`,
   `node ${E_WAF} coverage --run r1`, `node ${E_WAF} coverage --run r1 --lang pt-BR --json`, `node ${E_WAF} questionnaire --run r1`,
-  `node ${E_WAF} map --run r1 --lang pt-BR`, `node ${E_WAF} topology --run r1 --lang pt-BR --levels L0,L1,L2`, `node ${E_WAF} cap-check --run r1`,
+  `node ${E_WAF} map --run r1 --lang pt-BR`, `node ${E_WAF} topology --run r1 --mode dependencies --lang pt-BR --levels L0,L1,L2`, `node ${E_WAF} topology --run r1 --mode iam`, `node ${E_WAF} cap-check --run r1`,
   `node ${E_WAF} render --run r1`, `node ${E_WAF} status --run r1 --json`, `node ${E_WAF} status --run r1 --message`, `node ${E_WAF} status --run ${RUN}`,
   `node ${U_WAF} status --run r1`,
   `node ${E_ASSESS} init --out ${R} --root ${R}/collected --model claude-sonnet-5-5 --client Cliente-Exemplo --title Revisao-WAF --author Autor --version 1.0 --date 2026-11-29 --lang pt-BR --scope-file ${SCOPE_FILE}`,
@@ -271,7 +271,7 @@ test("denied flags, in every spelling: the user's choices (stage, scope, redacti
 test("flags by allowlist per subcommand: an unknown flag, a flag of another subcommand, a repeated flag, a missing run and a stray word are denied", () => {
   const flags = {
     plan: ["--run-id", "--pillars", "--json"], collect: ["--run", "--pillar", "--check", "--resume", "--json"], "seal-check": ["--run", "--require-assessment", "--json"],
-    coverage: ["--run", "--lang", "--json"], questionnaire: ["--run", "--json"], map: ["--run", "--lang", "--json"], topology: ["--run", "--lang", "--levels", "--json"],
+    coverage: ["--run", "--lang", "--json"], questionnaire: ["--run", "--json"], map: ["--run", "--lang", "--json"], topology: ["--run", "--mode", "--lang", "--levels", "--json"],
     "cap-check": ["--run", "--json"], render: ["--run"], status: ["--run", "--json", "--message"],
   };
   const union = [...new Set(Object.values(flags).flat())];
@@ -303,6 +303,8 @@ test("value formats: pillars, pillar, check id, lang and levels are closed; run 
   for (const l of ["pt-BR", "en"]) ok(`node ${E_WAF} coverage --run r1 --lang ${l}`);
   for (const l of ["pt-br", "PT-BR", "pt", "es", "fr", "../pt-BR", "pt-BR,en"]) no(`node ${E_WAF} coverage --run r1 --lang ${l}`);
   ok(`node ${E_WAF} topology --run r1 --levels L0`);
+  for (const m of ["findings", "dependencies", "iam"]) ok(`node ${E_WAF} topology --run r1 --mode ${m}`);
+  for (const m of ["evil", "all", "FINDINGS"]) no(`node ${E_WAF} topology --run r1 --mode ${m}`);
   for (const l of ["L3", "L0,L3", "l0", "L0,L0,L0,L0,L0", "all", "L0;L1"]) no(`node ${E_WAF} topology --run r1 --levels ${l}`);
 });
 
@@ -407,7 +409,9 @@ test("--root only for assess.mjs init and only as <run>/collected; --out and the
   const b = (extra) => `node ${E_DIAG} build ${extra}`;
   const good = `--topology ${R}/topology.json --out ${R}/diagram/a.drawio`;
   ok(b(good));
-  for (const bad of [`--topology topology.json --out ${R}/diagram/a.drawio`, `--topology ${R}/topology.json --out a.drawio`, `--topology ${OTHER}/topology.json --out ${R}/diagram/a.drawio`, `--topology ${R}/collected/x.jsonl --out ${R}/diagram/a.drawio`, `--topology ${R}/topology.json --out ${R}/diagram/a.svg`, `--topology ${R}/topology.json --out ${R}/diagram/../assessment.json`, `--topology ${R}/topology.json --out ${R}/diagram/sub/a.drawio`, `--topology ${R}/topology.json --out ${R}/a.drawio`, `--topology ${R}/topology.json --out ${R}/diagram/.drawio`, `--topology ${R}/topology.json --out ${R}/diagram/a.drawio.drawio.`])
+  ok(b(`--topology ${R}/topology-dependencies.json --out ${R}/diagram/dependencies.drawio`));
+  ok(b(`--topology ${R}/topology-iam.json --out ${R}/diagram/iam.drawio`));
+  for (const bad of [`--topology topology.json --out ${R}/diagram/a.drawio`, `--topology ${R}/topology.json --out a.drawio`, `--topology ${OTHER}/topology.json --out ${R}/diagram/a.drawio`, `--topology ${OTHER}/topology-iam.json --out ${R}/diagram/a.drawio`, `--topology ${R}/map.json --out ${R}/diagram/a.drawio`, `--topology ${R}/collected/x.jsonl --out ${R}/diagram/a.drawio`, `--topology ${R}/topology.json --out ${R}/diagram/a.svg`, `--topology ${R}/topology.json --out ${R}/diagram/../assessment.json`, `--topology ${R}/topology.json --out ${R}/diagram/sub/a.drawio`, `--topology ${R}/topology.json --out ${R}/a.drawio`, `--topology ${R}/topology.json --out ${R}/diagram/.drawio`, `--topology ${R}/topology.json --out ${R}/diagram/a.drawio.drawio.`])
     no(b(bad));
   for (const f of ["--force", "--arm-ids", "--export svg", "--export png", "--topology x", "--severity-summary x", "--assessment x"]) no(b(`${good} ${f}`));
   no(b(`${good} --severity-summary ${R}/severity-summary.json`), /both|assessment/);

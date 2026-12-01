@@ -10,7 +10,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { PILLARS, loadCatalog } from "./lib/catalog.mjs";
 import { checkLang } from "./lib/i18n.mjs";
-import { LEVEL_NAMES, buildTopology } from "./lib/topology.mjs";
+import { LEVEL_NAMES, TOPO_FILES, TOPO_MODES, buildTopology } from "./lib/topology.mjs";
 import { capCheckAndWrite } from "./lib/capcheck.mjs";
 import { drawioFiles, pillarCounters, renderFinalMessage } from "./lib/finalmessage.mjs";
 import { ENGINE_VERSION, runCollect } from "./lib/collect.mjs";
@@ -43,9 +43,9 @@ Commands the agent may run:
   coverage      --run <id> [--lang en|pt-BR] [--json]   per-pillar counts and every not-verified item (writes coverage.json and coverage.md)
   questionnaire --run <id>          writes questionnaire.json for the checks nothing else can answer
   map           --run <id> [--lang en|pt-BR]   evidence entries and finding stubs for assessment-report (writes map.json)
-  topology      --run <id> [--lang en|pt-BR] [--title <text>] [--levels L0,L1,L2]
-                seal-check, then topology.json from the sealed data: tenant, management group, subscriptions, resource groups and the resources
-                that failed a check, redacted, at most 2,000 resource nodes, and an explicit list of what it does not cover (for architecture-diagram)
+  topology      --run <id> [--mode findings|dependencies|iam] [--lang en|pt-BR] [--title <text>] [--levels L0,L1,L2]
+                seal-check, then topology.json (or topology-dependencies.json / topology-iam.json) from the sealed data: tenant, management group,
+                subscriptions, resource groups and the resources/identities, redacted, at most 2,000 nodes, and what it does not cover
   cap-check     --run <id>          after assess.mjs classify: refuses a Critical finding without a matching reverify (writes severity-summary.json only if it passes)
   render        --run <id>          seal-check, cap-check, assess.mjs render --unreviewed with constant arguments, seal-check again
   status        --run <id> [--json] [--message]   the state of every check; --json the counts; --message the fixed-field final message of the agent (copy it as it is)
@@ -60,7 +60,7 @@ const FLAGS = {
   collect: { value: ["run", "fixtures", "pillar", "check"], bool: ["resume", "json"] },
   "seal-check": { value: ["run"], bool: ["json", "require-assessment"] },
   coverage: { value: ["run", "lang"], bool: ["json"] },
-  topology: { value: ["run", "lang", "title", "levels"], bool: ["json"] },
+  topology: { value: ["run", "mode", "lang", "title", "levels"], bool: ["json"] },
   questionnaire: { value: ["run"], bool: ["json"] },
   map: { value: ["run", "lang"], bool: ["json"] },
   status: { value: ["run"], bool: ["json", "message"] },
@@ -421,14 +421,17 @@ function cmdMap(args) {
 
 function cmdTopology(args) {
   const { runDir } = runPaths(args);
-  rmSync(join(runDir, "topology.json"), { force: true }); // before anything is validated: a stale file is never left behind by a refusal
+  const mode = args.mode ?? "findings";
+  if (!TOPO_MODES.includes(mode)) throw new UsageError(`--mode is one of ${TOPO_MODES.join(", ")} (got ${JSON.stringify(mode)})`);
+  const outName = TOPO_FILES[mode];
+  const file = join(runDir, outName);
+  rmSync(file, { force: true }); // before anything is validated: a stale file is never left behind by a refusal
   const run = loadRun(runDir);
   const lang = checkLang(args.lang);
   if (args.title !== undefined && (args.title.length > 60 || /[\r\n\u0000-\u001f]/.test(args.title))) throw new UsageError("--title is one line of at most 60 characters");
   const levels = args.levels === undefined ? LEVEL_NAMES : args.levels.split(",").map((x) => x.trim());
   const badLevel = levels.filter((x) => !LEVEL_NAMES.includes(x));
   if (badLevel.length || !levels.length) throw new UsageError(`--levels takes ${LEVEL_NAMES.join(", ")} (L3 needs a grouping attribute that the collected data does not carry); got ${badLevel.join(", ") || "nothing"}`);
-  const file = join(runDir, "topology.json");
   rmSync(file, { force: true }); // a topology of data that is not trusted is never left behind
   if (!existsSync(join(runDir, "collected", "manifest.json"))) throw new Refusal("no collected/manifest.json: run collect first. Nothing was written.");
   const catalog = loadCatalog();
@@ -439,15 +442,16 @@ function cmdTopology(args) {
     process.exitCode = 1;
     return;
   }
-  const t = buildTopology({ runDir, run, catalog, lang, title: args.title ?? null, levels });
+  const t = buildTopology({ runDir, run, catalog, lang, title: args.title ?? null, levels, mode });
   writeJsonFile(file, t);
   const kinds = new Map();
   for (const n of t.nodes) { const k = n.kind === "subscription" ? "subscriptions" : n.kind === "resourceGroup" ? "resourceGroups" : n.kind.startsWith("microsoft.") ? "resources" : n.kind; kinds.set(k, (kinds.get(k) ?? 0) + 1); }
-  out(`topology.json: ${t.nodes.length} node(s) (${[...kinds].sort(([x], [y]) => (x < y ? -1 : 1)).map(([k, n]) => `${k}: ${n}`).join(", ")}), ${t.levels.length} level(s), ${t.notCovered.length} statement(s) of what it does not cover.`);
+  out(`${outName}: ${t.nodes.length} node(s) (${[...kinds].sort(([x], [y]) => (x < y ? -1 : 1)).map(([k, n]) => `${k}: ${n}`).join(", ")}), ${t.edges.length} edge(s), ${t.levels.length} level(s), ${t.notCovered.length} statement(s) of what it does not cover.`);
   if (t.source.truncated.resourcesOmitted) out(`Resource nodes were capped at ${t.source.truncated.resourcesDrawn}; ${t.source.truncated.resourcesOmitted} more are counted per resource group.`);
   if (t.source.labelsCut) out(`${t.source.labelsCut} label(s) were cut to 60 characters, the longest label the diagram accepts; the full names are in the collected parts.`);
   out(t.source.severity.used ? "Severity badges: from severity-summary.json (valid for this assessment.json)." : `Severity badges: none (${t.source.severity.reason}).`);
-  out("Next: node <architecture-diagram>/scripts/diagram.mjs build --topology topology.json --out diagram/architecture.drawio");
+  const drawioName = mode === "findings" ? "architecture.drawio" : `${mode}.drawio`;
+  out(`Next: node <architecture-diagram>/scripts/diagram.mjs build --topology ${outName} --out diagram/${drawioName}`);
 }
 
 function needTerminal(cmd) {
@@ -525,9 +529,12 @@ async function main() {
   if (cmd === "--version") { out(ENGINE_VERSION); return; }
   if (!FLAGS[cmd]) throw new UsageError(`unknown command "${cmd}". Run with --help.`);
   if (cmd === "topology") {
-    // a refusal for a bad flag must not leave an old topology.json that looks current
+    // a refusal for a bad flag must not leave an old topology file that looks current
     const i = argv.indexOf("--run");
-    if (i > 0 && argv[i + 1]) { try { rmSync(join(process.cwd(), "waf-review", checkRunId(argv[i + 1], "--run"), "topology.json"), { force: true }); } catch { /* the run id is refused below */ } }
+    const m = argv.indexOf("--mode");
+    const mode = m > 0 ? argv[m + 1] : "findings";
+    const targets = Object.hasOwn(TOPO_FILES, mode) ? [TOPO_FILES[mode]] : Object.values(TOPO_FILES);
+    if (i > 0 && argv[i + 1]) { try { const dir = join(process.cwd(), "waf-review", checkRunId(argv[i + 1], "--run")); for (const f of targets) rmSync(join(dir, f), { force: true }); } catch { /* the run id is refused below */ } }
   }
   const args = parse(argv);
   if (cmd === "plan") return cmdPlan(args);
