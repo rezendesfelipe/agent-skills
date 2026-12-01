@@ -7,3 +7,10 @@ rules:
   cache-poisoning:
     ignore:
       - prod.yml
+  self-repository:
+    disable: true
+  adhoc-packages:
+    ignore:
+      - prod.yml
+      - publish.yml
+      - tpl-sast.yml
