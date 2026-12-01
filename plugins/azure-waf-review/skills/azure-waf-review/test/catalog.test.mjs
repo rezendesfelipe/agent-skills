@@ -212,3 +212,8 @@ test("monitor-metrics and graph-read checks are validated for allowlisted metric
   badDays.sources.collector.inactivityDays = 0;
   assert.match(validateCheck(badDays, fullCtx).join("\n"), /inactivityDays/);
 });
+
+test("references/rules-catalog.md documents every check in the shipped catalog", () => {
+  const doc = readFileSync(join(CATALOG_DIR, "..", "references", "rules-catalog.md"), "utf8");
+  for (const c of loadCatalog().checks) assert.ok(doc.includes(`\`${c.id}\``), `missing ${c.id} in rules-catalog.md`);
+});
