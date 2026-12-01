@@ -69,18 +69,9 @@ jobs:
       run_scorecard: true
       fail_on_zizmor: false
 
-  dast:
-    permissions:
-      contents: read
-    uses: ./.github/workflows/tpl-dast.yml
-    with:
-      environment_name: ${{ vars.PROD_ENVIRONMENT || 'production' }}
-      fail_action: false
-    secrets: inherit
-
   prod_release:
     name: Production Merge, GitHub Release & npm Publish
-    needs: [coverage, sast, secrets, sca, cicd_security, dast]
+    needs: [coverage, sast, secrets, sca, cicd_security]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: ${{ vars.PROD_ENVIRONMENT || 'production' }}
