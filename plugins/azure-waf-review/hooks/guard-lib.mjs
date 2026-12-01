@@ -43,14 +43,14 @@ export const SHAPES = [
   "node <waf-engine> coverage --run <id> [--lang en|pt-BR] [--json]",
   "node <waf-engine> questionnaire --run <id> [--json]",
   "node <waf-engine> map --run <id> [--lang en|pt-BR] [--json]",
-  "node <waf-engine> topology --run <id> [--lang en|pt-BR] [--levels L0,L1,L2] [--json]",
+  "node <waf-engine> topology --run <id> [--mode findings|dependencies|iam] [--lang en|pt-BR] [--levels L0,L1,L2] [--json]",
   "node <waf-engine> cap-check --run <id> [--json]",
   "node <waf-engine> render --run <id>",
   "node <waf-engine> status --run <id> [--json] [--message]",
   "node <assess-engine> init --out <run> --root <run>/collected --model <id> [--client|--title|--author|--version <word>] [--date <YYYY-MM-DD>] [--lang en|pt-BR] [--scope-file <skill>/references/scope.azure-waf.pt-BR.json]",
   "node <assess-engine> inventory|classify|check|review|finish|status --out <run> [--json]",
   "node <assess-engine> verify --out <run> [--catalog azure-waf=<skill>/catalog/azure-waf-controls.json] [--json]",
-  "node <diagram-engine> build --topology <run>/topology.json --out <run>/diagram/<name>.drawio [--lang en|pt-BR] [--severity-summary <run>/severity-summary.json --assessment <run>/assessment.json]",
+  "node <diagram-engine> build --topology <run>/topology.json|topology-dependencies.json|topology-iam.json --out <run>/diagram/<name>.drawio [--lang en|pt-BR] [--severity-summary <run>/severity-summary.json --assessment <run>/assessment.json]",
   "node <diagram-engine> check <run>/diagram/<name>.drawio [--edited]",
 ];
 
@@ -302,6 +302,7 @@ const VALUES = {
   pillar: (v) => (PILLARS.includes(v) ? null : `one of ${PILLARS.join(", ")}`),
   check: (v) => (/^[A-Z]{2}-[A-Z0-9]+(?:-[A-Z0-9]+)*-[0-9]{3}$/.test(v) ? null : "a catalog check id such as SE-STG-001"),
   lang: (v) => (v === "en" || v === "pt-BR" ? null : "en or pt-BR"),
+  mode: (v) => (["findings", "dependencies", "iam"].includes(v) ? null : "findings, dependencies or iam"),
   levels: (v) => { const l = v.split(","); return l.every((x) => ["L0", "L1", "L2"].includes(x)) && new Set(l).size === l.length ? null : "a comma-separated subset of L0, L1, L2"; },
   word,
   model: (v) => (/^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/.test(v) ? null : "a model identifier of letters, digits, dot, dash, colon or underscore"),
@@ -316,7 +317,7 @@ const WAF = {
   coverage: { flags: { ...WAF_RUN, "--lang": "lang", "--json": BOOL }, need: ["--run"] },
   questionnaire: { flags: { ...WAF_RUN, "--json": BOOL }, need: ["--run"] },
   map: { flags: { ...WAF_RUN, "--lang": "lang", "--json": BOOL }, need: ["--run"] },
-  topology: { flags: { ...WAF_RUN, "--lang": "lang", "--levels": "levels", "--json": BOOL }, need: ["--run"] },
+  topology: { flags: { ...WAF_RUN, "--mode": "mode", "--lang": "lang", "--levels": "levels", "--json": BOOL }, need: ["--run"] },
   "cap-check": { flags: { ...WAF_RUN, "--json": BOOL }, need: ["--run"] },
   render: { flags: { ...WAF_RUN }, need: ["--run"] },
   status: { flags: { ...WAF_RUN, "--json": BOOL, "--message": BOOL }, need: ["--run"] },
@@ -407,7 +408,12 @@ function checkValue(kind, v, cur, c, flag) {
       if (w) return w;
       try { return lstatSync(join(cur.real, "collected")).isDirectory() ? null : `${flag}: collected is not a folder`; } catch { return `${flag}: collected/ does not exist yet: run collect first`; }
     }
-    case "topology": return need() ?? exactInRun(v, ["topology.json"], cur, c, flag);
+    case "topology": {
+      if (need()) return need();
+      const name = basename(v);
+      if (!["topology.json", "topology-dependencies.json", "topology-iam.json"].includes(name)) return `${flag}: must be topology.json, topology-dependencies.json or topology-iam.json of the current run folder`;
+      return exactInRun(v, [name], cur, c, flag);
+    }
     case "severity": return need() ?? exactInRun(v, ["severity-summary.json"], cur, c, flag);
     case "assessment": return need() ?? exactInRun(v, ["assessment.json"], cur, c, flag);
     case "drawio": case "drawioFile": {

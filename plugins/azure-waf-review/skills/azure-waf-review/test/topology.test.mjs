@@ -192,3 +192,87 @@ test("a resource whose name is a GUID gets a label made of its type and the last
   assert.ok(disk, JSON.stringify(t.nodes.filter((n) => n.kind === "microsoft.compute/disks").map((n) => n.label)));
   assert.equal(disk.label, "disks …0abc");
 });
+
+test("mode dependencies writes topology-dependencies.json with deduplicated edges, placeholder nodes, and passes diagram build + check", { skip: !hasDiagram() && "architecture-diagram is not in this checkout" }, async () => {
+  const { validateTopology } = await import("../../architecture-diagram/scripts/lib/topology.mjs");
+  const { buildTopology } = await import("../scripts/lib/topology.mjs");
+  const { loadCatalog } = await import("../scripts/lib/catalog.mjs");
+  const fx = completeFixture();
+  const f = join(fx, "arg", "SE-IAM-002.json");
+  const d = readJson(f);
+  const sub = "00000000-0000-0000-0000-000000000001";
+  d.violations.pages[0].rows.push({
+    id: `/subscriptions/${sub}/providers/Microsoft.Authorization/roleAssignments/00000000-0000-0000-0000-000000000799`,
+    subscriptionId: sub,
+    principalId: "00000000-0000-0000-0000-000000000106",
+    principalType: "User",
+    roleDefinitionId: `/subscriptions/${sub}/providers/Microsoft.Authorization/roleDefinitions/00000000-0000-0000-0000-000000000902`,
+    scope: `/subscriptions/${sub}/resourceGroups/rg-bkp`,
+  });
+  d.evaluated.pages[0].rows[0].n += 1;
+  writeJson(f, d);
+
+  const { cwd, runDir } = collectAll({ fixtures: fx });
+  const r = run(["topology", "--run", "r1", "--mode", "dependencies", "--lang", "en"], { cwd });
+  assert.equal(r.code, 0, r.out);
+  const td = readJson(join(runDir, "topology-dependencies.json"));
+  assert.deepEqual(validateTopology(td), []);
+  assert.ok(td.edges.length >= 1, "at least one dependency edge");
+  assert.equal(td.edges.length, new Set(td.edges.map((e) => `${e.from}|${e.to}|${e.kind}|${e.label ?? ""}`)).size, "edges are deduplicated");
+  assert.ok(td.edges.every((e) => e.label.length <= 60));
+  assert.ok(td.nodes.some((n) => n.kind === "resourceGroup" && n.label === "rg-bkp"), "placeholder RG created from scope");
+  assert.ok(td.notCovered.some((m) => /sourceResourceId|targetResourceUri/i.test(m)));
+
+  const out = join(runDir, "diagram", "dependencies.drawio");
+  const b = diagram(["build", "--topology", join(runDir, "topology-dependencies.json"), "--out", out, "--lang", "en"], { cwd });
+  assert.equal(b.code, 0, b.out);
+  const c = diagram(["check", out], { cwd });
+  assert.equal(c.code, 0, c.out);
+
+  // Also verify sourceResourceId -> targetResourceUri placeholder resource creation directly
+  const part = join(runDir, "collected", "RE-BKP-001.001.jsonl");
+  const targetVm = `/subscriptions/${sub}/resourceGroups/rg-app/providers/Microsoft.Compute/virtualMachines/vm-web-02`;
+  const vault = `/subscriptions/${sub}/resourceGroups/rg-bkp/providers/Microsoft.RecoveryServices/vaults/rsv-prod-01`;
+  const line = JSON.stringify({ id: `${vault}/backupFabrics/Azure/protectionContainers/c1/protectedItems/vm1`, sourceResourceId: targetVm, targetResourceUri: vault });
+  appendFileSync(part, `${line}\n${line}\n`);
+  const td2 = buildTopology({ runDir, run: readJson(join(runDir, "run.json")), catalog: loadCatalog(), lang: "en", mode: "dependencies" });
+  assert.deepEqual(validateTopology(td2), []);
+  assert.ok(td2.nodes.some((n) => n.kind === "microsoft.recoveryservices/vaults" && n.attributes?.placeholder === "true"), "placeholder vault resource created");
+  assert.ok(td2.edges.some((e) => e.kind === "dependsOn" && e.label === "RE-BKP-001"));
+});
+
+test("mode iam writes topology-iam.json with hierarchy, identity:* nodes, RBAC edges, strict redaction, and passes diagram build + check", { skip: !hasDiagram() && "architecture-diagram is not in this checkout" }, async () => {
+  const { validateTopology } = await import("../../architecture-diagram/scripts/lib/topology.mjs");
+  const { cwd, runDir } = collectAll({ fixtures: completeFixture() });
+  const r = run(["topology", "--run", "r1", "--mode", "iam", "--lang", "en"], { cwd });
+  assert.equal(r.code, 0, r.out);
+  const ti = readJson(join(runDir, "topology-iam.json"));
+  assert.deepEqual(validateTopology(ti), []);
+  assert.equal(byKind(ti, "managementGroup").length, 1);
+  assert.ok(byKind(ti, "subscription").length >= 2);
+  assert.ok(byKind(ti, "resourceGroup").length >= 1);
+  assert.ok(byKind(ti, "identity:user").length >= 1);
+  assert.ok(byKind(ti, "identity:serviceprincipal").length >= 1);
+  assert.ok(ti.edges.some((e) => e.kind === "rbac" && e.label === "Owner"));
+  assert.ok(ti.edges.some((e) => e.kind === "rbac" && e.label === "role:0902"));
+  assert.ok(ti.nodes.some((n) => n.kind === "identity:user" && n.attributes?.groupCount && n.attributes?.daysSinceLastSignIn), "SE-IAM-006 attributes attached");
+  for (const n of ti.nodes) assert.ok(!/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.test(n.label), `${n.id}: ${n.label}`);
+
+  const out = join(runDir, "diagram", "iam.drawio");
+  const b = diagram(["build", "--topology", join(runDir, "topology-iam.json"), "--out", out, "--lang", "pt-BR"], { cwd });
+  assert.equal(b.code, 0, b.out);
+  const c = diagram(["check", out], { cwd });
+  assert.equal(c.code, 0, c.out);
+
+  // strict redaction
+  const { cwd: scwd, runDir: sdir } = collectAll({ fixtures: completeFixture(), strict: true });
+  const sr = run(["topology", "--run", "r1", "--mode", "iam"], { cwd: scwd });
+  assert.equal(sr.code, 0, sr.out);
+  const raw = readFileSync(join(sdir, "topology-iam.json"), "utf8");
+  for (const real of ["contoso", "mg-contoso-exemplo", "rg-app", "00000000-0000-0000-0000-000000000"]) assert.ok(!raw.toLowerCase().includes(real), `${real} leaked into strict topology-iam.json`);
+  assert.deepEqual(validateTopology(JSON.parse(raw)), []);
+
+  // invalid mode is refused with usage error
+  assert.equal(run(["topology", "--run", "r1", "--mode", "evil"], { cwd }).code, 2);
+});
+
