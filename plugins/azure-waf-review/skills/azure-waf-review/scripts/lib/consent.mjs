@@ -12,7 +12,7 @@ import { isAllowedAzVector } from "./azread.mjs";
 import { loadCatalog } from "./catalog.mjs";
 import { kqlProblems } from "./kql.mjs";
 import { classifyAzPath, isolatedProfileProblem, runBaseProblem } from "./platform.mjs";
-import { GUID_RE, UsageError, canonicalSha, checkRunId, sha256, writeFileAtomic, writeJsonFile } from "./util.mjs";
+import { GUID_RE, UsageError, canonicalSha, checkRunId, readRegular, sha256, writeFileAtomic, writeJsonFile } from "./util.mjs";
 
 export const STAGES = ["nonprod", "prod", "root-mg"];
 export const PREVIOUS_STAGE = { prod: "nonprod", "root-mg": "prod" };
@@ -152,6 +152,8 @@ export function buildConsentText(c, names = new Map()) {
   L.push(`Query budget: ${c.queryBudget}`);
   L.push(`MCP: ${c.mcp.replace("-", " ")}`);
   L.push("Data passes through the model provider (everything the engine writes into a summary is sent to it as part of the conversation), even when only the collector is used. The collector does not remove this risk; the retention and terms of the provider are yours to check against your company policy.");
+  L.push("Inventory: a full collect also reads, through Resource Graph only, counts of resources per subscription, resource group and type, and the network resources (VNets, subnets, peerings, firewalls, gateways, Private Endpoints, Private DNS zones, NICs, NSGs) with their names, ids and relations; no tag and no configuration. Those names and ids (including private DNS zone names, which can reveal internal services) pass to the model provider in the diagram data; --redact strict replaces them with aliases.");
+  L.push("Inventário: uma coleta completa também lê, só pelo Resource Graph, contagens de recursos por assinatura, grupo e tipo, e os recursos de rede (VNets, sub-redes, peerings, firewalls, gateways, Private Endpoints, zonas Private DNS, NICs, NSGs) com nomes, ids e relações; nenhuma tag e nenhuma configuração. Esses nomes e ids (inclusive nomes de zonas DNS privadas, que podem revelar serviços internos) passam ao provedor do modelo nos dados do diagrama; --redact strict os troca por aliases.");
   const n = need(c);
   const req = Object.entries({ groupBlind: n.groupBlind, retention: n.retention, acceptance: n.acceptance, previousStage: n.previousStage, identityUnverifiable: n.identityUnverifiable, unclassifiedRoles: n.unclassifiedRoles, outputFolder: n.outputFolder }).filter(([, v]) => v).map(([k]) => k);
   L.push(`Typed confirmations for this stage: ${req.length ? req.join(", ") : "none beyond yes"}`);
@@ -252,11 +254,10 @@ export function consentProblems(c, { runId } = {}) {
 /** Reads and validates `<runDir>/consent.json`. @returns {{consent: object|null, sha256: string|null, problems: string[]}} */
 export function readConsent(runDir, runId) {
   const f = join(runDir, "consent.json");
-  let st;
-  try { st = lstatSync(f); } catch { return { consent: null, sha256: null, problems: ["consent.json is missing: ask the user to run `waf.mjs consent` in their own terminal"] }; }
-  if (st.isSymbolicLink() || !st.isFile()) return { consent: null, sha256: null, problems: ["consent.json must be a regular file"] };
+  let text;
+  try { text = readRegular(f).toString("utf8"); } catch (x) { return { consent: null, sha256: null, problems: [x.code === "ENOENT" ? "consent.json is missing: ask the user to run `waf.mjs consent` in their own terminal" : "consent.json must be a regular file"] }; }
   let c;
-  try { c = JSON.parse(readFileSync(f, "utf8")); } catch (e) { return { consent: null, sha256: null, problems: [`consent.json is not valid JSON (${e.message})`] }; }
+  try { c = JSON.parse(text); } catch (e) { return { consent: null, sha256: null, problems: [`consent.json is not valid JSON (${e.message})`] }; }
   return { consent: c, sha256: consentSha(c), problems: consentProblems(c, { runId }) };
 }
 

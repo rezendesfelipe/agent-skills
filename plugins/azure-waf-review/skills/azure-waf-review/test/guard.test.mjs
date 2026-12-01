@@ -27,7 +27,9 @@ const LIB_FILE = join(PLUGIN, "hooks", "guard-lib.mjs");
 const G = await import(pathToFileURL(LIB_FILE).href);
 const { AGENT, AGENTS, MCP_TOOLS, SHAPES, decide, decideFile, decideMcp, guard, expand, tokenize, homeProblem, currentRun, winPathProblem, USER_SKILL_FOLDERS } = G;
 
-const tmp = (p) => sh(realpathSync.native(mkdtempSync(pjoin(tmpdir(), p))));
+const made = [];
+process.on("exit", () => { for (const d of made) { try { rmSync(d, { recursive: true, force: true }); } catch { /* left */ } } });
+const tmp = (p) => { const d = realpathSync.native(mkdtempSync(pjoin(tmpdir(), p))); made.push(d); return sh(d); };
 const write = (f, text = "x\n") => { mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, text); return f; };
 const stub = (f) => write(f, "// stub engine for the guard tests\n");
 // a consent.json as the engine writes it (a real one, produced by the library with a scripted terminal and a toy transport), used as the template

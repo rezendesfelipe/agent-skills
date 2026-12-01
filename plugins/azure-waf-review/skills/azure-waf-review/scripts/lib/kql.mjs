@@ -189,16 +189,12 @@ export function kqlProblems(query, depth = 0) {
       }
     }
     if (op === "mv-expand") {
-      const mm = body.match(/^\s*(?:([A-Za-z_]\w*)\s*=\s*)?([A-Za-z_][\w.]*)\s*$/);
-      if (!mm) problems.push("mv-expand takes [alias =] a plain property path");
-      else {
-        for (const [alias, path] of Object.entries(SCALAR.bindings ?? {})) {
-          if (mm[1] && mm[1].toLowerCase() === alias) {
-            if (mm[1] === alias && mm[2] === path) boundSeen.add(alias);
-            else problems.push(`mv-expand ${mm[1]} must be exactly "mv-expand ${alias} = ${path}": the ${alias}.* paths of the allowlist are valid only for that binding`);
-          }
-        }
-      }
+      // only `alias = <path>` of a binding, exactly: an alias that is a standard column (location, name, ...) or a path that is not bound
+      // would put an unreviewed value under a name the final project accepts bare
+      const mm = body.match(/^\s*([A-Za-z_]\w*)\s*=\s*([A-Za-z_][\w.]*)\s*$/);
+      const bound = mm && Object.entries(SCALAR.bindings ?? {}).find(([alias, path]) => alias === mm[1] && path === mm[2]);
+      if (!bound) problems.push(`mv-expand must be exactly "mv-expand <alias> = <path>" of a binding of catalog/scalar-paths.json (${Object.entries(SCALAR.bindings ?? {}).map(([a, b]) => `${a} = ${b}`).join(", ")})`);
+      else boundSeen.add(bound[0]);
     }
     if (op === "join") {
       const bb = blank.slice(opEnd, b);
@@ -274,9 +270,10 @@ export function projectionProblems(query, outputFields) {
   infos.forEach((o, i) => { if (o.op === "project") last = i; });
   if (last < 1) return ["the violations query must end with a project of the declared output fields"];
   if (infos.slice(last + 1).some((o) => o.op !== "order")) problems.push("only order by may follow the final project");
+  if (infos.filter((o) => o.op === "project").length > 1) problems.push("the violations query must have exactly one project (an earlier project is not validated)");
   if (infos.slice(1).some((o) => o.op === "summarize")) problems.push("the violations query must not summarize (a summarize can build objects); aggregate only in the evaluated query");
   const byName = new Map(outputFields.map((f) => [f.name, f]));
-  for (const f of outputFields) problems.push(...sourceProblems(f));
+  for (const f of outputFields) { problems.push(...sourceProblems(f)); if (Object.hasOwn(SCALAR.bindings ?? {}, f.name)) problems.push(`output field "${f.name}" is the name of an mv-expand binding`); }
   // extend items that define a declared field must equal its expected expression
   const defined = new Set();
   for (const o of infos.slice(1, last)) {
@@ -310,7 +307,8 @@ export function projectionProblems(query, outputFields) {
       const f = byName.get(it);
       if (!f) { problems.push(`"${it}" is projected but is not a declared output field`); continue; }
       const std = STD_COLUMNS.includes(it) && f.source === undefined;
-      if (!std && !defined.has(it)) problems.push(`"${it}" is projected bare but no extend computes it from its declared source`);
+      if (std && defined.has(it)) problems.push(`"${it}" is a standard column but an extend redefines it`);
+      else if (!std && !defined.has(it)) problems.push(`"${it}" is projected bare but no extend computes it from its declared source`);
     } else problems.push(`projection item "${it}" must be a column name or name = <declared source expression>`);
   }
   for (const f of outputFields) if (!projected.includes(f.name)) problems.push(`output field "${f.name}" is declared but not projected`);

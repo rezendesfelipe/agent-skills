@@ -1,9 +1,23 @@
 // Small helpers. Node built-ins only.
 import { createHash, randomBytes } from "node:crypto";
-import { lstatSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { closeSync, constants as fsConstants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
 export class UsageError extends Error {}
+
+/**
+ * The bytes of a regular file, read from ONE open descriptor: the path is opened once with O_NOFOLLOW (a symbolic link at the last component fails with ELOOP),
+ * the descriptor is checked (fstat: a regular file) and read, so nothing can be swapped between the check and the read. ENOENT stays ENOENT; a link or a
+ * non-file has code ELOOP or ENOTREG. Where O_NOFOLLOW does not exist (Windows) the open follows the link, so a link is refused by a prior lstat (not atomic there).
+ */
+export function readRegular(file) {
+  if (!fsConstants.O_NOFOLLOW && lstatSync(file).isSymbolicLink()) throw Object.assign(new Error(`${file} is a symbolic link`), { code: "ELOOP" });
+  const fd = openSync(file, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0));
+  try {
+    if (!fstatSync(fd).isFile()) throw Object.assign(new Error(`${file} is not a regular file`), { code: "ENOTREG" });
+    return readFileSync(fd);
+  } finally { closeSync(fd); }
+}
 
 export const sha256 = (data) => createHash("sha256").update(data).digest("hex");
 
@@ -38,7 +52,7 @@ export function runSha(run) {
   const s = run.scope ?? {};
   return sha256(stableStringify({
     runId: run.runId, redact: run.redact, fixtures: run.fixtures, pillars: run.pillars, queryBudget: run.queryBudget, catalog: run.catalog?.sha256,
-    stage: run.stage ?? null, consent: run.consent?.sha256 ?? null, stagesSkipped: run.stagesSkipped ?? [],
+    ...(run.inventoryExpected ? { inventoryExpected: true } : {}), stage: run.stage ?? null, consent: run.consent?.sha256 ?? null, stagesSkipped: run.stagesSkipped ?? [],
     scope: { kind: s.kind, managementGroup: s.managementGroup, subscriptions: s.subscriptions, visible: s.visible, expected: s.expected, containers: s.containers, notCovered: s.notCovered, complete: s.complete },
   }));
 }

@@ -176,6 +176,39 @@ export function consentCatalogProblems(consent) {
   return p;
 }
 
+const COUNT_QUERY = /^resources \| summarize n=count\(\) by ((?:subscriptionId|resourceGroup|type)(?:, (?:subscriptionId|resourceGroup|type))*) \| order by n desc((?:, (?:subscriptionId|resourceGroup|type) asc)*)$/;
+/** The inventory read set (catalog/inventory.json): the same KQL allowlist and scalar paths as the checks; count queries aggregate, row queries project declared network fields; no tag. @returns {string[]} */
+export function validateInventory(inv) {
+  const p = [];
+  const l = inv?.limits;
+  for (const k of ["maxRows", "maxPages", "maxParts"]) if (!Number.isInteger(l?.[k]) || l[k] < 1) p.push(`limits.${k} must be a positive integer`);
+  const ids = new Set();
+  for (const q of inv?.queries ?? []) {
+    const at = (m) => p.push(`${q?.id}: ${m}`);
+    for (const k of Object.keys(q)) if (!["id", "title", "kind", "query", "outputFields", "doesNotProve"].includes(k)) at(`unknown key "${k}"`);
+    if (!/^IV-[A-Z]{1,5}-\d{3}$/.test(q.id ?? "") || ids.has(q.id)) at("id must look like IV-NET-001 and be unique");
+    ids.add(q.id);
+    if (!isStr(q.title) || !isStr(q.doesNotProve)) at("title and doesNotProve are required");
+    for (const m of kqlProblems(q.query)) at(m);
+    for (const g of String(q.query ?? "").match(GUID) ?? []) at(`a GUID literal (${g}) is not allowed`);
+    for (const t of neverTypeHits(q.query ?? "")) at(`the type ${t} is never projected or read in v1`);
+    const f = q.outputFields;
+    if (!Array.isArray(f) || !f.length) { at("outputFields is required"); continue; }
+    f.forEach((x) => { if (!["string", "number"].includes(x?.type) || !/^[A-Za-z_]\w*$/.test(x?.name ?? "") || "tagKey" in x) at(`output field ${JSON.stringify(x?.name)} must be a plain string or number, never a tag`); });
+    if (q.kind === "count") {
+      const m = COUNT_QUERY.exec(q.query ?? "");
+      if (!m) at("a count query is: resources | summarize n=count() by subscriptionId|resourceGroup|type[, ...] | order by n desc, <each by-column> asc");
+      else if (f.map((x) => x.name).join() !== `${m[1].split(", ").join()},n` || f.at(-1).type !== "number") at("count output fields must be the by-columns, then n (number)");
+      else if (m[2].split(", ").filter(Boolean).map((x) => x.replace(" asc", "")).join() !== m[1].split(", ").join()) at("a count query orders by n desc, then every by-column asc (a total order)");
+    } else if (q.kind === "rows") {
+      if (f[0].name !== "id") at("the first output field must be id");
+      if (!/ \| order by id asc$/.test(q.query ?? "")) at("a rows query ends with | order by id asc (a total order)");
+      for (const m of projectionProblems(q.query ?? "", f)) at(m);
+    } else at('kind must be "count" or "rows"');
+  }
+  return p;
+}
+
 const readJsonFile = (f) => JSON.parse(readFileSync(f, "utf8").replace(/^\uFEFF/, ""));
 
 /** Loads and validates the catalog; throws with every problem, each naming its entry. */
@@ -184,6 +217,7 @@ export function loadCatalog(dir = CATALOG_DIR) {
   const ids = readJsonFile(join(dir, "waf-ids.json"));
   const azRead = readJsonFile(join(dir, "az-read.json"));
   const consent = readJsonFile(join(dir, "consent.json"));
+  const inventory = readJsonFile(join(dir, "inventory.json"));
   const wafIds = new Map();
   for (const [pillar, list] of Object.entries(ids.checklists)) for (const [id, title] of Object.entries(list.ids)) wafIds.set(id, { pillar, title });
   const checks = [];
@@ -199,11 +233,15 @@ export function loadCatalog(dir = CATALOG_DIR) {
     }
   }
   for (const m of validateCatalog(checks, { wafIds })) problems.push(m);
+  for (const m of validateInventory(inventory)) problems.push(`inventory.json: ${m}`);
   for (const m of consentCatalogProblems(consent)) problems.push(`consent.json: ${m}`);
   if (problems.length) throw new Error(`catalog is invalid (${problems.length} problem(s)):\n${problems.map((m) => `  - ${m}`).join("\n")}`);
-  const sha = sha256(stableStringify({ version: index.catalogVersion, checks, wafIds: ids, azRead, scalarPaths: SCALAR, consent }));
-  return { version: index.catalogVersion, sha256: sha, checks, wafIds, azRead: azRead.vectors, consent };
+  const sha = sha256(stableStringify({ version: index.catalogVersion, checks, wafIds: ids, azRead, scalarPaths: SCALAR, consent, inventory }));
+  return { version: index.catalogVersion, sha256: sha, checks, wafIds, azRead: azRead.vectors, consent, inventory };
 }
+
+/** Sha-256 of an inventory query (recorded in the manifest, recomputed by seal-check). */
+export const inventoryQuerySha = (q) => sha256(q.query);
 
 /** Sha-256 of a check's query text (used in the manifest and recomputed by seal-check). */
 export const querySha = (check) => {

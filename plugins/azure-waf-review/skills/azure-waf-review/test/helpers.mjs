@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -21,7 +21,10 @@ const ar = () => join(repoRoot() ?? "", "plugins", "assessment-report", "skills"
 export const ASSESS = () => join(ar(), "scripts", "assess.mjs");
 export const hasAssess = () => repoRoot() !== null;
 
-export const tmp = (p = "waf-test-") => mkdtempSync(join(tmpdir(), p));
+const made = [];
+// every folder a test makes is removed when the test process exits (a full run once left thousands of them in a 2 GB tmpfs); only folders made here
+process.on("exit", () => { for (const d of made) { try { rmSync(d, { recursive: true, force: true }); } catch { try { chmodSync(d, 0o700); rmSync(d, { recursive: true, force: true }); } catch { /* left */ } } } });
+export const tmp = (p = "waf-test-") => { const d = mkdtempSync(join(tmpdir(), p)); made.push(d); return d; };
 export const readJson = (p) => JSON.parse(readFileSync(p, "utf8"));
 export const writeJson = (p, v) => { mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, `${JSON.stringify(v, null, 2)}\n`); };
 export const readText = (p) => readFileSync(p, "utf8").replace(/\r\n?/g, "\n");

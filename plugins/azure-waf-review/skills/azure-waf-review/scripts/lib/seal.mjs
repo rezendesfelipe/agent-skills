@@ -1,12 +1,12 @@
 // seal-check: the manifest against the files, the catalog, run.json and the assessed root. Tamper-EVIDENT (hash checks), not
 // tamper-proof against someone who can write the manifest and run.json together (the guard of PR 4 keeps the model from writing
 // collected/). Everything in collected/ must be accounted for: the manifest, summary/<pillar>.md files and the sealed parts.
-import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, realpathSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
-import { PILLARS, querySha } from "./catalog.mjs";
+import { PILLARS, inventoryQuerySha, querySha } from "./catalog.mjs";
 import { readConsent } from "./consent.mjs";
 import { summaryTexts } from "./reports.mjs";
-import { runSha, sha256, stableStringify } from "./util.mjs";
+import { readRegular, runSha, sha256, stableStringify } from "./util.mjs";
 
 export const PART_FILE = /^[A-Z]{2}-[A-Z]{1,5}-\d{3}\.\d{3}\.jsonl$/;
 const real = (p) => (realpathSync.native ?? realpathSync)(p);
@@ -26,14 +26,15 @@ export function sealCheck({ runDir, catalog, requireAssessment = false, assessme
   const problems = [];
   const notes = [];
   const collected = join(runDir, "collected");
+  for (const d of [runDir, collected]) { try { if (lstatSync(d).isSymbolicLink()) return { ok: false, problems: [`${d} is a symbolic link: nothing is read through one`], notes }; } catch { /* a missing folder is reported below */ } }
   const mpath = join(collected, "manifest.json");
   let manifest = null;
   if (!existsSync(mpath)) problems.push("collected/manifest.json is missing: nothing is sealed");
   else {
-    try { manifest = JSON.parse(readFileSync(mpath, "utf8")); } catch (e) { problems.push(`collected/manifest.json is not valid JSON (${e.message})`); }
+    try { manifest = JSON.parse(readRegular(mpath).toString("utf8")); } catch (e) { problems.push(e.code === "ELOOP" || e.code === "ENOTREG" ? "manifest.json must be a regular file" : `collected/manifest.json is not valid JSON (${e.message})`); }
   }
   let run = null;
-  try { run = JSON.parse(readFileSync(join(runDir, "run.json"), "utf8")); } catch { problems.push("run.json is missing or not valid JSON: the scope of the run is not sealed"); }
+  try { run = JSON.parse(readRegular(join(runDir, "run.json")).toString("utf8")); } catch { problems.push("run.json is missing or not valid JSON: the scope of the run is not sealed"); }
 
   if (manifest) {
     if (manifest.catalog?.sha256 !== catalog.sha256) problems.push(`catalog hash differs: the manifest says ${String(manifest.catalog?.sha256).slice(0, 12)}, the shipped catalog is ${catalog.sha256.slice(0, 12)}`);
@@ -50,17 +51,7 @@ export function sealCheck({ runDir, catalog, requireAssessment = false, assessme
       if (e.catalogSha256 !== catalog.sha256) problems.push(`${id}: catalog hash of the entry differs from the shipped catalog`);
       const q = querySha(check);
       if (q && e.querySha256 && (e.querySha256.evaluated !== q.evaluated || e.querySha256.violations !== q.violations)) problems.push(`${id}: query hash differs from the shipped catalog (the query changed after collection)`);
-      for (const p of e.parts ?? []) {
-        if (typeof p.name !== "string" || !PART_FILE.test(p.name) || !p.name.startsWith(`${id}.`)) { problems.push(`${id}: ${JSON.stringify(p.name)} is not a valid part name (<check>.NNN.jsonl of this check)`); continue; }
-        listed.add(p.name);
-        const f = join(collected, p.name);
-        let st = null;
-        try { st = lstatSync(f); } catch { problems.push(`${p.name}: sealed part is missing`); continue; }
-        if (st.isSymbolicLink() || !st.isFile()) { problems.push(`${p.name}: a sealed part must be a regular file, not a symbolic link or a folder`); continue; }
-        const buf = readFileSync(f);
-        if (sha256(buf) !== p.sha256) problems.push(`${p.name}: hash differs from the manifest (the part was edited after collection)`);
-        else if (buf.toString("utf8").split("\n").length - 1 !== p.lines) problems.push(`${p.name}: line count differs from the manifest`);
-      }
+      problems.push(...partProblems({ collected, id, e, listed }));
       // counts and states must agree with the parts
       const n = sumLines(e);
       const has = (e.parts ?? []).length > 0;
@@ -74,6 +65,9 @@ export function sealCheck({ runDir, catalog, requireAssessment = false, assessme
         if (s.complete === false && (e.state === "pass" || e.state === "not-applicable")) problems.push(`${id}: a clean result with an incomplete scope must be scope-incomplete, not ${e.state}`);
       }
     }
+    if (manifest.inventory) problems.push(...inventoryProblems({ collected, catalog, run, inv: manifest.inventory, listed }));
+    else if (run?.inventoryExpected && !skippedInventory(manifest, catalog, run)) problems.push("run.json expects an inventory but the manifest seals none and does not validly say it was skipped (--pillar or --check, with checks still missing): it was removed after collect, or collect never ran in full");
+    else notes.push("no inventory is sealed in this run (collected before the inventory existed, or with --pillar or --check): the topology says so and draws no inventory");
     // everything in collected/ must be accounted for
     if (existsSync(collected)) {
       for (const name of readdirSync(collected)) {
@@ -101,7 +95,7 @@ export function sealCheck({ runDir, catalog, requireAssessment = false, assessme
   else if (assessmentText === undefined && !existsSync(apath)) notes.push("assessment.json does not exist yet: the scope.root seal was NOT checked (waf.mjs render, in PR 1b, requires the file and this seal)");
   else {
     let a = null;
-    try { a = JSON.parse(assessmentText !== undefined ? String(assessmentText) : readFileSync(apath, "utf8")); } catch (e) { problems.push(`assessment.json is not valid JSON (${e.message})`); }
+    try { a = JSON.parse(assessmentText !== undefined ? String(assessmentText) : readRegular(apath).toString("utf8")); } catch (e) { problems.push(`assessment.json is not valid JSON (${e.message})`); }
     if (a) {
       const root = a?.scope?.root;
       if (typeof root !== "string" || !root) problems.push("assessment.json has no scope.root: the assessed root must be <run>/collected");
@@ -115,6 +109,50 @@ export function sealCheck({ runDir, catalog, requireAssessment = false, assessme
   }
   return { ok: problems.length === 0, problems, notes };
 }
+
+/** The sealed parts of one entry (a check or an inventory query): a valid name of this id, a regular file, the hash and the line count of the manifest. */
+function partProblems({ collected, id, e, listed }) {
+  const problems = [];
+  for (const p of e.parts ?? []) {
+    if (typeof p.name !== "string" || !PART_FILE.test(p.name) || !p.name.startsWith(`${id}.`)) { problems.push(`${id}: ${JSON.stringify(p.name)} is not a valid part name (<check>.NNN.jsonl of this check)`); continue; }
+    listed.add(p.name);
+    const f = join(collected, p.name);
+    let buf;
+    try { buf = readRegular(f); } catch (x) { problems.push(x.code === "ENOENT" ? `${p.name}: sealed part is missing` : `${p.name}: a sealed part must be a regular file, not a symbolic link or a folder`); continue; }
+    if (sha256(buf) !== p.sha256) problems.push(`${p.name}: hash differs from the manifest (the part was edited after collection)`);
+    else if (buf.toString("utf8").split("\n").length - 1 !== p.lines) problems.push(`${p.name}: line count differs from the manifest`);
+  }
+  return problems;
+}
+
+/** The sealed inventory against the shipped inventory.json: every query present, its hash, its parts, its counts and its scope. */
+function inventoryProblems({ collected, catalog, run, inv, listed }) {
+  const p = [];
+  const shipped = catalog.inventory;
+  if (!shipped) return ["the manifest seals an inventory but the shipped catalog has none"];
+  if (inv.schema !== "waf-inventory/1") p.push("inventory: unknown schema");
+  if (stableStringify(inv.limits) !== stableStringify(shipped.limits)) p.push("inventory: the limits recorded differ from the shipped inventory.json");
+  const s = run?.scope;
+  if (s && (inv.scopeComplete !== s.complete || inv.visibleSubscriptions !== s.visible || inv.expectedSubscriptions !== s.expected)) p.push("inventory: the scope recorded differs from run.json");
+  for (const id of Object.keys(inv.entries ?? {})) if (!shipped.queries.some((q) => q.id === id)) p.push(`${id}: not in the shipped inventory`);
+  for (const q of shipped.queries) {
+    const e = inv.entries?.[q.id];
+    if (!e) { p.push(`${q.id}: the inventory query is missing from the manifest (an entry was removed)`); continue; }
+    if (e.querySha256 !== inventoryQuerySha(q)) p.push(`${q.id}: query hash differs from the shipped inventory (the query changed after collection)`);
+    p.push(...partProblems({ collected, id: q.id, e, listed }));
+    const n = sumLines(e);
+    const has = (e.parts ?? []).length > 0;
+    if ((e.parts ?? []).length > shipped.limits.maxParts) p.push(`${q.id}: more parts than the ceiling of ${shipped.limits.maxParts}`);
+    if (e.state === "ok" || e.state === "truncated") {
+      if (!has || e.rows !== n || e.rows > shipped.limits.maxRows) p.push(`${q.id}: rows (${e.rows}) does not equal the lines of its parts (${n}) or passes the ceiling of ${shipped.limits.maxRows}`);
+      if ((e.state === "truncated") !== (e.truncated === true)) p.push(`${q.id}: state ${e.state} and the truncated flag disagree`);
+    } else if (e.state !== "not-verified" || has) p.push(`${q.id}: state ${e.state} must be ok, truncated, or not-verified without parts`);
+  }
+  return p;
+}
+
+/** A skipped inventory is believed only as "pillar" or "check", and only while the manifest has not covered every check of the run's pillars (a full collect always seals it). */
+const skippedInventory = (manifest, catalog, run) => ["pillar", "check"].includes(manifest.inventoryOmitted) && catalog.checks.some((c) => (run.pillars ?? PILLARS).includes(c.pillar) && !manifest.checks?.[c.id]);
 
 /** The consent is tied to run.json and the manifest the way runSha ties run.json: a fixtures run holds no consent, a production run must. */
 function consentBinding({ runDir, run, manifest }) {
@@ -162,10 +200,8 @@ function summaryProblems({ runDir, catalog, manifest }) {
   for (const [pillar, hash] of Object.entries(sums)) {
     if (!PILLARS.includes(pillar)) { p.push(`the manifest seals a summary for ${JSON.stringify(pillar)}, which is not a pillar`); continue; }
     const f = join(dir, `${pillar}.md`);
-    let st = null;
-    try { st = lstatSync(f); } catch { p.push(`summary/${pillar}.md is sealed in the manifest but missing`); continue; }
-    if (st.isSymbolicLink() || !st.isFile()) { p.push(`summary/${pillar}.md must be a regular file`); continue; }
-    const buf = readFileSync(f);
+    let buf;
+    try { buf = readRegular(f); } catch (x) { p.push(x.code === "ENOENT" ? `summary/${pillar}.md is sealed in the manifest but missing` : `summary/${pillar}.md must be a regular file`); continue; }
     if (sha256(buf) !== hash) { p.push(`summary/${pillar}.md differs from the hash sealed in the manifest (it was edited after collect)`); continue; }
     try {
       const want = summaryTexts({ runDir, catalog, manifest, pillars: [pillar] }).get(pillar);
