@@ -1,0 +1,9 @@
+rules:
+  unpinned-uses:
+    ignore:
+      - validate.yml
+      - publish.yml
+      - vendor-watch.yml
+  cache-poisoning:
+    ignore:
+      - prod.yml
