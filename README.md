@@ -134,6 +134,28 @@ The plugin `azure-waf-review` (skills `azure-waf-review` and `architecture-diagr
 - Node.js 20 or later for the engines. **Node.js 22** is needed **only** for the optional MCP package `@azure/mcp`; the plugin ships **no `.mcp.json`**, so no MCP server starts by itself. The restricted configuration is a document you apply yourself after validating it outside production: [`references/azure-mcp-optional.md`](plugins/azure-waf-review/references/azure-mcp-optional.md). Microsoft's own guidance says "Don't use a local Azure MCP Server to handle production data or production credentials."; the collector, not the MCP, is the production path.
 - Run `waf.mjs consent` **yourself**, in your own terminal, for each run. The agent cannot answer its typed confirmations, and the guard denies `consent`, `reverify` and `purge` to it.
 
+**Step-by-step before starting a review (in the audit distro, same shell):**
+
+```bash
+# 1. Isolate the Azure CLI profile and sign in with the dedicated Reader + Security Reader identity
+mkdir -p ~/.azure-waf-audit && chmod 700 ~/.azure-waf-audit
+export AZURE_CONFIG_DIR="$HOME/.azure-waf-audit"
+az login --use-device-code
+
+# 2. Enter your audit folder on the Linux filesystem (not /mnt/c, not OneDrive)
+mkdir -p ~/waf-audit && cd ~/waf-audit
+
+# 3. Run consent yourself (stage: nonprod, prod or root-mg; pass --management-group <id> for root-mg)
+node <path-to-skill>/scripts/waf.mjs consent \
+  --run-id <run-id> \
+  --stage <nonprod|prod> \
+  --expected-subs <n> \
+  --subscriptions "<guid-1>,<guid-2>"
+
+# 4. Start Claude Code from this same shell so AZURE_CONFIG_DIR stays exported for the collector
+claude
+```
+
 **The data passes through the model provider**, with or without any MCP: what the collector writes into a summary and what the agent reads is sent to the provider as part of the conversation. The collector redacts secrets, tag values and application settings before writing, but names, ids, regions, SKUs and the network layout still pass through. Check the provider's retention and terms against your company's policy before any production stage, remove the audit distro's `~/.claude/projects` transcripts after each run (their retention is not verified), and use `--redact strict` when the policy requires it.
 
 **Read-only is layered, and no layer is a guarantee:** the prompt rules, the collector that can only run fixed read checks, the MCP flag `--read-only` when you opted in (a tool filter, not a boundary), the **guard hook** (Claude Code only) and, above all, **the role of the identity**, which is the real boundary. If you need a hard guarantee, add `permissions.deny` rules to the settings of the audit distro (rule syntax read from Claude Code's permissions page on 2026-11-29; the strings below were not run):
