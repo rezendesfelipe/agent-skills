@@ -45,6 +45,6 @@ Resource Graph volume and throttling, the three join checks (the size of the joi
 
 Because `assess.mjs init` never overwrites an existing `assessment.json` and `collect` automatically invalidates an older `collected/manifest.json` when `catalog.sha256` changes, you can re-run an existing `<run-id>` without repeating `consent`:
 
-1. Back up `waf-review/<run-id>` (for example to `waf-review/<run-id>-v1`), then delete only `assessment.json`, `inventory.json`, `state.json`, `severity-summary.json`, and `report/` inside `waf-review/<run-id>/` (keep `consent.json`, `run.json`, and `collected/`).
-2. Run `collect --run <id>`, `seal-check --run <id>`, `coverage --run <id> --lang pt-BR`, `questionnaire --run <id>`, `map --run <id> --lang pt-BR`, and `topology --run <id>` (for `findings`, `--mode dependencies`, and `--mode iam`).
+1. Back up `waf-review/<run-id>` (for example to `waf-review/<run-id>-v1`), then delete `run.json`, `assessment.json`, `inventory.json`, `state.json`, `severity-summary.json`, and `report/` inside `waf-review/<run-id>/` (keep `consent.json` and `collected/`).
+2. Run `plan --run-id <id>` (reuses `consent.json` and writes a new `run.json` with the current `catalog.sha256`), then `collect --run <id>`, `seal-check --run <id>`, `coverage --run <id> --lang pt-BR`, `questionnaire --run <id>`, `map --run <id> --lang pt-BR`, and `topology --run <id>` (for `findings`, `--mode dependencies`, and `--mode iam`).
 3. Re-run `assess.mjs` (`init`, `inventory`, merge `map.json` + valid prior notes, `verify`, `classify`, `check`), `waf.mjs render --run <id>`, and after human approval (`review --approve`), re-render PDF/DOCX through `docs-generator`.

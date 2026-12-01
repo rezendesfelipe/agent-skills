@@ -159,14 +159,15 @@ claude
 **Complementary re-run (updating an existing report after catalog updates, keeping `consent.json`):**
 
 ```bash
-# 1. Back up the prior run and clear only the report state (keep consent.json, run.json, collected/)
+# 1. Back up the prior run and clear run.json + report state (keep consent.json and collected/)
 cp -r waf-review/<run-id> waf-review/<run-id>-v1
-rm -rf waf-review/<run-id>/assessment.json waf-review/<run-id>/inventory.json \
-       waf-review/<run-id>/state.json waf-review/<run-id>/severity-summary.json \
-       waf-review/<run-id>/report
+rm -rf waf-review/<run-id>/run.json waf-review/<run-id>/assessment.json \
+       waf-review/<run-id>/inventory.json waf-review/<run-id>/state.json \
+       waf-review/<run-id>/severity-summary.json waf-review/<run-id>/report
 
-# 2. Re-collect (manifest invalidates automatically when catalog.sha256 changes) and build all 3 diagrams
+# 2. Re-plan (reads existing consent.json), re-collect (manifest invalidates on new catalog), and build all 3 diagrams
 WAF=<path-to-skill>/scripts/waf.mjs
+node "$WAF" plan --run-id <run-id>
 node "$WAF" collect --run <run-id>
 node "$WAF" seal-check --run <run-id>
 node "$WAF" coverage --run <run-id> --lang pt-BR

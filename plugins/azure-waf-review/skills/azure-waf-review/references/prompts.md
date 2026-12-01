@@ -188,13 +188,13 @@ report/report.md rendered (unreviewed); next: review --approve, then docs-genera
 ```
 
 Tips (en):
-- Back up `waf-review/<id>` first, and never delete `consent.json` or `run.json` when you want to reuse your existing consent.
-- Run `collect`, `seal-check`, `coverage`, `questionnaire`, `map`, and the three `topology` commands in your terminal first to save model tokens.
-- Prefer a new `--run-id` (for example `<id>-v2`) if you want to keep both runs side by side without touching the original folder.
+- Back up `waf-review/<id>` first, keep `consent.json`, and remove `run.json` alongside `assessment.json`/`report/` when the catalog changed so `plan` and `collect` use the new catalog.
+- Run `plan`, `collect`, `seal-check`, `coverage`, `questionnaire`, `map`, and the three `topology` commands in your terminal first to save model tokens.
+- Prefer a new `--run-id` (for example `<id>-v2`, with its own `waf.mjs consent`) if you want to keep both runs side by side without touching the original folder.
 Dicas (pt-BR):
-- Faça backup de `waf-review/<id>` antes, e nunca apague `consent.json` nem `run.json` quando quiser reaproveitar o consentimento atual.
-- Rode `collect`, `seal-check`, `coverage`, `questionnaire`, `map` e os três comandos `topology` no terminal antes para economizar tokens do modelo.
-- Prefira um novo `--run-id` (por exemplo `<id>-v2`) se quiser manter as duas execuções lado a lado sem mexer na pasta original.
+- Faça backup de `waf-review/<id>` antes, mantenha `consent.json` e remova `run.json` junto com `assessment.json`/`report/` quando o catálogo mudar, para que `plan` e `collect` usem o catálogo novo.
+- Rode `plan`, `collect`, `seal-check`, `coverage`, `questionnaire`, `map` e os três comandos `topology` no terminal antes para economizar tokens do modelo.
+- Prefira um novo `--run-id` (por exemplo `<id>-v2`, com seu próprio `waf.mjs consent`) se quiser manter as duas execuções lado a lado sem mexer na pasta original.
 
 ## Agent: azure-waf-reviewer
 
