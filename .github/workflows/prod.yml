@@ -80,27 +80,31 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
+          persist-credentials: false
           token: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
 
       - name: Merge source branch into production branch (when requested)
         if: github.event_name == 'workflow_dispatch' && inputs.source_branch != ''
         env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
           SOURCE_BRANCH: ${{ inputs.source_branch }}
           PROD_BRANCH: ${{ vars.PROD_BRANCH || 'main' }}
         run: |
           if [ "$SOURCE_BRANCH" != "$PROD_BRANCH" ]; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git fetch origin "$SOURCE_BRANCH" "$PROD_BRANCH"
-            git checkout "$PROD_BRANCH"
-            git merge --no-ff "origin/$SOURCE_BRANCH" -m "chore(release): merge $SOURCE_BRANCH into $PROD_BRANCH"
-            git push origin "$PROD_BRANCH"
+            repo_url="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+            git fetch "$repo_url" "$SOURCE_BRANCH" "$PROD_BRANCH"
+            git checkout -B "$PROD_BRANCH" FETCH_HEAD
+            git fetch "$repo_url" "$SOURCE_BRANCH"
+            git merge --no-ff FETCH_HEAD -m "chore(release): merge $SOURCE_BRANCH into $PROD_BRANCH"
+            git push "$repo_url" "$PROD_BRANCH"
           fi
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: ${{ vars.NODE_VERSION || '22' }}
           registry-url: ${{ vars.NPM_REGISTRY || 'https://registry.npmjs.org' }}
@@ -132,7 +136,7 @@ jobs:
           echo "tgz=$tgz" >> "$GITHUB_OUTPUT"
 
       - name: Generate SLSA build provenance attestation
-        uses: actions/attest-build-provenance@v4
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
         with:
           subject-path: ${{ steps.pack.outputs.tgz }}
 
