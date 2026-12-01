@@ -441,6 +441,345 @@
       ]
     },
     {
+      "id": "SE-IAM-002",
+      "pillar": "security",
+      "title": "Contributor or User Access Administrator role held by a user at subscription or resource group scope",
+      "waf": [
+        {
+          "id": "SE:05",
+          "framework": "azure-waf",
+          "docDate": "2026-06-26",
+          "url": "https://learn.microsoft.com/azure/well-architected/security/checklist",
+          "relation": "primary",
+          "why": "Standing Contributor or User Access Administrator assignments to individual users violate least privilege."
+        }
+      ],
+      "chain": [
+        "collector"
+      ],
+      "sources": {
+        "collector": {
+          "kind": "arg",
+          "scope": "tenant",
+          "evaluated": "authorizationresources | where type =~ 'microsoft.authorization/roleassignments' | where tostring(properties.scope) matches regex '^/subscriptions/[^/]+(/resourceGroups/[^/]+)?$' | summarize n=count()",
+          "violations": "authorizationresources | where type =~ 'microsoft.authorization/roleassignments' | where tostring(properties.scope) matches regex '^/subscriptions/[^/]+(/resourceGroups/[^/]+)?$' | where tostring(properties.principalType) =~ 'User' and (tostring(properties.roleDefinitionId) endswith '/b24988ac-6180-42a0-ab88-20f7382dd24c' or tostring(properties.roleDefinitionId) endswith '/18d7d88d-d35e-4fb5-a5c3-7773c20a72d9') | project id, subscriptionId, principalId=tostring(properties.principalId), principalType=tostring(properties.principalType), roleDefinitionId=tostring(properties.roleDefinitionId), scope=tostring(properties.scope)"
+        }
+      },
+      "proves": "A role assignment of Contributor or User Access Administrator at subscription or resource group scope has a principal of type User.",
+      "doesNotProve": "Who the principal is (that needs Microsoft Graph), whether the assignment is eligible or active in PIM, or assignments via groups.",
+      "outputFields": [
+        {
+          "name": "id",
+          "type": "string"
+        },
+        {
+          "name": "subscriptionId",
+          "type": "string",
+          "alias": "subscription"
+        },
+        {
+          "name": "principalId",
+          "type": "string",
+          "source": "properties.principalId"
+        },
+        {
+          "name": "principalType",
+          "type": "enum",
+          "values": [
+            "User",
+            "Group",
+            "ServicePrincipal",
+            "ForeignGroup",
+            "Device"
+          ],
+          "source": "properties.principalType"
+        },
+        {
+          "name": "roleDefinitionId",
+          "type": "string",
+          "source": "properties.roleDefinitionId"
+        },
+        {
+          "name": "scope",
+          "type": "string",
+          "source": "properties.scope"
+        }
+      ],
+      "redact": [],
+      "limits": {
+        "maxRows": 20000,
+        "maxPages": 20,
+        "maxParts": 40,
+        "timeoutSec": 30
+      },
+      "requires": [
+        "Reader"
+      ]
+    },
+    {
+      "id": "SE-IAM-003",
+      "pillar": "security",
+      "title": "Privileged role held by a service principal at subscription scope",
+      "waf": [
+        {
+          "id": "SE:05",
+          "framework": "azure-waf",
+          "docDate": "2026-06-26",
+          "url": "https://learn.microsoft.com/azure/well-architected/security/checklist",
+          "relation": "primary",
+          "why": "Standing Owner, Contributor, or User Access Administrator on a service principal at subscription scope creates broad blast radius."
+        }
+      ],
+      "chain": [
+        "collector"
+      ],
+      "sources": {
+        "collector": {
+          "kind": "arg",
+          "scope": "tenant",
+          "evaluated": "authorizationresources | where type =~ 'microsoft.authorization/roleassignments' | where tostring(properties.scope) matches regex '^/subscriptions/[^/]+$' | summarize n=count()",
+          "violations": "authorizationresources | where type =~ 'microsoft.authorization/roleassignments' | where tostring(properties.scope) matches regex '^/subscriptions/[^/]+$' | where tostring(properties.principalType) =~ 'ServicePrincipal' and (tostring(properties.roleDefinitionId) endswith '/8e3af657-a8ff-443c-a75c-2fe8c4bcb635' or tostring(properties.roleDefinitionId) endswith '/b24988ac-6180-42a0-ab88-20f7382dd24c' or tostring(properties.roleDefinitionId) endswith '/18d7d88d-d35e-4fb5-a5c3-7773c20a72d9') | project id, subscriptionId, principalId=tostring(properties.principalId), principalType=tostring(properties.principalType), roleDefinitionId=tostring(properties.roleDefinitionId), scope=tostring(properties.scope)"
+        }
+      },
+      "proves": "A role assignment of Owner, Contributor, or User Access Administrator at subscription scope has a principal of type ServicePrincipal.",
+      "doesNotProve": "Whether the service principal is a deployment pipeline that legitimately needs subscription scope, or how its credentials are managed.",
+      "outputFields": [
+        {
+          "name": "id",
+          "type": "string"
+        },
+        {
+          "name": "subscriptionId",
+          "type": "string",
+          "alias": "subscription"
+        },
+        {
+          "name": "principalId",
+          "type": "string",
+          "source": "properties.principalId"
+        },
+        {
+          "name": "principalType",
+          "type": "enum",
+          "values": [
+            "User",
+            "Group",
+            "ServicePrincipal",
+            "ForeignGroup",
+            "Device"
+          ],
+          "source": "properties.principalType"
+        },
+        {
+          "name": "roleDefinitionId",
+          "type": "string",
+          "source": "properties.roleDefinitionId"
+        },
+        {
+          "name": "scope",
+          "type": "string",
+          "source": "properties.scope"
+        }
+      ],
+      "redact": [],
+      "limits": {
+        "maxRows": 20000,
+        "maxPages": 20,
+        "maxParts": 40,
+        "timeoutSec": 30
+      },
+      "requires": [
+        "Reader"
+      ]
+    },
+    {
+      "id": "SE-IAM-004",
+      "pillar": "security",
+      "title": "Custom RBAC role definitions granting wildcard actions",
+      "waf": [
+        {
+          "id": "SE:05",
+          "framework": "azure-waf",
+          "docDate": "2026-06-26",
+          "url": "https://learn.microsoft.com/azure/well-architected/security/checklist",
+          "relation": "primary",
+          "why": "Custom roles with wildcard actions can grant overly broad permissions across resource providers."
+        }
+      ],
+      "chain": [
+        "collector"
+      ],
+      "sources": {
+        "collector": {
+          "kind": "arg",
+          "scope": "tenant",
+          "evaluated": "authorizationresources | where type =~ 'microsoft.authorization/roledefinitions' | where tostring(properties.type) =~ 'CustomRole' | summarize n=count()",
+          "violations": "authorizationresources | where type =~ 'microsoft.authorization/roledefinitions' | where tostring(properties.type) =~ 'CustomRole' | where tostring(properties.permissions) contains '\"*\"' | project id, subscriptionId, roleName=tostring(properties.roleName), roleType=tostring(properties.type)"
+        }
+      },
+      "proves": "A custom RBAC role definition contains a wildcard (*) entry in its permissions block.",
+      "doesNotProve": "Whether notActions restricts the effective permissions, what assignableScopes are set, or whether any principal is assigned the role.",
+      "outputFields": [
+        {
+          "name": "id",
+          "type": "string"
+        },
+        {
+          "name": "subscriptionId",
+          "type": "string",
+          "alias": "subscription"
+        },
+        {
+          "name": "roleName",
+          "type": "string",
+          "source": "properties.roleName"
+        },
+        {
+          "name": "roleType",
+          "type": "string",
+          "source": "properties.type"
+        }
+      ],
+      "redact": [],
+      "limits": {
+        "maxRows": 20000,
+        "maxPages": 20,
+        "maxParts": 40,
+        "timeoutSec": 30
+      },
+      "requires": [
+        "Reader"
+      ]
+    },
+    {
+      "id": "SE-IAM-005",
+      "pillar": "security",
+      "title": "Azure RBAC permissions assigned to Group principals",
+      "waf": [
+        {
+          "id": "SE:05",
+          "framework": "azure-waf",
+          "docDate": "2026-06-26",
+          "url": "https://learn.microsoft.com/azure/well-architected/security/checklist",
+          "relation": "primary",
+          "why": "Reviewing group-based RBAC assignments is needed to audit inherited access across workloads."
+        }
+      ],
+      "chain": [
+        "collector"
+      ],
+      "sources": {
+        "collector": {
+          "kind": "arg",
+          "scope": "tenant",
+          "evaluated": "authorizationresources | where type =~ 'microsoft.authorization/roleassignments' | summarize n=count()",
+          "violations": "authorizationresources | where type =~ 'microsoft.authorization/roleassignments' | where tostring(properties.principalType) =~ 'Group' | project id, subscriptionId, principalId=tostring(properties.principalId), roleDefinitionId=tostring(properties.roleDefinitionId), scope=tostring(properties.scope)"
+        }
+      },
+      "proves": "An Azure RBAC role assignment is held by a Group principal.",
+      "doesNotProve": "Who the group members are (that needs Microsoft Graph), whether the assignment is eligible or active in PIM, or whether the role is excessive for its workload.",
+      "outputFields": [
+        {
+          "name": "id",
+          "type": "string"
+        },
+        {
+          "name": "subscriptionId",
+          "type": "string",
+          "alias": "subscription"
+        },
+        {
+          "name": "principalId",
+          "type": "string",
+          "source": "properties.principalId"
+        },
+        {
+          "name": "roleDefinitionId",
+          "type": "string",
+          "source": "properties.roleDefinitionId"
+        },
+        {
+          "name": "scope",
+          "type": "string",
+          "source": "properties.scope"
+        }
+      ],
+      "redact": [],
+      "limits": {
+        "maxRows": 20000,
+        "maxPages": 20,
+        "maxParts": 40,
+        "timeoutSec": 30
+      },
+      "requires": [
+        "Reader"
+      ]
+    },
+    {
+      "id": "SE-IAM-006",
+      "pillar": "security",
+      "title": "Inactive user accounts holding Azure RBAC assignments (Microsoft Graph)",
+      "waf": [
+        {
+          "id": "SE:05",
+          "framework": "azure-waf",
+          "docDate": "2026-06-26",
+          "url": "https://learn.microsoft.com/azure/well-architected/security/checklist",
+          "relation": "primary",
+          "why": "Stale user accounts with RBAC assignments and broad group memberships increase identity exposure."
+        }
+      ],
+      "chain": [
+        "collector"
+      ],
+      "sources": {
+        "collector": {
+          "kind": "graph-read",
+          "scope": "tenant",
+          "userQuery": "authorizationresources | where type =~ 'microsoft.authorization/roleassignments' | where tostring(properties.principalType) =~ 'User' | project id, subscriptionId, principalId=tostring(properties.principalId)",
+          "inactivityDays": 90
+        }
+      },
+      "proves": "Microsoft Graph reports no recorded sign-in within 90 days for a user principal holding an Azure RBAC assignment, together with their group membership count.",
+      "doesNotProve": "Whether the account is disabled, whether non-interactive sign-ins occurred, or when the identity lacks Entra AuditLog.Read.All / User.Read.All (reported as not-verified: no-permission).",
+      "outputFields": [
+        {
+          "name": "id",
+          "type": "string"
+        },
+        {
+          "name": "subscriptionId",
+          "type": "string",
+          "alias": "subscription"
+        },
+        {
+          "name": "principalId",
+          "type": "string",
+          "alias": "resource"
+        },
+        {
+          "name": "daysSinceLastSignIn",
+          "type": "number"
+        },
+        {
+          "name": "groupCount",
+          "type": "number"
+        }
+      ],
+      "redact": [],
+      "limits": {
+        "maxRows": 5000,
+        "maxPages": 20,
+        "maxParts": 20,
+        "timeoutSec": 30
+      },
+      "requires": [
+        "Reader",
+        "Entra User.Read.All",
+        "Entra AuditLog.Read.All"
+      ]
+    },
+    {
       "id": "SE-DEF-001",
       "pillar": "security",
       "title": "Defender for Cloud plans are off",

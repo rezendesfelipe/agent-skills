@@ -142,6 +142,113 @@
       ]
     },
     {
+      "id": "PE-MON-001",
+      "pillar": "performance",
+      "title": "Saturated IaaS and PaaS resources over 90 days (Azure Monitor)",
+      "waf": [
+        {
+          "id": "PE:04",
+          "framework": "azure-waf",
+          "docDate": "2026-05-06",
+          "url": "https://learn.microsoft.com/azure/well-architected/performance-efficiency/checklist",
+          "relation": "primary",
+          "why": "Collecting 90-day performance metrics reveals sustained CPU saturation."
+        },
+        {
+          "id": "PE:02",
+          "framework": "azure-waf",
+          "docDate": "2026-05-06",
+          "url": "https://learn.microsoft.com/azure/well-architected/performance-efficiency/checklist",
+          "relation": "related",
+          "why": "High utilization informs capacity planning and scale-out decisions."
+        }
+      ],
+      "chain": [
+        "collector"
+      ],
+      "sources": {
+        "collector": {
+          "kind": "monitor-metrics",
+          "scope": "tenant",
+          "resourceQuery": "resources | where type in~ ('microsoft.compute/virtualmachines','microsoft.compute/virtualmachinescalesets','microsoft.web/serverfarms','microsoft.sql/servers/databases') | extend resourceType=tolower(type) | project id, name, subscriptionId, resourceGroup, location, resourceType",
+          "targets": {
+            "microsoft.compute/virtualmachines": {
+              "metric": "Percentage CPU"
+            },
+            "microsoft.compute/virtualmachinescalesets": {
+              "metric": "Percentage CPU"
+            },
+            "microsoft.web/serverfarms": {
+              "metric": "CpuPercentage"
+            },
+            "microsoft.sql/servers/databases": {
+              "metric": "cpu_percent"
+            }
+          },
+          "mode": "saturated",
+          "avgThreshold": 70,
+          "maxThreshold": 85
+        }
+      },
+      "proves": "Azure Monitor 90-day daily metrics (P90D, PT1D) report average CPU >= 70% or maximum CPU >= 85%.",
+      "doesNotProve": "Whether the workload experienced user-visible latency, or whether short sub-day bursts were smoothed by PT1D aggregation.",
+      "outputFields": [
+        {
+          "name": "id",
+          "type": "string"
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "alias": "resource"
+        },
+        {
+          "name": "subscriptionId",
+          "type": "string",
+          "alias": "subscription"
+        },
+        {
+          "name": "resourceGroup",
+          "type": "string",
+          "alias": "resourceGroup"
+        },
+        {
+          "name": "location",
+          "type": "string"
+        },
+        {
+          "name": "resourceType",
+          "type": "string"
+        },
+        {
+          "name": "metricName",
+          "type": "string"
+        },
+        {
+          "name": "avgUtilization",
+          "type": "number"
+        },
+        {
+          "name": "maxUtilization",
+          "type": "number"
+        },
+        {
+          "name": "sampleDays",
+          "type": "number"
+        }
+      ],
+      "redact": [],
+      "limits": {
+        "maxRows": 5000,
+        "maxPages": 20,
+        "maxParts": 20,
+        "timeoutSec": 30
+      },
+      "requires": [
+        "Reader"
+      ]
+    },
+    {
       "id": "PE-Q-001",
       "pillar": "performance",
       "title": "Performance targets and load tests",

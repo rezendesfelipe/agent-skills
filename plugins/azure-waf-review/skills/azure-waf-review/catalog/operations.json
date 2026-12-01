@@ -43,6 +43,78 @@
       ]
     },
     {
+      "id": "OE-ADV-001",
+      "pillar": "operations",
+      "title": "Advisor operational excellence recommendations",
+      "waf": [
+        {
+          "id": "OE:01",
+          "framework": "azure-waf",
+          "docDate": "2026-06-11",
+          "url": "https://learn.microsoft.com/azure/well-architected/operational-excellence/checklist",
+          "relation": "primary",
+          "why": "Advisor OperationalExcellence recommendations highlight operational hygiene and governance gaps."
+        },
+        {
+          "id": "OE:07",
+          "framework": "azure-waf",
+          "docDate": "2026-06-11",
+          "url": "https://learn.microsoft.com/azure/well-architected/operational-excellence/checklist",
+          "relation": "related",
+          "why": "They surface telemetry and service health configuration improvements."
+        }
+      ],
+      "chain": [
+        "collector"
+      ],
+      "sources": {
+        "collector": {
+          "kind": "arg",
+          "scope": "tenant",
+          "evaluated": "advisorresources | where type =~ 'microsoft.advisor/recommendations' | where tostring(properties.category) =~ 'OperationalExcellence' | summarize n=count()",
+          "violations": "advisorresources | where type =~ 'microsoft.advisor/recommendations' | where tostring(properties.category) =~ 'OperationalExcellence' | project id, subscriptionId, impact=tostring(properties.impact), problem=tostring(properties.shortDescription.problem)"
+        }
+      },
+      "proves": "Azure Advisor lists a recommendation in the OperationalExcellence category for the resource.",
+      "doesNotProve": "That the recommendation fits the team's operational model or tooling.",
+      "outputFields": [
+        {
+          "name": "id",
+          "type": "string"
+        },
+        {
+          "name": "subscriptionId",
+          "type": "string",
+          "alias": "subscription"
+        },
+        {
+          "name": "impact",
+          "type": "enum",
+          "values": [
+            "High",
+            "Medium",
+            "Low"
+          ],
+          "source": "properties.impact"
+        },
+        {
+          "name": "problem",
+          "type": "string",
+          "source": "properties.shortDescription.problem"
+        }
+      ],
+      "redact": [],
+      "limits": {
+        "maxRows": 20000,
+        "maxPages": 20,
+        "maxParts": 40,
+        "timeoutSec": 30
+      },
+      "requires": [
+        "Reader"
+      ]
+    },
+    {
       "id": "OE-DIAG-001",
       "pillar": "operations",
       "title": "Diagnostic settings on each resource",

@@ -187,6 +187,146 @@
       ]
     },
     {
+      "id": "RE-ADV-001",
+      "pillar": "reliability",
+      "title": "Advisor high availability recommendations",
+      "waf": [
+        {
+          "id": "RE:05",
+          "framework": "azure-waf",
+          "docDate": "2026-05-29",
+          "url": "https://learn.microsoft.com/azure/well-architected/reliability/checklist",
+          "relation": "primary",
+          "why": "Advisor HighAvailability recommendations highlight redundancy and resiliency gaps."
+        },
+        {
+          "id": "RE:10",
+          "framework": "azure-waf",
+          "docDate": "2026-05-29",
+          "url": "https://learn.microsoft.com/azure/well-architected/reliability/checklist",
+          "relation": "related",
+          "why": "They provide platform-level reliability telemetry."
+        }
+      ],
+      "chain": [
+        "collector"
+      ],
+      "sources": {
+        "collector": {
+          "kind": "arg",
+          "scope": "tenant",
+          "evaluated": "advisorresources | where type =~ 'microsoft.advisor/recommendations' | where tostring(properties.category) =~ 'HighAvailability' | summarize n=count()",
+          "violations": "advisorresources | where type =~ 'microsoft.advisor/recommendations' | where tostring(properties.category) =~ 'HighAvailability' | project id, subscriptionId, impact=tostring(properties.impact), problem=tostring(properties.shortDescription.problem)"
+        }
+      },
+      "proves": "Azure Advisor lists a recommendation in the HighAvailability category for the resource.",
+      "doesNotProve": "That the recommendation applies to the workload's target SLA or recovery tier.",
+      "outputFields": [
+        {
+          "name": "id",
+          "type": "string"
+        },
+        {
+          "name": "subscriptionId",
+          "type": "string",
+          "alias": "subscription"
+        },
+        {
+          "name": "impact",
+          "type": "enum",
+          "values": [
+            "High",
+            "Medium",
+            "Low"
+          ],
+          "source": "properties.impact"
+        },
+        {
+          "name": "problem",
+          "type": "string",
+          "source": "properties.shortDescription.problem"
+        }
+      ],
+      "redact": [],
+      "limits": {
+        "maxRows": 20000,
+        "maxPages": 20,
+        "maxParts": 40,
+        "timeoutSec": 30
+      },
+      "requires": [
+        "Reader"
+      ]
+    },
+    {
+      "id": "RE-STG-001",
+      "pillar": "reliability",
+      "title": "Storage accounts using locally redundant storage (Standard_LRS)",
+      "waf": [
+        {
+          "id": "RE:05",
+          "framework": "azure-waf",
+          "docDate": "2026-05-29",
+          "url": "https://learn.microsoft.com/azure/well-architected/reliability/checklist",
+          "relation": "primary",
+          "why": "LRS replicates data only within a single datacenter and does not survive zone or region failures."
+        }
+      ],
+      "chain": [
+        "collector"
+      ],
+      "sources": {
+        "collector": {
+          "kind": "arg",
+          "scope": "tenant",
+          "evaluated": "resources | where type =~ 'microsoft.storage/storageaccounts' | summarize n=count()",
+          "violations": "resources | where type =~ 'microsoft.storage/storageaccounts' | where tostring(sku.name) =~ 'Standard_LRS' | project id, name, subscriptionId, resourceGroup, location, skuName=tostring(sku.name)"
+        }
+      },
+      "proves": "The storage account SKU is Standard_LRS.",
+      "doesNotProve": "That zone or geo-redundancy is required: LRS may be intentional for non-critical, ephemeral, or dev/test data.",
+      "outputFields": [
+        {
+          "name": "id",
+          "type": "string"
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "alias": "resource"
+        },
+        {
+          "name": "subscriptionId",
+          "type": "string",
+          "alias": "subscription"
+        },
+        {
+          "name": "resourceGroup",
+          "type": "string",
+          "alias": "resourceGroup"
+        },
+        {
+          "name": "location",
+          "type": "string"
+        },
+        {
+          "name": "skuName",
+          "type": "string",
+          "source": "sku.name"
+        }
+      ],
+      "redact": [],
+      "limits": {
+        "maxRows": 20000,
+        "maxPages": 20,
+        "maxParts": 40,
+        "timeoutSec": 30
+      },
+      "requires": [
+        "Reader"
+      ]
+    },
+    {
       "id": "RE-Q-001",
       "pillar": "reliability",
       "title": "Recovery targets are defined",

@@ -100,7 +100,20 @@ if (argv[0] === "--version") out("azure-cli 2.99.0 (synthetic)\\n");
 else if (argv[0] === "account" && argv[1] === "show") out(data.show);
 else if (argv[0] === "account" && argv[1] === "list") out(data.list);
 else if (argv[0] === "ad") out(data.principal + "\\n");
-else if (argv[0] === "rest" && argv[argv.indexOf("--method") + 1] === "get") { const m = argv[argv.indexOf("--url") + 1].match(/subscriptions\\/([^/]+)\\//); const r = (data.rest || {})[m && m[1]]; if (r) out(r); else { process.stderr.write("404 not found"); process.exit(1); } }
+else if (argv[0] === "rest" && argv[argv.indexOf("--method") + 1] === "get") {
+  const u = argv[argv.indexOf("--url") + 1];
+  const gm = u.match(/^https:\\/\\/graph\\.microsoft\\.com\\/v1\\.0\\/users\\/([^/?]+)(\\/memberOf\\/\\$count)?/i);
+  if (gm && data.graph && data.graph[gm[1]]) {
+    out(gm[2] ? data.graph[gm[1]].groupCount : data.graph[gm[1]].user);
+  } else if (u.includes("/providers/microsoft.insights/metrics")) {
+    const rid = u.replace(/^https:\\/\\/management\\.azure\\.com/, "").replace(/\\/providers\\/microsoft\\.insights\\/metrics.*$/i, "");
+    out((data.monitor && data.monitor[rid]) || { value: [] });
+  } else {
+    const m = u.match(/subscriptions\\/([^/]+)\\//);
+    const r = (data.rest || {})[m && m[1]];
+    if (r) out(r); else { process.stderr.write("404 not found"); process.exit(1); }
+  }
+}
 else if (argv[0] === "rest") { const body = JSON.parse(fs.readFileSync(argv[argv.indexOf("--body") + 1].slice(1), "utf8")); fs.appendFileSync(path.join(__dirname, "bodies.jsonl"), JSON.stringify(body) + "\\n"); out(require(path.join(__dirname, "graph.cjs"))(body, data)); }
 else { process.stderr.write("unexpected vector"); process.exit(1); }
 `;
@@ -186,16 +199,30 @@ export async function stubAzForFixture(fx) {
   const queries = {};
   for (const c of catalog.checks) {
     const col = c.sources.collector;
-    if (col?.kind !== "arg") continue;
+    if (!col) continue;
     const f = join(fx, "arg", `${c.id}.json`);
     if (!existsSync(f)) continue;
     const d = readJson(f);
-    queries[col.evaluated] = d.evaluated.pages;
-    queries[col.violations] = d.violations.pages;
+    if (col.kind === "arg") {
+      queries[col.evaluated] = d.evaluated.pages;
+      queries[col.violations] = d.violations.pages;
+    } else if (col.kind === "monitor-metrics") {
+      queries[col.resourceQuery] = d.evaluated.pages;
+    } else if (col.kind === "graph-read") {
+      queries[col.userQuery] = d.evaluated.pages;
+    }
   }
   const rest = {};
   const rf = join(fx, "rest", "OE-LOCK-001.json");
   if (existsSync(rf)) Object.assign(rest, readJson(rf).bySubscription);
+  const monitor = {};
+  for (const id of ["CO-MON-001", "PE-MON-001"]) {
+    const mf = join(fx, "monitor", `${id}.json`);
+    if (existsSync(mf)) Object.assign(monitor, readJson(mf).byResourceId);
+  }
+  const graphData = {};
+  const gf = join(fx, "graph", "SE-IAM-006.json");
+  if (existsSync(gf)) Object.assign(graphData, readJson(gf).byUser);
   const accounts = [sub(FSUB1, "sub-prod"), sub(FSUB2, "sub-nonprod")];
   const graph = `const q = require("./queries.json");
 module.exports = (body) => {
@@ -208,7 +235,7 @@ module.exports = (body) => {
   const rows = page.rows.filter((r) => !subs || !r.subscriptionId || subs.includes(r.subscriptionId));
   return Object.assign({ data: rows, count: rows.length, resultTruncated: page.resultTruncated || "false" }, page.$skipToken ? { $skipToken: page.$skipToken } : {});
 };`;
-  const az = stubAz({ show: { id: FSUB1, tenantId: TENANT, user: { name: "audit@example.invalid", type: "user" } }, list: accounts, principal: PRINCIPAL, rest }, graph);
+  const az = stubAz({ show: { id: FSUB1, tenantId: TENANT, user: { name: "audit@example.invalid", type: "user" } }, list: accounts, principal: PRINCIPAL, rest, monitor, graph: graphData }, graph);
   writeJson(join(az.dir, "queries.json"), queries);
   return { ...az, accounts };
 }

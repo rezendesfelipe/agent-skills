@@ -6,15 +6,15 @@ date: "2026-11-25"
 version: "1.0"
 lang: "pt-BR"
 summary: |2
-  Revisão técnica com 17 achados.
+  Revisão técnica com 35 achados.
 
   | Pilar | Verificações | Avaliadas (dados selados) | Questionário | Aguardando | Não verificadas (motivos) | IDs WAF com verificação |
   | --- | --- | --- | --- | --- | --- | --- |
-  | Segurança | 10 | 9 | 0 | 1 | 0 | 6 de 12 |
-  | Confiabilidade | 4 | 3 | 0 | 1 | 0 | 3 de 10 |
-  | Otimização de custos | 6 | 4 | 0 | 1 | sem API: 1 | 3 de 14 |
-  | Excelência operacional | 3 | 1 | 0 | 1 | sem API: 1 | 1 de 11 |
-  | Eficiência de desempenho | 3 | 2 | 0 | 1 | 0 | 2 de 12 |
+  | Segurança | 15 | 14 | 0 | 1 | 0 | 6 de 12 |
+  | Confiabilidade | 6 | 5 | 0 | 1 | 0 | 3 de 10 |
+  | Otimização de custos | 15 | 13 | 0 | 1 | sem API: 1 | 4 de 14 |
+  | Excelência operacional | 4 | 2 | 0 | 1 | sem API: 1 | 2 de 11 |
+  | Eficiência de desempenho | 4 | 3 | 0 | 1 | 0 | 3 de 12 |
 sources:
   - title: "Azure Well-Architected Framework (checklists de 2025-10-30 a 2026-06-26 (uma data por pilar, em catalog/waf-ids.json))"
     url: "https://learn.microsoft.com/azure/well-architected/"
@@ -33,18 +33,18 @@ changes:
   - version: "1.0"
     date: "2026-11-25"
     author: "Autor Exemplo"
-    description: "Primeira emissão do relatório de avaliação com 17 achado(s) e 0 não verificado(s)."
+    description: "Primeira emissão do relatório de avaliação com 35 achado(s) e 0 não verificado(s)."
 ---
 
 > **Este relatório não foi revisado por uma pessoa. Foi gerado sem a aprovação de um revisor.**
 
 # Avaliação em resumo
 
-Esta avaliação de Cliente Exemplo registra 17 achado(s): 0 Crítico(s), 0 Alto(s), 0 Médio(s), 17 Baixo(s) e 0 Informativo(s). 0 afirmação(ões) não pôde(puderam) ser verificada(s) e aparece(m) separadamente. 0 achado(s) são ganhos rápidos.
+Esta avaliação de Cliente Exemplo registra 35 achado(s): 0 Crítico(s), 0 Alto(s), 0 Médio(s), 35 Baixo(s) e 0 Informativo(s). 0 afirmação(ões) não pôde(puderam) ser verificada(s) e aparece(m) separadamente. 0 achado(s) são ganhos rápidos.
 
 # Principais achados
 
-Estão listados aqui os 10 achados mais bem classificados de 17. Todos os achados, com a evidência citada, estão no Anexo A.
+Estão listados aqui os 10 achados mais bem classificados de 35. Todos os achados, com a evidência citada, estão no Anexo A.
 
 | ID | Achado | Severidade | Confiança | Esforço |
 |---|---|---|---|---|
@@ -53,11 +53,11 @@ Estão listados aqui os 10 achados mais bem classificados de 17. Todos os achado
 | F-003 | Grupo de segurança de rede permite portas de gerenciamento a partir da Internet | Baixa | Verificado | M |
 | F-004 | Cofres de chaves sem proteção contra eliminação definitiva | Baixa | Verificado | M |
 | F-005 | Papel Owner atribuído a um usuário no escopo da assinatura | Baixa | Verificado | M |
-| F-006 | Planos do Defender for Cloud desligados | Baixa | Verificado | M |
-| F-007 | Avaliações do Defender não saudáveis | Baixa | Verificado | M |
-| F-008 | Assinatura sem atribuição de política | Baixa | Verificado | M |
-| F-009 | Máquinas virtuais sem zona ou conjunto de disponibilidade | Baixa | Verificado | M |
-| F-010 | Máquinas virtuais sem item de backup | Baixa | Verificado | M |
+| F-006 | Papel Contributor ou User Access Administrator atribuído a um usuário na assinatura ou grupo de recursos | Baixa | Verificado | M |
+| F-007 | Papel privilegiado atribuído a um ServicePrincipal no escopo da assinatura | Baixa | Verificado | M |
+| F-008 | Definições de papel RBAC personalizado com ações curinga (\*) | Baixa | Verificado | M |
+| F-009 | Permissões RBAC do Azure atribuídas a grupos (Group) | Baixa | Verificado | M |
+| F-010 | Contas de usuário inativas com atribuições RBAC do Azure (Microsoft Graph) | Baixa | Verificado | M |
 
 # Matriz de severidade e esforço
 
@@ -68,7 +68,7 @@ IDs dos achados por severidade (linhas) e esforço estimado (colunas). O esforç
 | Crítica | - | - | - | - |
 | Alta | - | - | - | - |
 | Média | - | - | - | - |
-| Baixa | - | F-001, F-002, F-003, F-004, F-005, F-006, F-007, F-008, F-009, F-010, F-011, F-012, F-013, F-014, F-015, F-016, F-017 | - | - |
+| Baixa | - | F-001, F-002, F-003, F-004, F-005, F-006, F-007, F-008, F-009, F-010, F-011, F-012, F-013, F-014, F-015, F-016, F-017, F-018, F-019, F-020, F-021, F-022, F-023, F-024, F-025, F-026, F-027, F-028, F-029, F-030, F-031, F-032, F-033, F-034, F-035 | - | - |
 
 ## Ganhos rápidos
 

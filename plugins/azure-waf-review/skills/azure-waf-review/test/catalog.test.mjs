@@ -128,7 +128,7 @@ test("az-read: only a vector of the closed list", () => {
 
 test("the shipped catalog is valid, small, honest and covers every pillar", () => {
   const cat = loadCatalog();
-  assert.ok(cat.checks.length >= 20 && cat.checks.length <= 30, `size ${cat.checks.length}`);
+  assert.ok(cat.checks.length >= 40 && cat.checks.length <= 60, `size ${cat.checks.length}`);
   assert.match(cat.sha256, /^[0-9a-f]{64}$/);
   assert.deepEqual(validateCatalog(cat.checks, { wafIds: cat.wafIds }), []);
   for (const p of ["security", "reliability", "cost", "operations", "performance"]) {
@@ -194,4 +194,26 @@ test("WAF labels follow the official checklists (the review found OE:06 and OE:0
   assert.match(t("SE:07"), /encrypt/i);
   assert.match(t("SE:10"), /monitor/i);
   assert.match(t("CO:03"), /cost data/i);
+});
+
+test("monitor-metrics and graph-read checks are validated for allowlisted metrics, modes, thresholds, and KQL", () => {
+  const fullCtx = { wafIds: new Set(loadCatalog().wafIds.keys()) };
+  const mon = structuredClone(loadCatalog().checks.find((c) => c.id === "CO-MON-001"));
+  assert.deepEqual(validateCheck(mon, fullCtx), []);
+  const badMetric = structuredClone(mon);
+  badMetric.sources.collector.targets["microsoft.compute/virtualmachines"].metric = "SecretMetric";
+  assert.match(validateCheck(badMetric, fullCtx).join("\n"), /non-allowlisted metric/);
+  const badMode = structuredClone(mon);
+  badMode.sources.collector.mode = "arbitrary";
+  assert.match(validateCheck(badMode, fullCtx).join("\n"), /underutilized or saturated/);
+  const gr = structuredClone(loadCatalog().checks.find((c) => c.id === "SE-IAM-006"));
+  assert.deepEqual(validateCheck(gr, fullCtx), []);
+  const badDays = structuredClone(gr);
+  badDays.sources.collector.inactivityDays = 0;
+  assert.match(validateCheck(badDays, fullCtx).join("\n"), /inactivityDays/);
+});
+
+test("references/rules-catalog.md documents every check in the shipped catalog", () => {
+  const doc = readFileSync(join(CATALOG_DIR, "..", "references", "rules-catalog.md"), "utf8");
+  for (const c of loadCatalog().checks) assert.ok(doc.includes(`\`${c.id}\``), `missing ${c.id} in rules-catalog.md`);
 });

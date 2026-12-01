@@ -40,7 +40,7 @@ A person who runs `assess.mjs render` or `assess.mjs verify` directly is not gat
 
 ## What is and is not verified
 
-The catalog is a sample of each pillar's recommendations. The manual tests by the user (`references/manual-test.md`) are what confirms real Resource Graph behavior, volume, the WSL setup and opening the diagram in draw.io: until then those are not verified. Many Reliability and Operational Excellence recommendations are practices, so their share of questionnaire or not verified is large by design.
+The catalog is a sample of each pillar's recommendations (full rule list, how each is applied, and expected results: `references/rules-catalog.md`). The manual tests by the user (`references/manual-test.md`) are what confirms real Resource Graph behavior, volume, the WSL setup and opening the diagram in draw.io: until then those are not verified. Many Reliability and Operational Excellence recommendations are practices, so their share of questionnaire or not verified is large by design.
 
 ## Examples
 

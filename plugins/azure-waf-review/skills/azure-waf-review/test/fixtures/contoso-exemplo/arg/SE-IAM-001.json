@@ -21,6 +21,7 @@
             "principalId": "00000000-0000-0000-0000-000000000101",
             "principalType": "User",
             "roleName": "Owner",
+            "roleDefinitionId": "/subscriptions/00000000-0000-0000-0000-000000000001/providers/Microsoft.Authorization/roleDefinitions/00000000-0000-0000-0000-000000000901",
             "scope": "/subscriptions/00000000-0000-0000-0000-000000000001"
           }
         ]

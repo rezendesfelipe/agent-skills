@@ -14,15 +14,16 @@ const skip = !hasAssess() && "the assessment-report plugin is not in this checko
 const status = (cwd) => { const r = run(["status", "--run", "r1", "--json"], { cwd }); assert.equal(r.code, 0, r.out); return JSON.parse(r.stdout); };
 
 test("status --json: severity counts come from severity-summary.json only after cap-check passed, and equal the assessment", { skip }, () => {
-  const { cwd, runDir } = assessedRun({});
+  const { cwd, runDir, map } = assessedRun({});
+  const n = map.findings.length;
   const before = status(cwd);
   assert.equal(before.severity, null, "no cap-check yet: no number to copy");
   assert.match(before.severityNote, /cap-check/);
   assert.equal(run(["cap-check", "--run", "r1"], { cwd }).code, 0);
   const s = status(cwd);
-  assert.deepEqual(s.severity, { Critical: 0, High: 0, Medium: 0, Low: 17, Info: 0 });
-  assert.equal(s.findings, 17);
-  assert.equal(s.confidence.verified, 17);
+  assert.deepEqual(s.severity, { Critical: 0, High: 0, Medium: 0, Low: n, Info: 0 });
+  assert.equal(s.findings, n);
+  assert.equal(s.confidence.verified, n);
   assert.equal(s.humanReviewed, false);
   assert.equal(s.mcpUsed, false);
   assert.equal(s.fixtures, true);

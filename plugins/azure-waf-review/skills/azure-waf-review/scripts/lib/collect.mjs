@@ -72,13 +72,13 @@ async function call(fn, st) {
 const isTruncated = (b) => b?.resultTruncated === true || String(b?.resultTruncated).toLowerCase() === "true";
 
 /** All pages of one Resource Graph query on one scope. @returns {{rows: object[], pages: number}|{timeout: true}} */
-async function argQuery(check, role, scopeParts, transport, st) {
+async function argQuery(check, role, scopeParts, transport, st, query = check.sources.collector[role]) {
   const lim = check.limits;
   const rows = [];
   let cursor = null;
   let pages = 0;
   for (;;) {
-    const req = { query: check.sources.collector[role], ...scopeParts, options: { $top: PAGE_SIZE, ...(cursor ? { $skipToken: cursor } : {}), resultFormat: "objectArray" } };
+    const req = { query, ...scopeParts, options: { $top: PAGE_SIZE, ...(cursor ? { $skipToken: cursor } : {}), resultFormat: "objectArray" } };
     const r = await call(() => transport.resourceGraph(req, { checkId: check.id, role, page: pages + 1 }), st);
     if (r.timeout) return { timeout: true };
     const data = r.body?.data;
@@ -95,15 +95,15 @@ async function argQuery(check, role, scopeParts, transport, st) {
 }
 
 /** Runs one role, splitting the scope per subscription once if the first attempt times out. */
-async function roleQuery(check, role, scope, transport, st) {
-  const whole = await argQuery(check, role, scopeFields(scope), transport, st);
+async function roleQuery(check, role, scope, transport, st, query = check.sources.collector[role]) {
+  const whole = await argQuery(check, role, scopeFields(scope), transport, st, query);
   if (!whole.timeout) return whole;
   if (scope.kind !== "subscriptions" || scope.subscriptions.length < 2) throw new Void("timeout", { class: "timeout", status: null });
   st.retries.push({ reason: "timeout", split: "per-subscription", role });
   const rows = [];
   let pages = 0;
   for (const sub of scope.subscriptions) {
-    const part = await argQuery(check, role, { subscriptions: [sub] }, transport, st);
+    const part = await argQuery(check, role, { subscriptions: [sub] }, transport, st, query);
     if (part.timeout) throw new Void("timeout", { class: "timeout", status: null });
     rows.push(...part.rows);
     pages += part.pages;
@@ -170,11 +170,84 @@ async function runRest(check, scope, transport, st) {
   return { evaluated: n, rows, pages: { evaluated: pages, violations: pages } };
 }
 
+async function runMonitorMetrics(check, scope, transport, st) {
+  const col = check.sources.collector;
+  const ev = await roleQuery(check, "evaluated", scope, transport, st, col.resourceQuery);
+  const rows = [];
+  let vPages = 0;
+  const round2 = (v) => Math.round(v * 100) / 100;
+  for (const r of ev.rows) {
+    const cfg = col.targets[String(r.resourceType ?? "").toLowerCase()];
+    if (!cfg) continue;
+    const metricParam = cfg.metric.replace(/ /g, "+");
+    const url = `https://management.azure.com${r.id}/providers/microsoft.insights/metrics?api-version=2023-10-01&timespan=P90D&interval=PT1D&metricnames=${metricParam}&aggregation=Average,Maximum`;
+    const res = await call(() => transport.restGet(url, { checkId: check.id, role: "metrics", resourceId: r.id, subscription: r.subscriptionId }), st);
+    if (res.timeout) throw new Void("timeout", { class: "timeout", status: null });
+    vPages++;
+    const series = res.body?.value?.[0]?.timeseries ?? [];
+    let sumAvg = 0;
+    let avgCount = 0;
+    let maxVal = null;
+    for (const ts of series) {
+      for (const pt of ts.data ?? []) {
+        if (typeof pt.average === "number" && Number.isFinite(pt.average)) { sumAvg += pt.average; avgCount++; }
+        if (typeof pt.maximum === "number" && Number.isFinite(pt.maximum)) maxVal = maxVal === null ? pt.maximum : Math.max(maxVal, pt.maximum);
+      }
+    }
+    if (avgCount === 0 && maxVal === null) continue;
+    const avgUtilization = avgCount > 0 ? round2(sumAvg / avgCount) : round2(maxVal);
+    const maxUtilization = maxVal !== null ? round2(maxVal) : avgUtilization;
+    const sampleDays = Math.max(avgCount, maxVal !== null ? 1 : 0);
+    const hit = col.mode === "underutilized"
+      ? maxUtilization <= col.maxThreshold && avgUtilization <= col.avgThreshold
+      : maxUtilization >= col.maxThreshold || avgUtilization >= col.avgThreshold;
+    if (hit) rows.push({ id: r.id, name: r.name, subscriptionId: r.subscriptionId, resourceGroup: r.resourceGroup, location: r.location, resourceType: r.resourceType, metricName: cfg.metric, avgUtilization, maxUtilization, sampleDays });
+  }
+  return { evaluated: ev.rows.length, rows, pages: { evaluated: ev.pages, violations: vPages } };
+}
+
+async function runGraphRead(check, scope, transport, st, now) {
+  if (typeof transport.graphGet !== "function") throw new Void("no-permission", { class: "no-permission", status: 403 });
+  const col = check.sources.collector;
+  const ev = await roleQuery(check, "evaluated", scope, transport, st, col.userQuery);
+  const seen = new Map();
+  for (const r of ev.rows) {
+    const pid = String(r.principalId ?? "").trim();
+    if (GUID_RE.test(pid) && !seen.has(pid.toLowerCase())) seen.set(pid.toLowerCase(), { principalId: pid, subscriptionId: r.subscriptionId });
+  }
+  const rows = [];
+  let vPages = 0;
+  const nowMs = Date.parse(now());
+  for (const { principalId, subscriptionId } of seen.values()) {
+    const uUrl = `https://graph.microsoft.com/v1.0/users/${principalId}?$select=id,signInActivity`;
+    const uRes = await call(() => transport.graphGet(uUrl, { checkId: check.id, role: "user", principalId }), st);
+    if (uRes.timeout) throw new Void("timeout", { class: "timeout", status: null });
+    vPages++;
+    const gUrl = `https://graph.microsoft.com/v1.0/users/${principalId}/memberOf/$count`;
+    const gRes = await call(() => transport.graphGet(gUrl, { checkId: check.id, role: "groups", principalId, eventual: true }), st);
+    if (gRes.timeout) throw new Void("timeout", { class: "timeout", status: null });
+    vPages++;
+    const last = uRes.body?.signInActivity?.lastSignInDateTime;
+    const lastMs = last ? Date.parse(last) : NaN;
+    const daysSinceLastSignIn = Number.isFinite(lastMs) ? Math.max(0, Math.floor((nowMs - lastMs) / 86_400_000)) : null;
+    let groupCount = null;
+    if (typeof gRes.body === "number" && Number.isFinite(gRes.body)) groupCount = gRes.body;
+    else if (typeof gRes.text === "string" && /^\d+$/.test(gRes.text.trim())) groupCount = Number(gRes.text.trim());
+    if (daysSinceLastSignIn === null || daysSinceLastSignIn >= col.inactivityDays) {
+      rows.push({ id: `/subscriptions/${subscriptionId}/providers/Microsoft.DirectoryServices/users/${principalId}`, subscriptionId, principalId, daysSinceLastSignIn, groupCount });
+    }
+  }
+  return { evaluated: seen.size, rows, pages: { evaluated: ev.pages, violations: vPages } };
+}
+
 /** Only the violations of one check, for reverify: the same paging, limits and retries as collect. @returns {Promise<{rows: object[]}|{error: object, reason: string}>} */
-export async function fetchViolations({ check, transport, scope, sleep, budget }) {
+export async function fetchViolations({ check, transport, scope, sleep, budget, now = () => new Date().toISOString() }) {
   const st = { budget, sleep, retries: [], waited: 0 };
   try {
-    if (check.sources.collector.kind === "rest-get") return { rows: (await runRest(check, scope, transport, st)).rows };
+    const kind = check.sources.collector.kind;
+    if (kind === "rest-get") return { rows: (await runRest(check, scope, transport, st)).rows };
+    if (kind === "monitor-metrics") return { rows: (await runMonitorMetrics(check, scope, transport, st)).rows };
+    if (kind === "graph-read") return { rows: (await runGraphRead(check, scope, transport, st, now)).rows };
     return { rows: (await roleQuery(check, "violations", scope, transport, st)).rows };
   } catch (e) {
     if (!(e instanceof Void)) throw e;
@@ -207,6 +280,12 @@ export async function collectCheck({ check, transport, scope, collectedDir, reda
     let rows;
     if (check.sources.collector.kind === "rest-get") {
       const r = await runRest(check, scope, transport, st);
+      evaluated = r.evaluated; rows = r.rows; entry.pages = r.pages;
+    } else if (check.sources.collector.kind === "monitor-metrics") {
+      const r = await runMonitorMetrics(check, scope, transport, st);
+      evaluated = r.evaluated; rows = r.rows; entry.pages = r.pages;
+    } else if (check.sources.collector.kind === "graph-read") {
+      const r = await runGraphRead(check, scope, transport, st, now);
       evaluated = r.evaluated; rows = r.rows; entry.pages = r.pages;
     } else {
       const ev = await roleQuery(check, "evaluated", scope, transport, st);

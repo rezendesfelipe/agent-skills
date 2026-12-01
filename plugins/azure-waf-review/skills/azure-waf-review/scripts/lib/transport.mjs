@@ -5,7 +5,7 @@ import { execFile } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ARG_PATH, MGMT_HOST, azArgs, childEnv, isAllowedAzVector, isAllowedUrl } from "./azread.mjs";
+import { ARG_PATH, MGMT_HOST, azArgs, childEnv, isAllowedAzVector, isAllowedGraphUrl, isAllowedMonitorUrl, isAllowedUrl } from "./azread.mjs";
 import { kqlProblems } from "./kql.mjs";
 import { classifyAzPath, quoteWinArg } from "./platform.mjs";
 
@@ -68,7 +68,13 @@ export function createAzTransport({ azPath = "az", parentEnv = process.env, time
     },
     async restGet(url, ctx = {}) {
       if (!isAllowedUrl(url, "GET")) throw new Error("URL is not on the allowlist (host, https and api-version)");
+      if (ctx.role === "metrics" && !isAllowedMonitorUrl(url)) throw new Error("Monitor metrics URL is not on the allowlist");
       return call(["rest", "--method", "get", "--url", url, "--only-show-errors"], ctx);
+    },
+    async graphGet(url, ctx = {}) {
+      if (!isAllowedGraphUrl(url, "GET")) throw new Error("Graph URL is not on the allowlist");
+      const args = ["rest", "--method", "get", "--url", url, ...(ctx.eventual ? ["--headers", "ConsistencyLevel=eventual"] : []), "--only-show-errors"];
+      return call(args, ctx);
     },
     async azRead(vector) {
       const args = azArgs(vector); // throws when the vector is not on the closed list
@@ -95,10 +101,23 @@ export function createFixtureTransport(dir) {
       return { status: 200, body: { data: rows, count: rows.length, totalRecords: rows.length, resultTruncated: page.resultTruncated ?? "false", ...(page.$skipToken ? { $skipToken: page.$skipToken } : {}) } };
     },
     async restGet(url, ctx = {}) {
+      if (ctx.role === "metrics") {
+        const data = readJson(`monitor/${ctx.checkId}.json`);
+        const body = data?.byResourceId?.[ctx.resourceId];
+        return body ? { status: 200, body } : { status: 200, body: { value: [] } };
+      }
       const data = readJson(`rest/${ctx.checkId}.json`);
       const sub = url.match(/\/subscriptions\/([^/]+)\//)?.[1];
       const body = data?.bySubscription?.[sub];
       return body ? { status: 200, body } : { status: 404, errorClass: "http" };
+    },
+    async graphGet(url, ctx = {}) {
+      const data = readJson(`graph/${ctx.checkId}.json`);
+      if (!data || data.noPermission) return { status: 403, errorClass: "no-permission" };
+      const u = data.byUser?.[ctx.principalId];
+      if (!u) return { status: 404, errorClass: "http" };
+      if (url.includes("/memberOf/$count")) return { status: 200, body: u.groupCount ?? 0 };
+      return { status: 200, body: u.user ?? { id: ctx.principalId } };
     },
     async azRead(vector) {
       if (!isAllowedAzVector(vector)) throw new Error(`az vector is not on the closed list: ${JSON.stringify(vector)}`);
