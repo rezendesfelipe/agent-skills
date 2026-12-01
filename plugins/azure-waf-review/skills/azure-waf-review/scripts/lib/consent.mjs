@@ -12,7 +12,7 @@ import { isAllowedAzVector } from "./azread.mjs";
 import { loadCatalog } from "./catalog.mjs";
 import { kqlProblems } from "./kql.mjs";
 import { classifyAzPath, isolatedProfileProblem, runBaseProblem } from "./platform.mjs";
-import { GUID_RE, UsageError, canonicalSha, checkRunId, sha256, writeFileAtomic, writeJsonFile } from "./util.mjs";
+import { GUID_RE, UsageError, canonicalSha, checkRunId, readRegular, sha256, writeFileAtomic, writeJsonFile } from "./util.mjs";
 
 export const STAGES = ["nonprod", "prod", "root-mg"];
 export const PREVIOUS_STAGE = { prod: "nonprod", "root-mg": "prod" };
@@ -254,11 +254,10 @@ export function consentProblems(c, { runId } = {}) {
 /** Reads and validates `<runDir>/consent.json`. @returns {{consent: object|null, sha256: string|null, problems: string[]}} */
 export function readConsent(runDir, runId) {
   const f = join(runDir, "consent.json");
-  let st;
-  try { st = lstatSync(f); } catch { return { consent: null, sha256: null, problems: ["consent.json is missing: ask the user to run `waf.mjs consent` in their own terminal"] }; }
-  if (st.isSymbolicLink() || !st.isFile()) return { consent: null, sha256: null, problems: ["consent.json must be a regular file"] };
+  let text;
+  try { text = readRegular(f).toString("utf8"); } catch (x) { return { consent: null, sha256: null, problems: [x.code === "ENOENT" ? "consent.json is missing: ask the user to run `waf.mjs consent` in their own terminal" : "consent.json must be a regular file"] }; }
   let c;
-  try { c = JSON.parse(readFileSync(f, "utf8")); } catch (e) { return { consent: null, sha256: null, problems: [`consent.json is not valid JSON (${e.message})`] }; }
+  try { c = JSON.parse(text); } catch (e) { return { consent: null, sha256: null, problems: [`consent.json is not valid JSON (${e.message})`] }; }
   return { consent: c, sha256: consentSha(c), problems: consentProblems(c, { runId }) };
 }
 

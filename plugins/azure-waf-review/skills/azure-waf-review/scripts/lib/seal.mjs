@@ -1,12 +1,12 @@
 // seal-check: the manifest against the files, the catalog, run.json and the assessed root. Tamper-EVIDENT (hash checks), not
 // tamper-proof against someone who can write the manifest and run.json together (the guard of PR 4 keeps the model from writing
 // collected/). Everything in collected/ must be accounted for: the manifest, summary/<pillar>.md files and the sealed parts.
-import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, realpathSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { PILLARS, inventoryQuerySha, querySha } from "./catalog.mjs";
 import { readConsent } from "./consent.mjs";
 import { summaryTexts } from "./reports.mjs";
-import { runSha, sha256, stableStringify } from "./util.mjs";
+import { readRegular, runSha, sha256, stableStringify } from "./util.mjs";
 
 export const PART_FILE = /^[A-Z]{2}-[A-Z]{1,5}-\d{3}\.\d{3}\.jsonl$/;
 const real = (p) => (realpathSync.native ?? realpathSync)(p);
@@ -31,10 +31,10 @@ export function sealCheck({ runDir, catalog, requireAssessment = false, assessme
   let manifest = null;
   if (!existsSync(mpath)) problems.push("collected/manifest.json is missing: nothing is sealed");
   else {
-    try { manifest = JSON.parse(readFileSync(mpath, "utf8")); } catch (e) { problems.push(`collected/manifest.json is not valid JSON (${e.message})`); }
+    try { manifest = JSON.parse(readRegular(mpath).toString("utf8")); } catch (e) { problems.push(e.code === "ELOOP" || e.code === "ENOTREG" ? "manifest.json must be a regular file" : `collected/manifest.json is not valid JSON (${e.message})`); }
   }
   let run = null;
-  try { run = JSON.parse(readFileSync(join(runDir, "run.json"), "utf8")); } catch { problems.push("run.json is missing or not valid JSON: the scope of the run is not sealed"); }
+  try { run = JSON.parse(readRegular(join(runDir, "run.json")).toString("utf8")); } catch { problems.push("run.json is missing or not valid JSON: the scope of the run is not sealed"); }
 
   if (manifest) {
     if (manifest.catalog?.sha256 !== catalog.sha256) problems.push(`catalog hash differs: the manifest says ${String(manifest.catalog?.sha256).slice(0, 12)}, the shipped catalog is ${catalog.sha256.slice(0, 12)}`);
@@ -95,7 +95,7 @@ export function sealCheck({ runDir, catalog, requireAssessment = false, assessme
   else if (assessmentText === undefined && !existsSync(apath)) notes.push("assessment.json does not exist yet: the scope.root seal was NOT checked (waf.mjs render, in PR 1b, requires the file and this seal)");
   else {
     let a = null;
-    try { a = JSON.parse(assessmentText !== undefined ? String(assessmentText) : readFileSync(apath, "utf8")); } catch (e) { problems.push(`assessment.json is not valid JSON (${e.message})`); }
+    try { a = JSON.parse(assessmentText !== undefined ? String(assessmentText) : readRegular(apath).toString("utf8")); } catch (e) { problems.push(`assessment.json is not valid JSON (${e.message})`); }
     if (a) {
       const root = a?.scope?.root;
       if (typeof root !== "string" || !root) problems.push("assessment.json has no scope.root: the assessed root must be <run>/collected");
@@ -117,10 +117,8 @@ function partProblems({ collected, id, e, listed }) {
     if (typeof p.name !== "string" || !PART_FILE.test(p.name) || !p.name.startsWith(`${id}.`)) { problems.push(`${id}: ${JSON.stringify(p.name)} is not a valid part name (<check>.NNN.jsonl of this check)`); continue; }
     listed.add(p.name);
     const f = join(collected, p.name);
-    let st = null;
-    try { st = lstatSync(f); } catch { problems.push(`${p.name}: sealed part is missing`); continue; }
-    if (st.isSymbolicLink() || !st.isFile()) { problems.push(`${p.name}: a sealed part must be a regular file, not a symbolic link or a folder`); continue; }
-    const buf = readFileSync(f);
+    let buf;
+    try { buf = readRegular(f); } catch (x) { problems.push(x.code === "ENOENT" ? `${p.name}: sealed part is missing` : `${p.name}: a sealed part must be a regular file, not a symbolic link or a folder`); continue; }
     if (sha256(buf) !== p.sha256) problems.push(`${p.name}: hash differs from the manifest (the part was edited after collection)`);
     else if (buf.toString("utf8").split("\n").length - 1 !== p.lines) problems.push(`${p.name}: line count differs from the manifest`);
   }
@@ -202,10 +200,8 @@ function summaryProblems({ runDir, catalog, manifest }) {
   for (const [pillar, hash] of Object.entries(sums)) {
     if (!PILLARS.includes(pillar)) { p.push(`the manifest seals a summary for ${JSON.stringify(pillar)}, which is not a pillar`); continue; }
     const f = join(dir, `${pillar}.md`);
-    let st = null;
-    try { st = lstatSync(f); } catch { p.push(`summary/${pillar}.md is sealed in the manifest but missing`); continue; }
-    if (st.isSymbolicLink() || !st.isFile()) { p.push(`summary/${pillar}.md must be a regular file`); continue; }
-    const buf = readFileSync(f);
+    let buf;
+    try { buf = readRegular(f); } catch (x) { p.push(x.code === "ENOENT" ? `summary/${pillar}.md is sealed in the manifest but missing` : `summary/${pillar}.md must be a regular file`); continue; }
     if (sha256(buf) !== hash) { p.push(`summary/${pillar}.md differs from the hash sealed in the manifest (it was edited after collect)`); continue; }
     try {
       const want = summaryTexts({ runDir, catalog, manifest, pillars: [pillar] }).get(pillar);

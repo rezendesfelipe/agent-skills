@@ -1,9 +1,9 @@
 // The sealed inventory (collected/IV-*.jsonl, see collect.mjs collectInventory) as input of `waf.mjs topology`: real counts per subscription,
 // resource group and type, the network resources and their relations. Nothing is inferred: what a query did not return is declared, never drawn.
-import { lstatSync, readFileSync } from "node:fs";
+import { lstatSync } from "node:fs";
 import { join } from "node:path";
 import { PART_FILE } from "./seal.mjs";
-import { lf } from "./util.mjs";
+import { lf, readRegular } from "./util.mjs";
 
 /** Nodes (resource groups plus leaves) of one subscription: the diagram caps a page at 80 cells, and keeps a few for itself. */
 export const PAGE_BUDGET = 70;
@@ -19,8 +19,8 @@ const str = (v) => (typeof v === "string" && v ? v : null);
 /** The lines of one sealed part. The name comes from the manifest, so it must be a part name; a line that is not JSON is an error, never skipped. `all`: rows without an `id` too. */
 export function readPart(runDir, name, { all = false } = {}) {
   if (typeof name !== "string" || !PART_FILE.test(name)) throw new Error(`${JSON.stringify(name)} is not a sealed part name`);
-  for (const f of [runDir, join(runDir, "collected"), join(runDir, "collected", name)]) if (lstatSync(f).isSymbolicLink()) throw new Error(`${f} is a symbolic link: nothing is read through one`);
-  const rows = lf(readFileSync(join(runDir, "collected", name), "utf8")).split("\n").filter(Boolean).map((l, i) => { try { return JSON.parse(l); } catch { throw new Error(`${name}: line ${i + 1} is not valid JSON`); } });
+  for (const f of [runDir, join(runDir, "collected")]) if (lstatSync(f).isSymbolicLink()) throw new Error(`${f} is a symbolic link: nothing is read through one`);
+  const rows = lf(readRegular(join(runDir, "collected", name)).toString("utf8")).split("\n").filter(Boolean).map((l, i) => { try { return JSON.parse(l); } catch { throw new Error(`${name}: line ${i + 1} is not valid JSON`); } });
   return all ? rows : rows.filter((r) => r && typeof r.id === "string");
 }
 

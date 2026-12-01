@@ -10,6 +10,7 @@ import { loadCatalog, validateInventory } from "../scripts/lib/catalog.mjs";
 import { BudgetSpent, collectInventory, runCollect } from "../scripts/lib/collect.mjs";
 import { TXT } from "../scripts/lib/i18n.mjs";
 import { createFixtureTransport } from "../scripts/lib/transport.mjs";
+import { readRegular } from "../scripts/lib/util.mjs";
 import { isPlain, parseArmId } from "../scripts/lib/topology.mjs";
 import { projectRow } from "../scripts/lib/redact.mjs";
 import { PAGE_BUDGET, inventoryOverlay, readPart } from "../scripts/lib/invtopo.mjs";
@@ -479,4 +480,14 @@ test("BAIXO-5: a symbolic link for collected/ or for a part is refused by seal-c
   renameSync(part, join(q.runDir, "elsewhere.jsonl"));
   symlinkSync(join(q.runDir, "elsewhere.jsonl"), part);
   assert.throws(() => readPart(q.runDir, "IV-NET-001.001.jsonl"), /symbolic link/);
+});
+
+test("readRegular opens once with O_NOFOLLOW and reads that descriptor: a link, a folder and a missing file are refused with their own code", { skip: process.platform === "win32" && "O_NOFOLLOW does not exist on Windows" }, () => {
+  const d = tmp("waf-nofollow-");
+  writeFileSync(join(d, "a.jsonl"), "x\n");
+  symlinkSync(join(d, "a.jsonl"), join(d, "link.jsonl"));
+  mkdirSync(join(d, "dir"));
+  assert.equal(readRegular(join(d, "a.jsonl")).toString(), "x\n");
+  for (const [f, code] of [["link.jsonl", "ELOOP"], ["dir", "ENOTREG"], ["none", "ENOENT"]]) assert.throws(() => readRegular(join(d, f)), (e) => e.code === code, f);
+  // swapping the file for a link after a check cannot matter: there is no separate check, the open itself refuses a link (a swap in a test would only restate that)
 });
