@@ -7,7 +7,8 @@ Complete reference of all **44 checks** in `azure-waf-review`, grouped by pillar
 - `fail`: one or more findings/recommendations matched and were sealed as JSONL evidence lines.
 - `pass`: at least 1 target was evaluated (`evaluated > 0`), 0 violations were found, and `scopeComplete` is true.
 - `not-applicable`: 0 matching targets exist in the evaluated scope (`evaluated == 0`).
-- `needs-questionnaire`: practice-only check (`chain: ["questionnaire"]`) answered by the user/team, capped at `reported` (Medium).
+- `needs-questionnaire`: practice-only check (`chain: ["questionnaire"]`) awaiting an answer from the user/team.
+- `answered`: questionnaire check answered by the user/team, capped at `reported` (Medium).
 - `not-verified`: check could not run or complete (`no-permission`, `scope-incomplete`, `timeout`, `truncated`, `budget-exhausted`, `no-api`). Never treated as `pass`.
 
 ## Security (SE) (15 rules)
@@ -92,7 +93,7 @@ Complete reference of all **44 checks** in `azure-waf-review`, grouped by pillar
 ### `SE-DEF-001` — Defender for Cloud plans are off
 
 - **WAF Controls:** SE:10, SE:01
-- **How it is applied:** Azure Resource Graph (`arg`, tenant scope) on `securityresources` | Requires: Security Reader
+- **How it is applied:** Azure Resource Graph (`arg`, tenant scope) on `securityresources` | Requires: Security Reader | Fallback: Questionnaire (`Q-SE-DEF-001`)
 - **Expected result (proves):** The pricing tier of a Defender for Cloud plan is Free.
 - **Does not prove (limits):** Whether another product covers the same resources, or whether alerts are acted on.
 
@@ -257,7 +258,7 @@ Complete reference of all **44 checks** in `azure-waf-review`, grouped by pillar
 ### `CO-RSV-001` — Reservations and savings plans
 
 - **WAF Controls:** CO:05
-- **How it is applied:** Questionnaire (`Q`): 
+- **How it is applied:** No API (`no-api`, always `not-verified`): Reservations are a billing API (Microsoft.Capacity, Cost Management) that v1 does not call.
 - **Expected result (proves):** Nothing: v1 has no source for it.
 - **Does not prove (limits):** Everything; reservations and savings plans are not in Resource Graph and Cost Management is out of scope in v1.
 
@@ -287,7 +288,7 @@ Complete reference of all **44 checks** in `azure-waf-review`, grouped by pillar
 ### `OE-DIAG-001` — Diagnostic settings on each resource
 
 - **WAF Controls:** OE:07
-- **How it is applied:** Questionnaire (`Q`): 
+- **How it is applied:** No API (`no-api`, always `not-verified`): microsoft.insights/diagnosticSettings is not in the Resource Graph supported tables (read 2026-11-25).
 - **Expected result (proves):** Nothing: v1 has no tenant-scale source for it.
 - **Does not prove (limits):** Everything: diagnostic settings are not a Resource Graph table, and one REST call per resource does not fit the query budget.
 
