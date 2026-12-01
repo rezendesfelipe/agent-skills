@@ -1,6 +1,6 @@
 # Azure Well-Architected Rules Catalog
 
-Complete reference of all **44 checks** in `azure-waf-review`, grouped by pillar/category, showing how each rule is applied and what result is expected.
+Complete reference of all **60 checks** in `azure-waf-review`, grouped by pillar/category, showing how each rule is applied and what result is expected.
 
 ## Expected result states
 
@@ -11,7 +11,7 @@ Complete reference of all **44 checks** in `azure-waf-review`, grouped by pillar
 - `answered`: questionnaire check answered by the user/team, capped at `reported` (Medium).
 - `not-verified`: check could not run or complete (`no-permission`, `scope-incomplete`, `timeout`, `truncated`, `budget-exhausted`, `no-api`). Never treated as `pass`.
 
-## Security (SE) (15 rules)
+## Security (SE) (18 rules)
 
 ### `SE-STG-001` — Storage accounts allow public blob access
 
@@ -111,6 +111,27 @@ Complete reference of all **44 checks** in `azure-waf-review`, grouped by pillar
 - **Expected result (proves):** No Azure Policy assignment is recorded for the subscription.
 - **Does not prove (limits):** Policy that reaches the subscription some other way: an assignment at a management group (or inherited from one) has no subscriptionId and is not counted, so a subscription covered only by a management-group assignment is reported here as a FALSE POSITIVE. It also does not show the quality of the policies. If the right side of the join were cut by a limit that is not documented, subscriptions would be reported without a match for the wrong reason (not verified; manual test M-3).
 
+### `SE-DEF-003` — Subscriptions with Defender Secure Score below 70%
+
+- **WAF Controls:** SE:10
+- **How it is applied:** Azure Resource Graph (`arg`, tenant scope) on `securityresources` | Requires: Security Reader
+- **Expected result (proves):** Microsoft Defender for Cloud reports a Secure Score percentage below 0.7 (70%) for the subscription.
+- **Does not prove (limits):** Which specific recommendations lowered the score, or whether compensating controls exist outside Defender for Cloud.
+
+### `SE-POL-001` — Azure Policy non-compliant resources
+
+- **WAF Controls:** SE:01, SE:08
+- **How it is applied:** Azure Resource Graph (`arg`, tenant scope) on `policyresources` | Requires: Reader
+- **Expected result (proves):** Azure Policy records a NonCompliant policy state for the resource and assignment.
+- **Does not prove (limits):** Whether the policy is configured in Audit or Deny mode, or whether an exemption is pending.
+
+### `SE-MI-001` — Compute, Data Factory, and Container Registry resources without Managed Identity
+
+- **WAF Controls:** SE:05, SE:09
+- **How it is applied:** Azure Resource Graph (`arg`, tenant scope) on `resources` | Requires: Reader
+- **Expected result (proves):** The resource has no system-assigned or user-assigned Managed Identity configured.
+- **Does not prove (limits):** Whether the workload needs to access other Azure services, or whether it uses workload identity or another credential store.
+
 ### `SE-Q-001` — Identity controls in Microsoft Entra ID
 
 - **WAF Controls:** SE:05
@@ -118,7 +139,7 @@ Complete reference of all **44 checks** in `azure-waf-review`, grouped by pillar
 - **Expected result (proves):** The answer of the person who knows the practice.
 - **Does not prove (limits):** The actual configuration; Microsoft Entra ID is not read in v1.
 
-## Reliability (RE) (6 rules)
+## Reliability (RE) (9 rules)
 
 ### `RE-VM-001` — Virtual machines without zone or availability set
 
@@ -155,6 +176,27 @@ Complete reference of all **44 checks** in `azure-waf-review`, grouped by pillar
 - **Expected result (proves):** The storage account SKU is Standard_LRS.
 - **Does not prove (limits):** That zone or geo-redundancy is required: LRS may be intentional for non-critical, ephemeral, or dev/test data.
 
+### `RE-NET-001` — Virtual networks with disconnected peerings
+
+- **WAF Controls:** RE:05
+- **How it is applied:** Azure Resource Graph (`arg`, tenant scope) on `resources` | Requires: Reader
+- **Expected result (proves):** At least one peering on the virtual network is in the Disconnected state.
+- **Does not prove (limits):** Whether the remote virtual network was intentionally decommissioned or whether traffic is routed over another path.
+
+### `RE-SH-001` — Active Azure Service Health events
+
+- **WAF Controls:** RE:10
+- **How it is applied:** Azure Resource Graph (`arg`, tenant scope) on `servicehealthresources` | Requires: Reader
+- **Expected result (proves):** Azure Service Health reports an Active event (incident, maintenance, or advisory) affecting the subscription.
+- **Does not prove (limits):** Whether any specific workload in the subscription is degraded by the event.
+
+### `RE-ASR-001` — Unhealthy Azure Site Recovery replicated items
+
+- **WAF Controls:** RE:09
+- **How it is applied:** Azure Resource Graph (`arg`, tenant scope) on `recoveryservicesresources` | Requires: Reader
+- **Expected result (proves):** Azure Site Recovery reports replicationHealth different from Normal for the replicated item.
+- **Does not prove (limits):** Whether a failover test has been performed or whether the RPO/RTO targets of the workload are met.
+
 ### `RE-Q-001` — Recovery targets are defined
 
 - **WAF Controls:** RE:04
@@ -162,7 +204,7 @@ Complete reference of all **44 checks** in `azure-waf-review`, grouped by pillar
 - **Expected result (proves):** The answer of the person who knows the practice.
 - **Does not prove (limits):** Whether the targets are met; no API shows it.
 
-## Cost Optimization (CO) (15 rules)
+## Cost Optimization (CO) (19 rules)
 
 ### `CO-ORP-001` — Unattached managed disks
 
@@ -255,6 +297,34 @@ Complete reference of all **44 checks** in `azure-waf-review`, grouped by pillar
 - **Expected result (proves):** The resource has no non-empty tag named costcenter.
 - **Does not prove (limits):** That cost is allocated correctly, or that the tag value is right. The tag key is matched exactly as costcenter (Resource Graph compares tag names case-sensitively), so a tag named CostCenter is reported as missing; the evaluated count is every resource of the table, including types that cannot carry tags, so the failing count is an upper bound. The owner tag value is pseudonymized by a hash, never shown.
 
+### `CO-AHB-001` — Windows virtual machines without Azure Hybrid Benefit
+
+- **WAF Controls:** CO:05, CO:07
+- **How it is applied:** Azure Resource Graph (`arg`, tenant scope) on `resources` | Requires: Reader
+- **Expected result (proves):** The Windows virtual machine has an empty licenseType, indicating Azure Hybrid Benefit is not enabled.
+- **Does not prove (limits):** Whether the organization holds eligible Windows Server licenses with Software Assurance or CSP subscription benefits.
+
+### `CO-PRK-001` — Virtual machines without an auto-shutdown schedule
+
+- **WAF Controls:** CO:08, CO:12
+- **How it is applied:** Azure Resource Graph (`arg`, tenant scope) on `resources` | Requires: Reader
+- **Expected result (proves):** No microsoft.devtestlab/schedules ComputeVmShutdownTask resource targets the virtual machine.
+- **Does not prove (limits):** That auto-shutdown is appropriate: 24x7 production VMs are intentionally always-on, and external automation (Azure Automation, Logic Apps, FinOps runbooks) is not detected here. If the right side of the join were cut by a limit that is not documented, VMs would be reported as unscheduled for the wrong reason (not verified; manual test M-3).
+
+### `CO-BUD-001` — Subscriptions without Cost Management budgets
+
+- **WAF Controls:** CO:04
+- **How it is applied:** ARM REST GET (`rest-get`, per subscription) `https://management.azure.com/subscriptions/{subscriptionId}/providers/Microsoft.Consumption/budgets` (`violationWhen: empty-value`) | Requires: Reader
+- **Expected result (proves):** The Microsoft.Consumption/budgets list of the subscription is empty.
+- **Does not prove (limits):** Whether budgets are defined at a management group or billing account scope, or whether alerts are routed to an active channel.
+
+### `CO-FIN-001` — Subscriptions without Cost Management exports
+
+- **WAF Controls:** CO:03
+- **How it is applied:** ARM REST GET (`rest-get`, per subscription) `https://management.azure.com/subscriptions/{subscriptionId}/providers/Microsoft.CostManagement/exports` (`violationWhen: empty-value`) | Requires: Reader
+- **Expected result (proves):** The Microsoft.CostManagement/exports list of the subscription is empty.
+- **Does not prove (limits):** Whether exports are configured at the billing account, enrollment, or management group scope.
+
 ### `CO-RSV-001` — Reservations and savings plans
 
 - **WAF Controls:** CO:05
@@ -269,7 +339,7 @@ Complete reference of all **44 checks** in `azure-waf-review`, grouped by pillar
 - **Expected result (proves):** The answer of the person who knows the practice.
 - **Does not prove (limits):** The amounts or the alert routing; Cost Management is not read in v1.
 
-## Operational Excellence (OE) (4 rules)
+## Operational Excellence (OE) (8 rules)
 
 ### `OE-LOCK-001` — Subscriptions with no resource lock
 
@@ -292,6 +362,34 @@ Complete reference of all **44 checks** in `azure-waf-review`, grouped by pillar
 - **Expected result (proves):** Nothing: v1 has no tenant-scale source for it.
 - **Does not prove (limits):** Everything: diagnostic settings are not a Resource Graph table, and one REST call per resource does not fit the query budget.
 
+### `OE-MON-001` — Log Analytics workspaces with retention below 30 days
+
+- **WAF Controls:** OE:07
+- **How it is applied:** Azure Resource Graph (`arg`, tenant scope) on `resources` | Requires: Reader
+- **Expected result (proves):** The Log Analytics workspace retentionInDays setting is below 30 days.
+- **Does not prove (limits):** Whether logs are archived to a Storage Account or Data Explorer for long-term retention, or whether per-table retention differs.
+
+### `OE-ALT-001` — Subscriptions without Azure Monitor metric alert rules
+
+- **WAF Controls:** OE:07, OE:08
+- **How it is applied:** ARM REST GET (`rest-get`, per subscription) `https://management.azure.com/subscriptions/{subscriptionId}/providers/Microsoft.Insights/metricAlerts` (`violationWhen: empty-value`) | Requires: Reader
+- **Expected result (proves):** The Microsoft.Insights/metricAlerts list of the subscription is empty.
+- **Does not prove (limits):** Whether log search alerts, activity log alerts, or external monitoring tools (such as Prometheus/Grafana or Datadog) are used instead.
+
+### `OE-TAG-001` — Resources missing owner or environment governance tags
+
+- **WAF Controls:** OE:01, OE:02
+- **How it is applied:** Azure Resource Graph (`arg`, tenant scope) on `resources` | Requires: Reader
+- **Expected result (proves):** The resource is missing a non-empty owner or environment tag.
+- **Does not prove (limits):** Whether equivalent tags exist under different casing or key names (Resource Graph compares tag names case-sensitively), or whether the resource type supports tags. Tag values are pseudonymized by a hash, never shown.
+
+### `OE-MIG-001` — External workloads and Azure Migrate discovery coverage
+
+- **WAF Controls:** OE:05, OE:01
+- **How it is applied:** Questionnaire (`Q-OE-MIG-001`): Are on-premises or external workloads in scope for migration inventoried in Azure Migrate (or a CMDB) with defined move groups and dependency mapping?
+- **Expected result (proves):** The answer of the person who knows the migration and discovery practice.
+- **Does not prove (limits):** The completeness of Azure Migrate appliance discovery or CMDB accuracy; external workloads are not visible in Azure Resource Manager.
+
 ### `OE-Q-001` — Incident process and on-call
 
 - **WAF Controls:** OE:08
@@ -299,7 +397,7 @@ Complete reference of all **44 checks** in `azure-waf-review`, grouped by pillar
 - **Expected result (proves):** The answer of the person who knows the practice.
 - **Does not prove (limits):** Whether the process works; no API shows it.
 
-## Performance Efficiency (PE) (4 rules)
+## Performance Efficiency (PE) (6 rules)
 
 ### `PE-ASP-001` — App Service plans without an autoscale setting
 
@@ -321,6 +419,20 @@ Complete reference of all **44 checks** in `azure-waf-review`, grouped by pillar
 - **How it is applied:** Azure Monitor Metrics 90d (`monitor-metrics`, `P90D` / `PT1D`) — mode `saturated` (avg >= 70% or max >= 85%) on `microsoft.compute/virtualmachines` (`Percentage CPU`), `microsoft.compute/virtualmachinescalesets` (`Percentage CPU`), `microsoft.web/serverfarms` (`CpuPercentage`), `microsoft.sql/servers/databases` (`cpu_percent`) | Requires: Reader
 - **Expected result (proves):** Azure Monitor 90-day daily metrics (P90D, PT1D) report average CPU >= 70% or maximum CPU >= 85%.
 - **Does not prove (limits):** Whether the workload experienced user-visible latency, or whether short sub-day bursts were smoothed by PT1D aggregation.
+
+### `PE-AKS-001` — AKS clusters with single-node default pool or autoscaling disabled
+
+- **WAF Controls:** PE:05, PE:03
+- **How it is applied:** Azure Resource Graph (`arg`, tenant scope) on `resources` | Requires: Reader
+- **Expected result (proves):** The first agent pool of the AKS cluster has fewer than 2 nodes or does not have cluster autoscaler enabled.
+- **Does not prove (limits):** Whether additional user node pools have autoscaling enabled, or whether KEDA/HPA or Karpenter (NAP) is used instead.
+
+### `PE-MON-002` — Saturated PaaS memory or DTU over 90 days (Azure Monitor)
+
+- **WAF Controls:** PE:04, PE:12
+- **How it is applied:** Azure Monitor Metrics 90d (`monitor-metrics`, `P90D` / `PT1D`) — mode `saturated` (avg >= 75% or max >= 90%) on `microsoft.web/serverfarms` (`MemoryPercentage`), `microsoft.sql/servers/databases` (`dtu_consumption_percent`) | Requires: Reader
+- **Expected result (proves):** Azure Monitor 90-day daily metrics (P90D, PT1D) report average memory/DTU >= 75% or maximum >= 90%.
+- **Does not prove (limits):** Whether short sub-day spikes were smoothed by PT1D aggregation, or whether vCore SQL databases use CPU/storage metrics instead of DTU.
 
 ### `PE-Q-001` — Performance targets and load tests
 

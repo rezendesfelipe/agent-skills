@@ -29,12 +29,26 @@
     "properties.type": "string",
     "properties.numberOfSites": "number",
     "properties.extended.instanceView.powerState.code": "string",
-    "kind": "string"
+    "kind": "string",
+    "identity.type": "string",
+    "properties.complianceState": "string",
+    "properties.policyAssignmentName": "string",
+    "properties.resourceId": "string",
+    "properties.eventType": "string",
+    "properties.status": "string",
+    "properties.title": "string",
+    "properties.replicationHealth": "string",
+    "properties.protectionState": "string",
+    "properties.storageProfile.osDisk.osType": "string",
+    "properties.targetResourceId": "string",
+    "properties.retentionInDays": "number",
+    "properties.kubernetesVersion": "string"
   },
   "derived": {
     "coalesce(array_length(zones),0)": "number",
     "tolower(type)": "string",
-    "strcat(tolower(name),'|',tolower(type))": "string"
+    "strcat(tolower(name),'|',tolower(type))": "string",
+    "todouble(properties.score.percentage)": "number"
   },
   "standardColumns": [
     "id",
