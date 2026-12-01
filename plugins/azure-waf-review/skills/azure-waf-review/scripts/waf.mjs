@@ -531,7 +531,10 @@ async function main() {
   if (cmd === "topology") {
     // a refusal for a bad flag must not leave an old topology file that looks current
     const i = argv.indexOf("--run");
-    if (i > 0 && argv[i + 1]) { try { const dir = join(process.cwd(), "waf-review", checkRunId(argv[i + 1], "--run")); for (const f of Object.values(TOPO_FILES)) rmSync(join(dir, f), { force: true }); } catch { /* the run id is refused below */ } }
+    const m = argv.indexOf("--mode");
+    const mode = m > 0 ? argv[m + 1] : "findings";
+    const targets = Object.hasOwn(TOPO_FILES, mode) ? [TOPO_FILES[mode]] : Object.values(TOPO_FILES);
+    if (i > 0 && argv[i + 1]) { try { const dir = join(process.cwd(), "waf-review", checkRunId(argv[i + 1], "--run")); for (const f of targets) rmSync(join(dir, f), { force: true }); } catch { /* the run id is refused below */ } }
   }
   const args = parse(argv);
   if (cmd === "plan") return cmdPlan(args);

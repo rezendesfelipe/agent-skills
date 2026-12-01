@@ -276,3 +276,13 @@ test("mode iam writes topology-iam.json with hierarchy, identity:* nodes, RBAC e
   assert.equal(run(["topology", "--run", "r1", "--mode", "evil"], { cwd }).code, 2);
 });
 
+test("running topology modes sequentially keeps all three topology files in the run folder", () => {
+  const { cwd, runDir } = collectAll({ fixtures: completeFixture() });
+  assert.equal(run(["topology", "--run", "r1"], { cwd }).code, 0);
+  assert.equal(run(["topology", "--run", "r1", "--mode", "dependencies"], { cwd }).code, 0);
+  assert.equal(run(["topology", "--run", "r1", "--mode", "iam"], { cwd }).code, 0);
+  for (const f of ["topology.json", "topology-dependencies.json", "topology-iam.json"]) {
+    assert.ok(readFileSync(join(runDir, f), "utf8").length > 0, `${f} must still exist`);
+  }
+});
+

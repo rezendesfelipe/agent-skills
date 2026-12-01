@@ -169,7 +169,8 @@ function buildIamTopology({ runDir, run, catalog, manifest, states, lang, title,
       for (const row of readPart(runDir, part.name)) {
         const pId = parseArmId(row.id);
         const pScope = typeof row.scope === "string" ? parseArmId(row.scope) : null;
-        const subSeg = pScope?.sub ?? pId?.sub ?? (typeof row.subscriptionId === "string" && row.subscriptionId ? row.subscriptionId : null);
+        const rawSub = pScope?.sub ?? pId?.sub ?? (typeof row.subscriptionId === "string" && row.subscriptionId ? row.subscriptionId : null);
+        const subSeg = rawSub && strict && GUID.test(rawSub) ? `sub-${h8(rawSub.toLowerCase())}` : rawSub;
         if (subSeg) getSub(subSeg).checks.add(checkId);
         else if (!pId && !pScope) unparsed++;
 
