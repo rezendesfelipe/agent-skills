@@ -27,8 +27,8 @@ const sub = (s) => `/subscriptions/${s}`;
 const armId = (s, rg, type, name) => `${sub(s)}/resourceGroups/${rg}/providers/${type}/${name}`;
 
 /** One resource of the inventory. `props` is the raw `properties` bag (never projected by the catalog). */
-function res(s, rg, type, name, { props = {}, tags = { costcenter: "cc-100" }, zones = null, sku = null, kind = null, location = "brazilsouth", managedBy = null } = {}) {
-  return { id: armId(s, rg, type, name), name, type: type.toLowerCase(), subscriptionId: s, resourceGroup: rg, location, tags, zones, sku, ...(kind ? { kind } : {}), managedBy, properties: props };
+function res(s, rg, type, name, { props = {}, tags = { costcenter: "cc-100" }, zones = null, sku = null, kind = null, location = "brazilsouth", managedBy = null, identity = null } = {}) {
+  return { id: armId(s, rg, type, name), name, type: type.toLowerCase(), subscriptionId: s, resourceGroup: rg, location, tags, zones, sku, ...(kind ? { kind } : {}), ...(identity ? { identity } : {}), managedBy, properties: props };
 }
 
 export function tenant() {
@@ -40,9 +40,9 @@ export function tenant() {
   add(SUB_NONPROD, "rg-np", "Microsoft.Storage/storageAccounts", "stcontosonp01", { kind: "StorageV2", sku: { name: "Standard_GRS" }, props: { allowBlobPublicAccess: false, minimumTlsVersion: "TLS1_2", supportsHttpsTrafficOnly: true } });
   add(SUB_NONPROD, "rg-np", "Microsoft.Storage/storageAccounts", "stcontosonp02", { kind: "Storage", sku: { name: "Standard_LRS" }, props: { allowBlobPublicAccess: false, minimumTlsVersion: "TLS1_1", supportsHttpsTrafficOnly: true }, tags: {} });
   // network
-  add(SUB_PROD, "rg-hub", "Microsoft.Network/virtualNetworks", "vnet-hub", { props: { peerings: ["spoke1", "spoke2"] } });
+  add(SUB_PROD, "rg-hub", "Microsoft.Network/virtualNetworks", "vnet-hub", { props: { peerings: ["spoke1", "spoke2"], virtualNetworkPeerings: [{ name: "peer-spoke1", properties: { peeringState: "Connected" } }] } });
   add(SUB_PROD, "rg-spoke1", "Microsoft.Network/virtualNetworks", "vnet-spoke1");
-  add(SUB_NONPROD, "rg-spoke2", "Microsoft.Network/virtualNetworks", "vnet-spoke2", { tags: {} });
+  add(SUB_NONPROD, "rg-spoke2", "Microsoft.Network/virtualNetworks", "vnet-spoke2", { props: { virtualNetworkPeerings: [{ name: "peer-hub", properties: { peeringState: "Disconnected" } }] }, tags: {} });
   // duplicate vnet across subscriptions for CO-DUP-001
   add(SUB_PROD, "rg-app", "Microsoft.Network/virtualNetworks", "vnet-shared");
   add(SUB_NONPROD, "rg-np", "Microsoft.Network/virtualNetworks", "vnet-shared");
@@ -62,17 +62,19 @@ export function tenant() {
   add(SUB_PROD, "rg-hub", "Microsoft.Network/publicIPAddresses", "pip-orphan", { props: { publicIPAllocationMethod: "Static" } });
   // SQL (the one with public access is under the subscription the identity cannot read)
   add(SUB_PROD, "rg-data", "Microsoft.Sql/servers", "sql-contoso-prod", { props: { publicNetworkAccess: "Disabled" } });
+  R.push({ id: `${armId(SUB_PROD, "rg-data", "Microsoft.Sql/servers", "sql-contoso-prod")}/databases/sqldb-contoso-prod`, name: "sql-contoso-prod/sqldb-contoso-prod", type: "microsoft.sql/servers/databases", subscriptionId: SUB_PROD, resourceGroup: "rg-data", location: "brazilsouth", tags: { costcenter: "cc-100" }, zones: null, sku: { name: "S1", tier: "Standard" }, managedBy: null, properties: {} });
   add(SUB_NONPROD, "rg-np", "Microsoft.Sql/servers", "sql-contoso-np", { props: { publicNetworkAccess: "Disabled" } });
   add(SUB_HIDDEN, "rg-hidden", "Microsoft.Sql/servers", "sql-contoso-hidden", { props: { publicNetworkAccess: "Enabled" } });
   // key vaults
   add(SUB_PROD, "rg-sec", "Microsoft.KeyVault/vaults", "kv-contoso-prod01", { props: { enableSoftDelete: true, enablePurgeProtection: true } });
   add(SUB_PROD, "rg-sec", "Microsoft.KeyVault/vaults", "kv-contoso-prod02", { props: { enableSoftDelete: true } });
-  // VMs: zones, availability set, backup, powerState
-  add(SUB_PROD, "rg-app", "Microsoft.Compute/virtualMachines", "vm-web-01", { zones: ["1"], props: { vmSize: "Standard_D2s_v5", extended: { instanceView: { powerState: { code: "PowerState/running" } } } } });
-  add(SUB_PROD, "rg-app", "Microsoft.Compute/virtualMachines", "vm-web-02", { props: { vmSize: "Standard_D2s_v5", extended: { instanceView: { powerState: { code: "PowerState/running" } } } } });
-  add(SUB_PROD, "rg-app", "Microsoft.Compute/virtualMachines", "vm-app-01", { props: { vmSize: "Standard_D4s_v5", availabilitySet: { id: "avset-app" }, extended: { instanceView: { powerState: { code: "PowerState/running" } } } } });
-  add(SUB_PROD, "rg-app", "Microsoft.Compute/virtualMachines", "vm-app-02", { zones: ["2"], props: { vmSize: "Standard_D4s_v5", extended: { instanceView: { powerState: { code: "PowerState/running" } } } } });
-  add(SUB_NONPROD, "rg-np", "Microsoft.Compute/virtualMachines", "vm-test-01", { props: { vmSize: "Standard_B2s", extended: { instanceView: { powerState: { code: "PowerState/deallocated" } } } }, tags: {} });
+  // VMs: zones, availability set, backup, powerState, osType/licenseType, identity
+  add(SUB_PROD, "rg-app", "Microsoft.Compute/virtualMachines", "vm-web-01", { zones: ["1"], identity: { type: "SystemAssigned" }, props: { vmSize: "Standard_D2s_v5", storageProfile: { osDisk: { osType: "Windows" } }, extended: { instanceView: { powerState: { code: "PowerState/running" } } } } });
+  add(SUB_PROD, "rg-app", "Microsoft.Compute/virtualMachines", "vm-web-02", { props: { vmSize: "Standard_D2s_v5", storageProfile: { osDisk: { osType: "Windows" } }, extended: { instanceView: { powerState: { code: "PowerState/running" } } } } });
+  add(SUB_PROD, "rg-app", "Microsoft.Compute/virtualMachines", "vm-app-01", { identity: { type: "SystemAssigned" }, props: { vmSize: "Standard_D4s_v5", licenseType: "Windows_Server", availabilitySet: { id: "avset-app" }, storageProfile: { osDisk: { osType: "Windows" } }, extended: { instanceView: { powerState: { code: "PowerState/running" } } } } });
+  add(SUB_PROD, "rg-app", "Microsoft.Compute/virtualMachines", "vm-app-02", { zones: ["2"], identity: { type: "SystemAssigned" }, props: { vmSize: "Standard_D4s_v5", storageProfile: { osDisk: { osType: "Linux" } }, extended: { instanceView: { powerState: { code: "PowerState/running" } } } } });
+  add(SUB_NONPROD, "rg-np", "Microsoft.Compute/virtualMachines", "vm-test-01", { props: { vmSize: "Standard_B2s", storageProfile: { osDisk: { osType: "Linux" } }, extended: { instanceView: { powerState: { code: "PowerState/deallocated" } } } }, tags: {} });
+  add(SUB_NONPROD, "rg-np", "Microsoft.DevTestLab/schedules", "shutdown-computevm-vm-test-01", { props: { taskType: "ComputeVmShutdownTask", targetResourceId: armId(SUB_NONPROD, "rg-np", "Microsoft.Compute/virtualMachines", "vm-test-01") }, tags: {} });
   // disks: 5 attached (OS disks), 2 unattached, 1 snapshot
   for (const v of ["vm-web-01", "vm-web-02", "vm-app-01", "vm-app-02"]) add(SUB_PROD, "rg-app", "Microsoft.Compute/disks", `${v}-osdisk`, { managedBy: armId(SUB_PROD, "rg-app", "Microsoft.Compute/virtualMachines", v), props: { diskSizeGB: 128, diskState: "Attached" } });
   add(SUB_NONPROD, "rg-np", "Microsoft.Compute/disks", "vm-test-01-osdisk", { managedBy: armId(SUB_NONPROD, "rg-np", "Microsoft.Compute/virtualMachines", "vm-test-01"), props: { diskSizeGB: 64, diskState: "Attached" }, tags: {} });
@@ -87,11 +89,22 @@ export function tenant() {
   add(SUB_PROD, "rg-app", "Microsoft.Web/sites", "app-contoso-web", { props: { siteConfig: { appSettings: [{ name: "FEATURE_FLAG", value: "placeholder-not-a-secret" }] } } });
   // recovery services vault + protected items for three VMs
   add(SUB_PROD, "rg-sec", "Microsoft.RecoveryServices/vaults", "rsv-contoso");
+  // Log Analytics workspaces, AKS clusters, Data Factory & Container Registry
+  add(SUB_PROD, "rg-ops", "Microsoft.OperationalInsights/workspaces", "law-contoso-prod", { props: { retentionInDays: 90 } });
+  add(SUB_NONPROD, "rg-np", "Microsoft.OperationalInsights/workspaces", "law-contoso-np", { props: { retentionInDays: 7 }, tags: {} });
+  add(SUB_PROD, "rg-app", "Microsoft.ContainerService/managedClusters", "aks-contoso-prod", { props: { kubernetesVersion: "1.30.0", agentPoolProfiles: [{ name: "system", count: 3, enableAutoScaling: true }] } });
+  add(SUB_NONPROD, "rg-np", "Microsoft.ContainerService/managedClusters", "aks-contoso-np", { props: { kubernetesVersion: "1.29.0", agentPoolProfiles: [{ name: "nodepool1", count: 1, enableAutoScaling: false }] }, tags: {} });
+  add(SUB_PROD, "rg-data", "Microsoft.ContainerRegistry/registries", "acrcontosoprod01", { identity: { type: "SystemAssigned" }, sku: { name: "Standard" } });
+  add(SUB_NONPROD, "rg-np", "Microsoft.DataFactory/factories", "adf-contoso-np", { identity: { type: "None" }, tags: {} });
   return R;
 }
 
 const locks = { [SUB_PROD]: [{ name: "lock-hub-delete" }], [SUB_NONPROD]: [] };
-const REST_CHECKS = new Set(["OE-LOCK-001"]);
+const budgets = { [SUB_PROD]: [{ name: "budget-prod" }], [SUB_NONPROD]: [] };
+const costExports = { [SUB_PROD]: [{ name: "export-finops-prod" }], [SUB_NONPROD]: [] };
+const metricAlerts = { [SUB_PROD]: [{ name: "alert-cpu-prod" }], [SUB_NONPROD]: [] };
+const REST_CHECKS = new Set(["OE-LOCK-001", "CO-BUD-001", "CO-FIN-001", "OE-ALT-001"]);
+const REST_DATA = { "OE-LOCK-001": locks, "CO-BUD-001": budgets, "CO-FIN-001": costExports, "OE-ALT-001": metricAlerts };
 const protectedVms = ["vm-web-01", "vm-app-01", "vm-app-02"].map((v) => armId(SUB_PROD, "rg-app", "Microsoft.Compute/virtualMachines", v));
 
 /** The other Resource Graph tables the join checks read (for the toy executor of the tests; synthetic). */
@@ -182,14 +195,30 @@ export function answers() {
   ]);
   set("SE-DEF-001", PRICINGS.length, PRICINGS.filter((p) => p[2] === "Free").map(pricingRow));
   set("SE-DEF-002", ASSESSMENTS.length + 10, ASSESSMENTS);
+  set("SE-DEF-003", 2, [
+    { id: `${sub(SUB_PROD)}/providers/Microsoft.Security/secureScores/ascScore`, subscriptionId: SUB_PROD, displayName: "ASC score", scorePercentage: 0.62 },
+  ]);
+  set("SE-POL-001", 2, [
+    { id: `${sub(SUB_PROD)}/providers/Microsoft.PolicyInsights/policyStates/latest`, subscriptionId: SUB_PROD, complianceState: "NonCompliant", policyAssignmentName: "baseline", resourceId: armId(SUB_PROD, "rg-data", "Microsoft.Storage/storageAccounts", "stcontosoprod01") },
+  ]);
+  const vms = ofType(R, "Microsoft.Compute/virtualMachines");
+  const miTargets = [...vms, ...ofType(R, "Microsoft.DataFactory/factories"), ...ofType(R, "Microsoft.ContainerRegistry/registries")];
+  set("SE-MI-001", miTargets.length, miTargets.filter((r) => !r.identity || lc(r.identity.type) === "none").map((r) => ({ ...common(r), identityType: r.identity?.type ?? null })));
   const withPolicy = new Set([SUB_PROD]);
   set("SE-GOV-001", 2, [SUB_PROD, SUB_NONPROD].filter((s) => !withPolicy.has(s)).map((s) => ({ id: sub(s), name: s === SUB_PROD ? "sub-prod" : "sub-nonprod", subscriptionId: s })));
-  const vms = ofType(R, "Microsoft.Compute/virtualMachines");
   set("RE-VM-001", vms.length, vms.filter((r) => !r.zones && !r.properties.availabilitySet).map((r) => ({ ...common(r), zoneCount: 0 })));
   set("RE-BKP-001", vms.length, vms.filter((r) => !protectedVms.includes(r.id)).map(common));
   set("RE-HLT-001", HEALTH.length, HEALTH.filter((h) => h.availabilityState !== "Available"));
   set("RE-ADV-001", ADVISOR_HA.length, ADVISOR_HA);
   set("RE-STG-001", stg.length, stg.filter((r) => r.sku?.name === "Standard_LRS").map((r) => ({ ...common(r), skuName: r.sku.name })));
+  const vnets = ofType(R, "Microsoft.Network/virtualNetworks");
+  set("RE-NET-001", vnets.length, vnets.filter((r) => JSON.stringify(r.properties?.virtualNetworkPeerings ?? []).includes("Disconnected")).map(common));
+  set("RE-SH-001", 2, [
+    { id: `${sub(SUB_PROD)}/providers/Microsoft.ResourceHealth/events/SH-001`, subscriptionId: SUB_PROD, eventType: "ServiceIssue", status: "Active", title: "Synthetic service advisory" },
+  ]);
+  set("RE-ASR-001", 2, [
+    { ...common(vms.find((v) => v.name === "vm-web-02")), name: "asr-01", id: `${sub(SUB_PROD)}/resourceGroups/rg-sec/providers/Microsoft.RecoveryServices/vaults/rsv-contoso/replicationFabrics/f1/replicationProtectionContainers/c1/replicationProtectedItems/asr-01`, replicationHealth: "Warning", protectionState: "Protected" },
+  ]);
   const disks = ofType(R, "Microsoft.Compute/disks");
   set("CO-ORP-001", disks.length, disks.filter((r) => !r.managedBy && r.properties.diskState === "Unattached").map((r) => ({ ...common(r), diskSizeGb: r.properties.diskSizeGB, diskState: r.properties.diskState })));
   const pips = ofType(R, "Microsoft.Network/publicIPAddresses");
@@ -215,6 +244,12 @@ export function answers() {
   ]);
   set("CO-ADV-001", ADVISOR_COST.length, ADVISOR_COST);
   set("CO-TAG-001", all.length, all.filter((r) => !r.tags || !r.tags.costcenter).map((r) => ({ ...common(r), owner: r.tags?.owner ?? "" })));
+  const winVms = vms.filter((r) => lc(r.properties?.storageProfile?.osDisk?.osType) === "windows");
+  set("CO-AHB-001", winVms.length, winVms.filter((r) => !r.properties.licenseType).map((r) => ({ ...common(r), osType: r.properties.storageProfile.osDisk.osType })));
+  const schedTargets = new Set(ofType(R, "Microsoft.DevTestLab/schedules").filter((r) => lc(r.properties?.taskType) === "computevmshutdowntask").map((r) => lc(r.properties.targetResourceId)));
+  set("CO-PRK-001", vms.length, vms.filter((r) => !schedTargets.has(lc(r.id))).map(common));
+  set("CO-BUD-001", 2, [SUB_PROD, SUB_NONPROD].filter((s) => !budgets[s].length).map((s) => ({ id: sub(s), subscriptionId: s })));
+  set("CO-FIN-001", 2, [SUB_PROD, SUB_NONPROD].filter((s) => !costExports[s].length).map((s) => ({ id: sub(s), subscriptionId: s })));
   const plans = allPlans.filter((r) => !["Free", "Shared", "Basic"].includes(r.sku.tier));
   const scaled = new Set(ofType(R, "Microsoft.Insights/autoscalesettings").map((r) => lc(r.properties.targetResourceUri)));
   set("PE-ASP-001", plans.length, plans.filter((r) => !scaled.has(lc(r.id))).map((r) => ({ ...common(r), skuName: r.sku.name })));
@@ -222,10 +257,21 @@ export function answers() {
   set("PE-MON-001", monTargets.length, [
     { ...common(vms.find((v) => v.name === "vm-web-01")), resourceType: "microsoft.compute/virtualmachines", metricName: "Percentage CPU", avgUtilization: 78.0, maxUtilization: 92.0, sampleDays: 90 },
   ]);
+  const aks = ofType(R, "Microsoft.ContainerService/managedClusters");
+  set("PE-AKS-001", aks.length, aks.filter((r) => (r.properties.agentPoolProfiles?.[0]?.count ?? 0) < 2 || !r.properties.agentPoolProfiles?.[0]?.enableAutoScaling).map((r) => ({ ...common(r), kubernetesVersion: r.properties.kubernetesVersion })));
+  const sqlDbs = ofType(R, "Microsoft.Sql/servers/databases");
+  const monTargets2 = [...allPlans, ...sqlDbs];
+  set("PE-MON-002", monTargets2.length, [
+    { ...common(allPlans.find((p) => p.name === "asp-prod")), resourceType: "microsoft.web/serverfarms", metricName: "MemoryPercentage", avgUtilization: 82.0, maxUtilization: 94.0, sampleDays: 90 },
+  ]);
   const lockSubs = [SUB_PROD, SUB_NONPROD];
   set("OE-LOCK-001", lockSubs.length, lockSubs.filter((s) => !locks[s].length).map((s) => ({ id: sub(s), subscriptionId: s })));
   set("OE-ADV-001", ADVISOR_OE.length, ADVISOR_OE);
-  return { a, rbacUsers, monTargets };
+  const laws = ofType(R, "Microsoft.OperationalInsights/workspaces");
+  set("OE-MON-001", laws.length, laws.filter((r) => (r.properties.retentionInDays ?? 0) < 30).map((r) => ({ ...common(r), retentionInDays: r.properties.retentionInDays })));
+  set("OE-ALT-001", 2, [SUB_PROD, SUB_NONPROD].filter((s) => !metricAlerts[s].length).map((s) => ({ id: sub(s), subscriptionId: s })));
+  set("OE-TAG-001", all.length, all.filter((r) => !r.tags?.owner || !r.tags?.environment).map((r) => ({ ...common(r), owner: r.tags?.owner ?? "", environment: r.tags?.environment ?? "" })));
+  return { a, rbacUsers, monTargets, monTargets2 };
 }
 
 
@@ -239,15 +285,16 @@ const page = (rows, size, token) => {
 /** @returns {Record<string, string>} relative path -> file content */
 export function build() {
   const out = {};
-  const { a: A, rbacUsers, monTargets } = answers();
+  const { a: A, rbacUsers, monTargets, monTargets2 } = answers();
   for (const [id, { n, rows }] of Object.entries(A)) {
     if (REST_CHECKS.has(id)) continue;
     if (id === "SE-IAM-006") {
       out[`arg/${id}.json`] = stable({ note: "Synthetic ARG user list for graph-read check.", evaluated: { pages: [{ rows: rbacUsers }] } });
       continue;
     }
-    if (id === "CO-MON-001" || id === "PE-MON-001") {
-      out[`arg/${id}.json`] = stable({ note: "Synthetic ARG target list for monitor-metrics check.", evaluated: { pages: [{ rows: monTargets.map((r) => ({ ...common(r), resourceType: r.type })) }] } });
+    if (id === "CO-MON-001" || id === "PE-MON-001" || id === "PE-MON-002") {
+      const t = id === "PE-MON-002" ? monTargets2 : monTargets;
+      out[`arg/${id}.json`] = stable({ note: "Synthetic ARG target list for monitor-metrics check.", evaluated: { pages: [{ rows: t.map((r) => ({ ...common(r), resourceType: r.type })) }] } });
       continue;
     }
     out[`arg/${id}.json`] = stable({
@@ -273,9 +320,16 @@ export function build() {
     if (r.name === "vm-web-01") return [r.id, monPayload(78.0, 92.0)];
     return [r.id, monPayload(35.0, 55.0)];
   }));
+  const monMap2 = Object.fromEntries(monTargets2.map((r) => {
+    if (r.name === "asp-prod") return [r.id, monPayload(82.0, 94.0)];
+    return [r.id, monPayload(40.0, 60.0)];
+  }));
   out["monitor/CO-MON-001.json"] = stable({ note: "Synthetic 90-day Azure Monitor metrics.", byResourceId: monMap });
   out["monitor/PE-MON-001.json"] = stable({ note: "Synthetic 90-day Azure Monitor metrics.", byResourceId: monMap });
-  out["rest/OE-LOCK-001.json"] = stable({ note: "Synthetic REST GET answers, one per subscription.", bySubscription: Object.fromEntries(Object.entries(locks).map(([s, v]) => [s, { value: v }])) });
+  out["monitor/PE-MON-002.json"] = stable({ note: "Synthetic 90-day Azure Monitor metrics.", byResourceId: monMap2 });
+  for (const [id, data] of Object.entries(REST_DATA)) {
+    out[`rest/${id}.json`] = stable({ note: "Synthetic REST GET answers, one per subscription.", bySubscription: Object.fromEntries(Object.entries(data).map(([s, v]) => [s, { value: v }])) });
+  }
   out["scope.json"] = stable({
     note: "visible = what the identity can read; containers = subscriptions under the management group (resourcecontainers); expected = the count the user typed.",
     expected: 3, visible: [SUB_PROD, SUB_NONPROD], containers: [SUB_PROD, SUB_NONPROD, SUB_HIDDEN], managementGroup: "mg-contoso-exemplo",
@@ -298,7 +352,7 @@ export function build() {
     for (const [id, v] of Object.entries(A)) s[id] = v.rows.length ? "fail" : v.n === 0 ? "not-applicable" : "pass";
     s["CO-RSV-001"] = "not-verified:no-api";
     s["OE-DIAG-001"] = "not-verified:no-api";
-    for (const q of ["SE-Q-001", "RE-Q-001", "CO-Q-001", "OE-Q-001", "PE-Q-001"]) s[q] = "needs-questionnaire";
+    for (const q of ["SE-Q-001", "RE-Q-001", "CO-Q-001", "OE-MIG-001", "OE-Q-001", "PE-Q-001"]) s[q] = "needs-questionnaire";
     if (!complete) for (const [id, st] of Object.entries(s)) if (st === "pass" || st === "not-applicable") s[id] = "not-verified:scope-incomplete";
     return s;
   };

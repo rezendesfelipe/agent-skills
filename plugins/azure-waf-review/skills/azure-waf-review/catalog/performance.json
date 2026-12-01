@@ -249,6 +249,183 @@
       ]
     },
     {
+      "id": "PE-AKS-001",
+      "pillar": "performance",
+      "title": "AKS clusters with single-node default pool or autoscaling disabled",
+      "waf": [
+        {
+          "id": "PE:05",
+          "framework": "azure-waf",
+          "docDate": "2026-05-06",
+          "url": "https://learn.microsoft.com/azure/well-architected/performance-efficiency/checklist",
+          "relation": "primary",
+          "why": "AKS node pools should support scaling and multi-node capacity to handle demand and node upgrades."
+        },
+        {
+          "id": "PE:03",
+          "framework": "azure-waf",
+          "docDate": "2026-05-06",
+          "url": "https://learn.microsoft.com/azure/well-architected/performance-efficiency/checklist",
+          "relation": "related",
+          "why": "Node pool sizing and Kubernetes version choices affect performance and supportability."
+        }
+      ],
+      "chain": [
+        "collector"
+      ],
+      "sources": {
+        "collector": {
+          "kind": "arg",
+          "scope": "tenant",
+          "evaluated": "resources | where type =~ 'microsoft.containerservice/managedclusters' | summarize n=count()",
+          "violations": "resources | where type =~ 'microsoft.containerservice/managedclusters' | where toint(properties.agentPoolProfiles[0].count) < 2 or isempty(properties.agentPoolProfiles[0].enableAutoScaling) or properties.agentPoolProfiles[0].enableAutoScaling == false | project id, name, subscriptionId, resourceGroup, location, kubernetesVersion=tostring(properties.kubernetesVersion)"
+        }
+      },
+      "proves": "The first agent pool of the AKS cluster has fewer than 2 nodes or does not have cluster autoscaler enabled.",
+      "doesNotProve": "Whether additional user node pools have autoscaling enabled, or whether KEDA/HPA or Karpenter (NAP) is used instead.",
+      "outputFields": [
+        {
+          "name": "id",
+          "type": "string"
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "alias": "resource"
+        },
+        {
+          "name": "subscriptionId",
+          "type": "string",
+          "alias": "subscription"
+        },
+        {
+          "name": "resourceGroup",
+          "type": "string",
+          "alias": "resourceGroup"
+        },
+        {
+          "name": "location",
+          "type": "string"
+        },
+        {
+          "name": "kubernetesVersion",
+          "type": "string",
+          "source": "properties.kubernetesVersion"
+        }
+      ],
+      "redact": [],
+      "limits": {
+        "maxRows": 20000,
+        "maxPages": 20,
+        "maxParts": 40,
+        "timeoutSec": 30
+      },
+      "requires": [
+        "Reader"
+      ]
+    },
+    {
+      "id": "PE-MON-002",
+      "pillar": "performance",
+      "title": "Saturated PaaS memory or DTU over 90 days (Azure Monitor)",
+      "waf": [
+        {
+          "id": "PE:04",
+          "framework": "azure-waf",
+          "docDate": "2026-05-06",
+          "url": "https://learn.microsoft.com/azure/well-architected/performance-efficiency/checklist",
+          "relation": "primary",
+          "why": "Collecting 90-day memory and DTU metrics reveals sustained PaaS saturation."
+        },
+        {
+          "id": "PE:12",
+          "framework": "azure-waf",
+          "docDate": "2026-05-06",
+          "url": "https://learn.microsoft.com/azure/well-architected/performance-efficiency/checklist",
+          "relation": "related",
+          "why": "Continuous performance optimization relies on tracking memory and database saturation trends."
+        }
+      ],
+      "chain": [
+        "collector"
+      ],
+      "sources": {
+        "collector": {
+          "kind": "monitor-metrics",
+          "scope": "tenant",
+          "resourceQuery": "resources | where type in~ ('microsoft.web/serverfarms','microsoft.sql/servers/databases') | extend resourceType=tolower(type) | project id, name, subscriptionId, resourceGroup, location, resourceType",
+          "targets": {
+            "microsoft.web/serverfarms": {
+              "metric": "MemoryPercentage"
+            },
+            "microsoft.sql/servers/databases": {
+              "metric": "dtu_consumption_percent"
+            }
+          },
+          "mode": "saturated",
+          "avgThreshold": 75,
+          "maxThreshold": 90
+        }
+      },
+      "proves": "Azure Monitor 90-day daily metrics (P90D, PT1D) report average memory/DTU >= 75% or maximum >= 90%.",
+      "doesNotProve": "Whether short sub-day spikes were smoothed by PT1D aggregation, or whether vCore SQL databases use CPU/storage metrics instead of DTU.",
+      "outputFields": [
+        {
+          "name": "id",
+          "type": "string"
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "alias": "resource"
+        },
+        {
+          "name": "subscriptionId",
+          "type": "string",
+          "alias": "subscription"
+        },
+        {
+          "name": "resourceGroup",
+          "type": "string",
+          "alias": "resourceGroup"
+        },
+        {
+          "name": "location",
+          "type": "string"
+        },
+        {
+          "name": "resourceType",
+          "type": "string"
+        },
+        {
+          "name": "metricName",
+          "type": "string"
+        },
+        {
+          "name": "avgUtilization",
+          "type": "number"
+        },
+        {
+          "name": "maxUtilization",
+          "type": "number"
+        },
+        {
+          "name": "sampleDays",
+          "type": "number"
+        }
+      ],
+      "redact": [],
+      "limits": {
+        "maxRows": 5000,
+        "maxPages": 20,
+        "maxParts": 20,
+        "timeoutSec": 30
+      },
+      "requires": [
+        "Reader"
+      ]
+    },
+    {
       "id": "PE-Q-001",
       "pillar": "performance",
       "title": "Performance targets and load tests",

@@ -8,7 +8,7 @@ import { sanitizeString } from "./redact.mjs";
 import { lf, sha256, writeFileAtomic, writeJsonFile } from "./util.mjs";
 
 export const ANSWERS = ["yes", "partial", "no", "unknown", "not-applicable"];
-export const SUMMARY_MAX_CHARS = 6000;
+export const SUMMARY_MAX_CHARS = 8000;
 export const MAX_OFFENDERS = 10;
 const FALLBACK_REASONS = new Set(["no-permission", "no-api", "timeout", "error", "truncated"]);
 const FINISHED = new Set(["fail", "pass", "not-applicable"]);

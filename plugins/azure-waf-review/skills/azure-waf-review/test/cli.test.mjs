@@ -123,12 +123,12 @@ test("the self-ignoring folder leaves git status empty", { skip: spawnSync("git"
   assert.equal(st.stdout.trim(), "");
 });
 
-test("summaries: per check state, counts, WAF ids and at most 10 offenders with line numbers; each pillar at most 6,000 characters", () => {
+test("summaries: per check state, counts, WAF ids and at most 10 offenders with line numbers; each pillar at most 8,000 characters", () => {
   const { runDir } = planAndCollect({});
   for (const p of PILLARS) {
     const f = join(runDir, "collected", "summary", `${p}.md`);
     assert.ok(existsSync(f), p);
-    assert.ok(readText(f).length <= 6000, `${p} summary is ${readText(f).length}`);
+    assert.ok(readText(f).length <= 8000, `${p} summary is ${readText(f).length}`);
   }
   const sec = readText(join(runDir, "collected", "summary", "security.md"));
   assert.match(sec, /SE-STG-001/);

@@ -107,10 +107,12 @@ else if (argv[0] === "rest" && argv[argv.indexOf("--method") + 1] === "get") {
     out(gm[2] ? data.graph[gm[1]].groupCount : data.graph[gm[1]].user);
   } else if (u.includes("/providers/microsoft.insights/metrics")) {
     const rid = u.replace(/^https:\\/\\/management\\.azure\\.com/, "").replace(/\\/providers\\/microsoft\\.insights\\/metrics.*$/i, "");
-    out((data.monitor && data.monitor[rid]) || { value: [] });
+    const metric = new URL(u).searchParams.get("metricnames") || "";
+    out((data.monitor && (data.monitor[metric + ":" + rid] || data.monitor[rid])) || { value: [] });
   } else {
-    const m = u.match(/subscriptions\\/([^/]+)\\//);
-    const r = (data.rest || {})[m && m[1]];
+    const m = u.match(/subscriptions\\/([^/]+)\\/providers\\/([^?]+)/i);
+    const key = m ? (m[2].toLowerCase() + ":" + m[1]) : null;
+    const r = (data.rest || {})[key] || (data.rest || {})[m && m[1]];
     if (r) out(r); else { process.stderr.write("404 not found"); process.exit(1); }
   }
 }
@@ -213,12 +215,27 @@ export async function stubAzForFixture(fx) {
     }
   }
   const rest = {};
-  const rf = join(fx, "rest", "OE-LOCK-001.json");
-  if (existsSync(rf)) Object.assign(rest, readJson(rf).bySubscription);
+  const REST_PATHS = {
+    "OE-LOCK-001": "microsoft.authorization/locks",
+    "CO-BUD-001": "microsoft.consumption/budgets",
+    "CO-FIN-001": "microsoft.costmanagement/exports",
+    "OE-ALT-001": "microsoft.insights/metricalerts",
+  };
+  for (const [id, p] of Object.entries(REST_PATHS)) {
+    const rf = join(fx, "rest", `${id}.json`);
+    if (existsSync(rf)) for (const [s, v] of Object.entries(readJson(rf).bySubscription)) rest[`${p}:${s}`] = v;
+  }
   const monitor = {};
   for (const id of ["CO-MON-001", "PE-MON-001"]) {
     const mf = join(fx, "monitor", `${id}.json`);
     if (existsSync(mf)) Object.assign(monitor, readJson(mf).byResourceId);
+  }
+  const mf2 = join(fx, "monitor", "PE-MON-002.json");
+  if (existsSync(mf2)) {
+    for (const [rid, v] of Object.entries(readJson(mf2).byResourceId)) {
+      monitor[`MemoryPercentage:${rid}`] = v;
+      monitor[`dtu_consumption_percent:${rid}`] = v;
+    }
   }
   const graphData = {};
   const gf = join(fx, "graph", "SE-IAM-006.json");

@@ -327,6 +327,206 @@
       ]
     },
     {
+      "id": "RE-NET-001",
+      "pillar": "reliability",
+      "title": "Virtual networks with disconnected peerings",
+      "waf": [
+        {
+          "id": "RE:05",
+          "framework": "azure-waf",
+          "docDate": "2026-05-29",
+          "url": "https://learn.microsoft.com/azure/well-architected/reliability/checklist",
+          "relation": "primary",
+          "why": "Disconnected VNet peerings break hub-and-spoke or cross-region network redundancy."
+        }
+      ],
+      "chain": [
+        "collector"
+      ],
+      "sources": {
+        "collector": {
+          "kind": "arg",
+          "scope": "tenant",
+          "evaluated": "resources | where type =~ 'microsoft.network/virtualnetworks' | summarize n=count()",
+          "violations": "resources | where type =~ 'microsoft.network/virtualnetworks' | where tostring(properties.virtualNetworkPeerings) contains 'Disconnected' | project id, name, subscriptionId, resourceGroup, location"
+        }
+      },
+      "proves": "At least one peering on the virtual network is in the Disconnected state.",
+      "doesNotProve": "Whether the remote virtual network was intentionally decommissioned or whether traffic is routed over another path.",
+      "outputFields": [
+        {
+          "name": "id",
+          "type": "string"
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "alias": "resource"
+        },
+        {
+          "name": "subscriptionId",
+          "type": "string",
+          "alias": "subscription"
+        },
+        {
+          "name": "resourceGroup",
+          "type": "string",
+          "alias": "resourceGroup"
+        },
+        {
+          "name": "location",
+          "type": "string"
+        }
+      ],
+      "redact": [],
+      "limits": {
+        "maxRows": 20000,
+        "maxPages": 20,
+        "maxParts": 40,
+        "timeoutSec": 30
+      },
+      "requires": [
+        "Reader"
+      ]
+    },
+    {
+      "id": "RE-SH-001",
+      "pillar": "reliability",
+      "title": "Active Azure Service Health events",
+      "waf": [
+        {
+          "id": "RE:10",
+          "framework": "azure-waf",
+          "docDate": "2026-05-29",
+          "url": "https://learn.microsoft.com/azure/well-architected/reliability/checklist",
+          "relation": "primary",
+          "why": "Tracking active Azure Service Health events supports system health measurement and incident response."
+        }
+      ],
+      "chain": [
+        "collector"
+      ],
+      "sources": {
+        "collector": {
+          "kind": "arg",
+          "scope": "tenant",
+          "evaluated": "servicehealthresources | where type =~ 'microsoft.resourcehealth/events' | summarize n=count()",
+          "violations": "servicehealthresources | where type =~ 'microsoft.resourcehealth/events' | where tostring(properties.status) =~ 'Active' | project id, subscriptionId, eventType=tostring(properties.eventType), status=tostring(properties.status), title=tostring(properties.title)"
+        }
+      },
+      "proves": "Azure Service Health reports an Active event (incident, maintenance, or advisory) affecting the subscription.",
+      "doesNotProve": "Whether any specific workload in the subscription is degraded by the event.",
+      "outputFields": [
+        {
+          "name": "id",
+          "type": "string"
+        },
+        {
+          "name": "subscriptionId",
+          "type": "string",
+          "alias": "subscription"
+        },
+        {
+          "name": "eventType",
+          "type": "string",
+          "source": "properties.eventType"
+        },
+        {
+          "name": "status",
+          "type": "string",
+          "source": "properties.status"
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "source": "properties.title"
+        }
+      ],
+      "redact": [],
+      "limits": {
+        "maxRows": 20000,
+        "maxPages": 20,
+        "maxParts": 40,
+        "timeoutSec": 30
+      },
+      "requires": [
+        "Reader"
+      ]
+    },
+    {
+      "id": "RE-ASR-001",
+      "pillar": "reliability",
+      "title": "Unhealthy Azure Site Recovery replicated items",
+      "waf": [
+        {
+          "id": "RE:09",
+          "framework": "azure-waf",
+          "docDate": "2026-05-29",
+          "url": "https://learn.microsoft.com/azure/well-architected/reliability/checklist",
+          "relation": "primary",
+          "why": "Healthy replication in Azure Site Recovery is essential for disaster recovery plans."
+        }
+      ],
+      "chain": [
+        "collector"
+      ],
+      "sources": {
+        "collector": {
+          "kind": "arg",
+          "scope": "tenant",
+          "evaluated": "recoveryservicesresources | where type =~ 'microsoft.recoveryservices/vaults/replicationfabrics/replicationprotectioncontainers/replicationprotecteditems' | summarize n=count()",
+          "violations": "recoveryservicesresources | where type =~ 'microsoft.recoveryservices/vaults/replicationfabrics/replicationprotectioncontainers/replicationprotecteditems' | where tostring(properties.replicationHealth) !~ 'Normal' | project id, name, subscriptionId, resourceGroup, location, replicationHealth=tostring(properties.replicationHealth), protectionState=tostring(properties.protectionState)"
+        }
+      },
+      "proves": "Azure Site Recovery reports replicationHealth different from Normal for the replicated item.",
+      "doesNotProve": "Whether a failover test has been performed or whether the RPO/RTO targets of the workload are met.",
+      "outputFields": [
+        {
+          "name": "id",
+          "type": "string"
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "alias": "resource"
+        },
+        {
+          "name": "subscriptionId",
+          "type": "string",
+          "alias": "subscription"
+        },
+        {
+          "name": "resourceGroup",
+          "type": "string",
+          "alias": "resourceGroup"
+        },
+        {
+          "name": "location",
+          "type": "string"
+        },
+        {
+          "name": "replicationHealth",
+          "type": "string",
+          "source": "properties.replicationHealth"
+        },
+        {
+          "name": "protectionState",
+          "type": "string",
+          "source": "properties.protectionState"
+        }
+      ],
+      "redact": [],
+      "limits": {
+        "maxRows": 20000,
+        "maxPages": 20,
+        "maxParts": 40,
+        "timeoutSec": 30
+      },
+      "requires": [
+        "Reader"
+      ]
+    },
+    {
       "id": "RE-Q-001",
       "pillar": "reliability",
       "title": "Recovery targets are defined",

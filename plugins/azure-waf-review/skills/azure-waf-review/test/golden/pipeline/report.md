@@ -6,15 +6,15 @@ date: "2026-11-25"
 version: "1.0"
 lang: "pt-BR"
 summary: |2
-  Revisão técnica com 35 achados.
+  Revisão técnica com 50 achados.
 
   | Pilar | Verificações | Avaliadas (dados selados) | Questionário | Aguardando | Não verificadas (motivos) | IDs WAF com verificação |
   | --- | --- | --- | --- | --- | --- | --- |
-  | Segurança | 15 | 14 | 0 | 1 | 0 | 6 de 12 |
-  | Confiabilidade | 6 | 5 | 0 | 1 | 0 | 3 de 10 |
-  | Otimização de custos | 15 | 13 | 0 | 1 | sem API: 1 | 4 de 14 |
-  | Excelência operacional | 4 | 2 | 0 | 1 | sem API: 1 | 2 de 11 |
-  | Eficiência de desempenho | 4 | 3 | 0 | 1 | 0 | 3 de 12 |
+  | Segurança | 18 | 17 | 0 | 1 | 0 | 6 de 12 |
+  | Confiabilidade | 9 | 8 | 0 | 1 | 0 | 4 de 10 |
+  | Otimização de custos | 19 | 17 | 0 | 1 | sem API: 1 | 6 de 14 |
+  | Excelência operacional | 8 | 5 | 0 | 2 | sem API: 1 | 4 de 11 |
+  | Eficiência de desempenho | 6 | 5 | 0 | 1 | 0 | 3 de 12 |
 sources:
   - title: "Azure Well-Architected Framework (checklists de 2025-10-30 a 2026-06-26 (uma data por pilar, em catalog/waf-ids.json))"
     url: "https://learn.microsoft.com/azure/well-architected/"
@@ -33,18 +33,18 @@ changes:
   - version: "1.0"
     date: "2026-11-25"
     author: "Autor Exemplo"
-    description: "Primeira emissão do relatório de avaliação com 35 achado(s) e 0 não verificado(s)."
+    description: "Primeira emissão do relatório de avaliação com 50 achado(s) e 0 não verificado(s)."
 ---
 
 > **Este relatório não foi revisado por uma pessoa. Foi gerado sem a aprovação de um revisor.**
 
 # Avaliação em resumo
 
-Esta avaliação de Cliente Exemplo registra 35 achado(s): 0 Crítico(s), 0 Alto(s), 0 Médio(s), 35 Baixo(s) e 0 Informativo(s). 0 afirmação(ões) não pôde(puderam) ser verificada(s) e aparece(m) separadamente. 0 achado(s) são ganhos rápidos.
+Esta avaliação de Cliente Exemplo registra 50 achado(s): 0 Crítico(s), 0 Alto(s), 0 Médio(s), 50 Baixo(s) e 0 Informativo(s). 0 afirmação(ões) não pôde(puderam) ser verificada(s) e aparece(m) separadamente. 0 achado(s) são ganhos rápidos.
 
 # Principais achados
 
-Estão listados aqui os 10 achados mais bem classificados de 35. Todos os achados, com a evidência citada, estão no Anexo A.
+Estão listados aqui os 10 achados mais bem classificados de 50. Todos os achados, com a evidência citada, estão no Anexo A.
 
 | ID | Achado | Severidade | Confiança | Esforço |
 |---|---|---|---|---|
@@ -68,7 +68,7 @@ IDs dos achados por severidade (linhas) e esforço estimado (colunas). O esforç
 | Crítica | - | - | - | - |
 | Alta | - | - | - | - |
 | Média | - | - | - | - |
-| Baixa | - | F-001, F-002, F-003, F-004, F-005, F-006, F-007, F-008, F-009, F-010, F-011, F-012, F-013, F-014, F-015, F-016, F-017, F-018, F-019, F-020, F-021, F-022, F-023, F-024, F-025, F-026, F-027, F-028, F-029, F-030, F-031, F-032, F-033, F-034, F-035 | - | - |
+| Baixa | - | F-001, F-002, F-003, F-004, F-005, F-006, F-007, F-008, F-009, F-010, F-011, F-012, F-013, F-014, F-015, F-016, F-017, F-018, F-019, F-020, F-021, F-022, F-023, F-024, F-025, F-026, F-027, F-028, F-029, F-030, F-031, F-032, F-033, F-034, F-035, F-036, F-037, F-038, F-039, F-040, F-041, F-042, F-043, F-044, F-045, F-046, F-047, F-048, F-049, F-050 | - | - |
 
 ## Ganhos rápidos
 
@@ -93,6 +93,7 @@ Nenhuma ação nesta onda.
 - Responder ao item Q-SE-Q-001 (SE-Q-001): A autenticação multifator é exigida de todos os administradores, e o acesso privilegiado tem prazo (por exemplo, PIM)?
 - Responder ao item Q-RE-Q-001 (RE-Q-001): Os objetivos de tempo e ponto de recuperação estão definidos para cada carga de trabalho e aprovados pelo responsável?
 - Responder ao item Q-CO-Q-001 (CO-Q-001): Existem orçamentos com alertas definidos para cada assinatura ou carga de trabalho, e quem recebe os alertas?
+- Responder ao item Q-OE-MIG-001 (OE-MIG-001): Cargas de trabalho locais ou externas no escopo de migração estão inventariadas no Azure Migrate (ou em um CMDB) com grupos de movimentação e mapeamento de dependências definidos?
 - Responder ao item Q-OE-Q-001 (OE-Q-001): Existe um processo de incidentes documentado, com escala de plantão, e quando foi exercitado pela última vez?
 - Responder ao item Q-PE-Q-001 (PE-Q-001): As metas de desempenho estão definidas para cada carga de trabalho, e um teste de carga foi executado contra elas?
 
@@ -120,6 +121,7 @@ Todo achado tem evidência; nada ficou sem verificação.
 - Não verificado: CO-RSV-001 (Reservas e planos de economia): sem API
 - Não verificado: CO-Q-001 (Orçamentos e alertas de gastos): aguarda o questionário
 - Não verificado: OE-DIAG-001 (Configurações de diagnóstico em cada recurso): sem API
+- Não verificado: OE-MIG-001 (Cargas de trabalho externas e cobertura de descoberta no Azure Migrate): aguarda o questionário
 - Não verificado: OE-Q-001 (Processo de incidentes e plantão): aguarda o questionário
 - Não verificado: PE-Q-001 (Metas de desempenho e testes de carga): aguarda o questionário
 
