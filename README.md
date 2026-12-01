@@ -156,6 +156,30 @@ node <path-to-skill>/scripts/waf.mjs consent \
 claude
 ```
 
+**Complementary re-run (updating an existing report after catalog updates, keeping `consent.json`):**
+
+```bash
+# 1. Back up the prior run and clear run.json + report state (keep consent.json and collected/)
+cp -r waf-review/<run-id> waf-review/<run-id>-v1
+rm -rf waf-review/<run-id>/run.json waf-review/<run-id>/assessment.json \
+       waf-review/<run-id>/inventory.json waf-review/<run-id>/state.json \
+       waf-review/<run-id>/severity-summary.json waf-review/<run-id>/report
+
+# 2. Re-plan (reads existing consent.json), re-collect (manifest invalidates on new catalog), and build all 3 diagrams
+WAF=<path-to-skill>/scripts/waf.mjs
+node "$WAF" plan --run-id <run-id>
+node "$WAF" collect --run <run-id>
+node "$WAF" seal-check --run <run-id>
+node "$WAF" coverage --run <run-id> --lang pt-BR
+node "$WAF" questionnaire --run <run-id>
+node "$WAF" map --run <run-id> --lang pt-BR
+node "$WAF" topology --run <run-id> --lang pt-BR
+node "$WAF" topology --run <run-id> --mode dependencies --lang pt-BR
+node "$WAF" topology --run <run-id> --mode iam --lang pt-BR
+```
+
+Then ask the agent (see `waf-complementary-rerun` in `references/prompts.md`) to rebuild `assessment.json` from `map.json` + prior valid notes, run `verify`/`classify`/`check`, render `report/report.md` + the 3 `.drawio` files, and re-export PDF/DOCX with `docs-generator` after your `review --approve`.
+
 **The data passes through the model provider**, with or without any MCP: what the collector writes into a summary and what the agent reads is sent to the provider as part of the conversation. The collector redacts secrets, tag values and application settings before writing, but names, ids, regions, SKUs and the network layout still pass through. Check the provider's retention and terms against your company's policy before any production stage, remove the audit distro's `~/.claude/projects` transcripts after each run (their retention is not verified), and use `--redact strict` when the policy requires it.
 
 **Read-only is layered, and no layer is a guarantee:** the prompt rules, the collector that can only run fixed read checks, the MCP flag `--read-only` when you opted in (a tool filter, not a boundary), the **guard hook** (Claude Code only) and, above all, **the role of the identity**, which is the real boundary. If you need a hard guarantee, add `permissions.deny` rules to the settings of the audit distro (rule syntax read from Claude Code's permissions page on 2026-11-29; the strings below were not run):
