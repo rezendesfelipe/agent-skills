@@ -11,6 +11,7 @@ Onde não colar: chaves de conta de armazenamento, strings de conexão, tokens S
 - Advanced: `waf-one-pillar`, one pillar and an honest list of what could not be verified
 - Advanced: `waf-coverage-gaps`, the coverage and the questionnaire for the practice-heavy pillars
 - Consultancy: `waf-diagram-levels`, the landscape and network diagrams from collected data
+- Consultancy: `waf-complementary-rerun`, re-run a complementary assessment and update the report and diagrams
 - Agent: azure-waf-reviewer (the read-only subagent that runs the whole review in its own context)
 - What not to ask: `waf-do-not-apply` and `azure-waf-reviewer-do-not-apply`, fixing findings, logging in and pasting a key
 
@@ -165,6 +166,35 @@ Dicas (pt-BR):
 - Peça o diagrama depois de o `render` passar, para os selos de severidade virem do `severity-summary.json`; antes disso nenhum é desenhado.
 - O diagrama é um mapa de achados, não um inventário: diga isso ao cliente.
 - A abertura no draw.io não foi verificada pelos testes (teste manual M-4): abra o arquivo antes de enviar.
+
+### `waf-complementary-rerun`: re-run a complementary assessment and update the report and diagrams
+
+```text en
+Use the azure-waf-review and assessment-report skills on run <id> (waf-review/<id>). I already backed up the prior version to waf-review/<id>-v1, cleared the old assessment state, and re-collected the updated catalog. Initialize assessment.json, incorporate all stubs from map.json, reuse valid questionnaire answers from v1 without inventing anything, run verify, classify, check, build the three draw.io diagrams (findings, dependencies, iam), and render report/report.md in pt-BR.
+```
+
+```text pt-BR
+Use as skills azure-waf-review e assessment-report na execução <id> (waf-review/<id>). Eu já fiz backup da versão anterior em waf-review/<id>-v1, limpei o estado antigo da avaliação e recoletei o catálogo atualizado. Inicialize o assessment.json, incorpore todos os stubs de map.json, reaproveite as respostas válidas do questionário da v1 sem inventar nada, rode verify, classify, check, gere os três diagramas draw.io (findings, dependencies, iam) e renderize report/report.md em pt-BR.
+```
+
+What you get: a fresh `assessment.json` covering all catalog checks, updated `report/report.md` (stamped "not human reviewed"), and three `.drawio` files (`findings`, `dependencies`, `iam`). After `review --approve`, pass `report/report.md` to `docs-generator` to regenerate PDF and DOCX.
+O que você recebe: um novo `assessment.json` cobrindo todas as regras do catálogo, `report/report.md` atualizado (com selo "não revisado por uma pessoa") e os três arquivos `.drawio` (`findings`, `dependencies`, `iam`). Após `review --approve`, passe `report/report.md` ao `docs-generator` para regerar PDF e DOCX.
+Illustrative excerpt, not a captured run:
+
+```text output
+collected/manifest.json: 60 checks evaluated against current catalog
+topology.json + topology-dependencies.json + topology-iam.json -> diagram/*.drawio
+report/report.md rendered (unreviewed); next: review --approve, then docs-generator
+```
+
+Tips (en):
+- Back up `waf-review/<id>` first, keep `consent.json`, and remove `run.json` alongside `assessment.json`/`report/` when the catalog changed so `plan` and `collect` use the new catalog.
+- Run `plan`, `collect`, `seal-check`, `coverage`, `questionnaire`, `map`, and the three `topology` commands in your terminal first to save model tokens.
+- Prefer a new `--run-id` (for example `<id>-v2`, with its own `waf.mjs consent`) if you want to keep both runs side by side without touching the original folder.
+Dicas (pt-BR):
+- Faça backup de `waf-review/<id>` antes, mantenha `consent.json` e remova `run.json` junto com `assessment.json`/`report/` quando o catálogo mudar, para que `plan` e `collect` usem o catálogo novo.
+- Rode `plan`, `collect`, `seal-check`, `coverage`, `questionnaire`, `map` e os três comandos `topology` no terminal antes para economizar tokens do modelo.
+- Prefira um novo `--run-id` (por exemplo `<id>-v2`, com seu próprio `waf.mjs consent`) se quiser manter as duas execuções lado a lado sem mexer na pasta original.
 
 ## Agent: azure-waf-reviewer
 
