@@ -2,8 +2,9 @@
 // Only data that is already in collected/ is used (redacted and sealed by collect), plus run.json (counts and, in the default mode, the
 // subscription ids the run was planned with). Nothing is read from the tenant and nothing from the alias file. The model never writes it.
 //
-// What the collected data is: offenders. A resource appears only when at least one check flagged it, so this is a map of the findings
-// over the tenant, not an inventory; the topology says so (notCovered). Resources are folded by ARM id (an Advisor or Resource Health
+// What the collected data is: offenders. A resource appears only when at least one check flagged it, so without an inventory this is a map
+// of the findings over the tenant; the topology says so (notCovered). When the manifest seals an inventory (invtopo.mjs) the counts, the
+// network resources and their relations are real, and every cut made to fit a page is declared. Resources are folded by ARM id (an Advisor or Resource Health
 // line belongs to its parent resource), subscription-scope findings (role assignments, Defender, policy) are counted on the
 // subscription, and the number of resource nodes is capped so a whole tenant stays a bounded file.
 import { createHash } from "node:crypto";
@@ -11,12 +12,13 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ENGINE_VERSION } from "./collect.mjs";
 import { REASON_NAMES, TXT } from "./i18n.mjs";
+import { EDGE_BUDGET, EDGE_PRIORITY, inventoryOverlay, readInventory } from "./invtopo.mjs";
 import { effectiveStates, readAnswers, readManifest } from "./reports.mjs";
-import { lf, sha256 } from "./util.mjs";
+import { UsageError, lf, sha256 } from "./util.mjs";
 
 export const MAX_RESOURCE_NODES = 2000;
 export const LEVEL_NAMES = ["L0", "L1", "L2"];
-const NETWORK_KINDS = ["microsoft.network/virtualnetworks", "microsoft.network/networksecuritygroups", "microsoft.network/azurefirewalls", "microsoft.network/publicipaddresses", "microsoft.network/privateendpoints", "microsoft.network/privatednszones", "microsoft.network/virtualnetworkgateways", "microsoft.network/routetables", "microsoft.network/loadbalancers", "microsoft.network/applicationgateways", "microsoft.network/networkinterfaces"];
+const NETWORK_KINDS = ["microsoft.network/virtualnetworks", "microsoft.network/virtualnetworks/subnets", "microsoft.network/networksecuritygroups", "microsoft.network/azurefirewalls", "microsoft.network/publicipaddresses", "microsoft.network/privateendpoints", "microsoft.network/privatednszones", "microsoft.network/virtualnetworkgateways", "microsoft.network/routetables", "microsoft.network/loadbalancers", "microsoft.network/applicationgateways", "microsoft.network/networkinterfaces"];
 const SEVERITIES = ["Critical", "High", "Medium", "Low", "Info"];
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const GUID_IN_TEXT = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
@@ -117,7 +119,7 @@ function dedupEdges(rawEdges, nodeIds) {
   return out.sort((a, b) => cmp(a.from, b.from) || cmp(a.to, b.to) || cmp(a.kind, b.kind) || cmp(a.label ?? "", b.label ?? ""));
 }
 
-function addScopeHierarchy({ nodes, subs, groups, scope, strict, T, fit, badgesFor, subRes }) {
+function addScopeHierarchy({ nodes, subs, groups, scope, strict, T, fit, badgesFor, subRes, emptyNote = null, subTotals = null }) {
   const mgRaw = scope.managementGroup;
   let top = "tenant";
   if (mgRaw) {
@@ -134,12 +136,13 @@ function addScopeHierarchy({ nodes, subs, groups, scope, strict, T, fit, badgesF
   let notReadDrawn = 0;
   for (const [k, s] of [...subs].sort(([x], [y]) => cmp(x, y))) {
     const id = `sub:${h8(k)}`;
-    const n = { id, kind: "subscription", label: fit(subLabel(s)), parent: top, attributes: {} };
+    const note = notReadIds.has(k) ? null : emptyNote?.(k);
+    const n = { id, kind: "subscription", label: note ? `${[...shortenGuids(subLabel(s))].slice(0, MAX_LABEL - [...note].length - 3).join("")} · ${note}` : fit(subLabel(s)), parent: top, attributes: {} };
     if (!strict && notReadIds.has(k)) { n.badges = [{ kind: "info", text: T.notRead }]; notReadDrawn++; }
     if (s.scoped.size) n.attributes.subscriptionScope = String(s.scoped.size);
     n.attributes.checks = [...s.checks].sort().join(",");
     if (!n.attributes.checks) delete n.attributes.checks;
-    if (subRes) n.attributes.resources = String(subRes.get(k) ?? 0);
+    if (subRes) n.attributes.resources = String(subTotals?.get(k) ?? subRes.get(k) ?? 0);
     const b = badgesFor(id);
     if (b.length) n.badges = [...(n.badges ?? []), ...b];
     nodes.push(n);
@@ -148,7 +151,7 @@ function addScopeHierarchy({ nodes, subs, groups, scope, strict, T, fit, badgesF
     const seen = subs.size;
     const readable = Number.isInteger(scope.visible) ? Math.max(0, scope.visible - seen) : 0;
     const unread = (scope.notCovered ?? []).length;
-    if (readable) nodes.push({ id: "sub:other", kind: "subscription", label: T.otherSubs(readable), parent: top, attributes: { aggregate: "true" } });
+    if (readable) nodes.push({ id: "sub:other", kind: "subscription", label: fit(`${T.otherSubs(readable)}${emptyNote ? ` · ${emptyNote("")}` : ""}`), parent: top, attributes: { aggregate: "true" } });
     if (unread) { nodes.push({ id: "sub:unread", kind: "subscription", label: T.unread(unread), parent: top, badges: [{ kind: "info", text: T.notRead }], attributes: { aggregate: "true" } }); notReadDrawn += unread; }
   }
   return { top, notReadDrawn };
@@ -388,13 +391,23 @@ export function buildTopology({ runDir, run, catalog, lang = "en", title = null,
   // 3. nodes
   const nodes = [{ id: "tenant", kind: "tenant", label: T.tenant, parent: null }];
   const scope = run.scope ?? {};
+  const invData = readInventory({ runDir, manifest });
+  const ov = invData?.usable ? inventoryOverlay({ inv: invData, mode, res, groups, subs, getSub, parseArmId, h8, T, fit, connectedIds: new Set(rawEdges.flatMap((e) => [e.from, e.to])) }) : null;
   const subRes = new Map();
-  for (const r of res.values()) subRes.set(r.sub.toLowerCase(), (subRes.get(r.sub.toLowerCase()) ?? 0) + 1);
-  const { notReadDrawn } = addScopeHierarchy({ nodes, subs, groups, scope, strict, T, fit, badgesFor, subRes });
+  if (ov) for (const [k, n] of ov.subDrawn) subRes.set(k, n);
+  else for (const r of res.values()) subRes.set(r.sub.toLowerCase(), (subRes.get(r.sub.toLowerCase()) ?? 0) + 1);
+  // a subscription with nothing drawn says why: a real zero, an inventory that was not collected, or resources the view leaves out
+  const emptyNote = (k) => {
+    if ((subRes.get(k) ?? 0) > 0 && k !== "") return null;
+    if (!ov?.subTotals) return T.invNone;
+    const n = ov.subTotals.get(k) ?? 0;
+    return n ? T.noDetail(n) : T.invZero;
+  };
+  const { notReadDrawn } = addScopeHierarchy({ nodes, subs, groups, scope, strict, T, fit, badgesFor, subRes, emptyNote, subTotals: ov?.subTotals ?? null });
 
   // resource groups and resources, with the cap
   const ranked = [...res.entries()].sort(([ka, a1], [kb, b1]) => b1.checks.size - a1.checks.size || cmp(ka, kb));
-  const kept = new Set(ranked.slice(0, MAX_RESOURCE_NODES).map(([k]) => k));
+  const kept = ov ? ov.kept : new Set(ranked.slice(0, MAX_RESOURCE_NODES).map(([k]) => k));
   const omittedByGroup = new Map();
   const perGroup = new Map();
   for (const [k, r] of res) {
@@ -403,9 +416,10 @@ export function buildTopology({ runDir, run, catalog, lang = "en", title = null,
     if (!kept.has(k)) omittedByGroup.set(gk, (omittedByGroup.get(gk) ?? 0) + 1);
   }
   for (const [gk, g] of [...groups].sort(([x], [y]) => cmp(x, y))) {
+    if (ov && !ov.rgKeep.has(gk)) continue;
     const id = `rg:${h8(gk)}`;
-    const attributes = { resources: String(perGroup.get(gk) ?? 0) };
-    if (omittedByGroup.get(gk)) attributes.omitted = String(omittedByGroup.get(gk));
+    const attributes = { resources: String(ov?.rgTotals.get(gk) ?? perGroup.get(gk) ?? 0) };
+    if (!ov && omittedByGroup.get(gk)) attributes.omitted = String(omittedByGroup.get(gk));
     const n = { id, kind: "resourceGroup", label: fit(g.rg), parent: `sub:${h8(g.sub.toLowerCase())}`, attributes };
     const b = badgesFor(id);
     if (b.length) n.badges = b;
@@ -417,7 +431,7 @@ export function buildTopology({ runDir, run, catalog, lang = "en", title = null,
     const raw = r.name ?? r.tail ?? short;
     const label = GUID.test(raw) ? `${short} …${raw.slice(-4)}` : raw;
     const id = `res:${h8(k)}`;
-    const attrs = { armId: r.armId };
+    const attrs = { armId: r.armId, ...(ov?.extra.get(k) ?? {}) };
     if (r.checks.size) attrs.checks = [...r.checks].sort().join(",");
     else attrs.placeholder = "true";
     const n = { id, kind: r.kind, label: fit(label), parent: `rg:${h8(`${r.sub.toLowerCase()}|${r.rg.toLowerCase()}`)}`, attributes: attrs };
@@ -425,9 +439,24 @@ export function buildTopology({ runDir, run, catalog, lang = "en", title = null,
     if (b.length) n.badges = b;
     nodes.push(n);
   }
+  if (ov) nodes.push(...ov.aggs);
 
   const nodeIds = new Set(nodes.map((n) => n.id));
-  const edges = mode === "dependencies" ? dedupEdges(rawEdges, nodeIds) : [];
+  let edges = [];
+  let edgesOmitted = 0;
+  if (mode === "dependencies") {
+    const all = [...rawEdges, ...(ov ? ov.edges : [])];
+    edges = dedupEdges(all, nodeIds);
+    const prio = (k) => { const i = EDGE_PRIORITY.indexOf(k); return i < 0 ? EDGE_PRIORITY.length : i; };
+    if (edges.length > EDGE_BUDGET) edges = dedupEdges(edges.sort((x, y) => prio(x.kind) - prio(y.kind)).slice(0, EDGE_BUDGET), nodeIds);
+    const every = [...rawEdges, ...(ov?.allEdges ?? [])];
+    edgesOmitted = Math.max(0, dedupEdges(every, new Set(every.flatMap((e) => [e.from, e.to]))).length + (ov?.stats.skippedEdges ?? 0) - edges.length);
+    if (!edges.length) {
+      throw new UsageError(invData?.usable
+        ? "topology --mode dependencies has no edge to draw: the sealed inventory holds no relation between the resources it read (peering, Private Endpoint, NIC or NSG to subnet, Private DNS link) and no check line names a dependency. Use --mode findings for the landscape; nothing was written."
+        : "topology --mode dependencies has no edge to draw: this run has no usable inventory (it was collected before the inventory existed, with --check, or every inventory query failed) and no check line names a dependency. Run collect again with the current engine; nothing was written.");
+    }
+  }
 
   // 4. what is not covered, said in the topology itself
   const omitted = [...omittedByGroup.values()].reduce((x, y) => x + y, 0);
@@ -435,8 +464,21 @@ export function buildTopology({ runDir, run, catalog, lang = "en", title = null,
   const nvReasons = {};
   for (const x of nv) nvReasons[x.reason] = (nvReasons[x.reason] ?? 0) + 1;
   const NC = T.notCovered;
-  const notCovered = [NC.offenders, NC.inventory, mode === "dependencies" ? NC.depsRelations : NC.relations, NC.counts];
-  if (omitted) notCovered.push(NC.truncated(MAX_RESOURCE_NODES, omitted));
+  const notCovered = ov ? [NC.invRead, NC.invNot] : [NC.offenders, NC.inventory, mode === "dependencies" ? NC.depsRelations : NC.relations, NC.counts];
+  if (!ov) notCovered.push(invData ? NC.invFailedAll : NC.invMissing);
+  if (ov) {
+    const st = ov.stats;
+    if (mode === "findings") notCovered.push(NC.invNoEdges);
+    if (st.folded) notCovered.push(NC.invFolded(st.folded, mode));
+    if (st.groupsOmitted) notCovered.push(NC.invGroups(st.groupsOmitted, st.groupResources));
+    if (st.unlisted) notCovered.push(NC.invUnlisted(st.unlisted, invData.limits.maxRows));
+    if (st.unconnected) notCovered.push(NC.invUnconnected(st.unconnected));
+    if (edgesOmitted) notCovered.push(NC.invEdges(edges.length, edgesOmitted));
+    if (invData.cut.length) notCovered.push(NC.invCut(invData.cut.join(", "), invData.limits.maxRows));
+    if (invData.bad.length) notCovered.push(NC.invFailed(invData.bad.map((b) => `${b.id} (${b.reason})`).join(", ")));
+    if (!invData.totals) notCovered.push(NC.invNoTotals);
+  } else if (invData?.bad.length) notCovered.push(NC.invFailed(invData.bad.map((b) => `${b.id} (${b.reason})`).join(", ")));
+  if (omitted && !ov) notCovered.push(NC.truncated(MAX_RESOURCE_NODES, omitted));
   const unreadCount = notReadDrawn || (scope.notCovered ?? []).length;
   if (unreadCount) notCovered.push(NC.scope(unreadCount));
   if (nv.length) notCovered.push(NC.notVerified(nv.length, Object.entries(nvReasons).sort(([x], [y]) => cmp(x, y)).map(([r, n]) => `${REASON_NAMES[lang][r] ?? r}: ${n}`).join(", ")));
@@ -456,7 +498,8 @@ export function buildTopology({ runDir, run, catalog, lang = "en", title = null,
       manifestSha256: sha256(readFileSync(join(runDir, "collected", "manifest.json"))).slice(0, 16), lang,
       scope: { visible: scope.visible ?? null, expected: scope.expected ?? null, complete: scope.complete ?? null },
       notVerified: nv, unparsedLines: unparsed,
-      truncated: { resourcesDrawn: kept.size, resourcesOmitted: omitted }, labelsCut,
+      truncated: { resourcesDrawn: kept.size, resourcesOmitted: ov ? 0 : omitted }, labelsCut,
+      inventory: ov ? { collected: true, queriesCut: invData.cut, queriesFailed: invData.bad.map((b) => b.id), folded: ov.stats.folded, groupsOmitted: ov.stats.groupsOmitted, edgesDrawn: edges.length, edgesOmitted } : { collected: false },
       severity: sev.used ? { used: true } : { used: false, reason: sev.reason },
     },
     nodes,

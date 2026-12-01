@@ -3,7 +3,7 @@
 // collected/). Everything in collected/ must be accounted for: the manifest, summary/<pillar>.md files and the sealed parts.
 import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
-import { PILLARS, querySha } from "./catalog.mjs";
+import { PILLARS, inventoryQuerySha, querySha } from "./catalog.mjs";
 import { readConsent } from "./consent.mjs";
 import { summaryTexts } from "./reports.mjs";
 import { runSha, sha256, stableStringify } from "./util.mjs";
@@ -50,17 +50,7 @@ export function sealCheck({ runDir, catalog, requireAssessment = false, assessme
       if (e.catalogSha256 !== catalog.sha256) problems.push(`${id}: catalog hash of the entry differs from the shipped catalog`);
       const q = querySha(check);
       if (q && e.querySha256 && (e.querySha256.evaluated !== q.evaluated || e.querySha256.violations !== q.violations)) problems.push(`${id}: query hash differs from the shipped catalog (the query changed after collection)`);
-      for (const p of e.parts ?? []) {
-        if (typeof p.name !== "string" || !PART_FILE.test(p.name) || !p.name.startsWith(`${id}.`)) { problems.push(`${id}: ${JSON.stringify(p.name)} is not a valid part name (<check>.NNN.jsonl of this check)`); continue; }
-        listed.add(p.name);
-        const f = join(collected, p.name);
-        let st = null;
-        try { st = lstatSync(f); } catch { problems.push(`${p.name}: sealed part is missing`); continue; }
-        if (st.isSymbolicLink() || !st.isFile()) { problems.push(`${p.name}: a sealed part must be a regular file, not a symbolic link or a folder`); continue; }
-        const buf = readFileSync(f);
-        if (sha256(buf) !== p.sha256) problems.push(`${p.name}: hash differs from the manifest (the part was edited after collection)`);
-        else if (buf.toString("utf8").split("\n").length - 1 !== p.lines) problems.push(`${p.name}: line count differs from the manifest`);
-      }
+      problems.push(...partProblems({ collected, id, e, listed }));
       // counts and states must agree with the parts
       const n = sumLines(e);
       const has = (e.parts ?? []).length > 0;
@@ -74,6 +64,8 @@ export function sealCheck({ runDir, catalog, requireAssessment = false, assessme
         if (s.complete === false && (e.state === "pass" || e.state === "not-applicable")) problems.push(`${id}: a clean result with an incomplete scope must be scope-incomplete, not ${e.state}`);
       }
     }
+    if (manifest.inventory) problems.push(...inventoryProblems({ collected, catalog, run, inv: manifest.inventory, listed }));
+    else notes.push("no inventory is sealed in this run (collected before the inventory existed, or only with --check): the topology says so and draws no inventory");
     // everything in collected/ must be accounted for
     if (existsSync(collected)) {
       for (const name of readdirSync(collected)) {
@@ -114,6 +106,47 @@ export function sealCheck({ runDir, catalog, requireAssessment = false, assessme
     }
   }
   return { ok: problems.length === 0, problems, notes };
+}
+
+/** The sealed parts of one entry (a check or an inventory query): a valid name of this id, a regular file, the hash and the line count of the manifest. */
+function partProblems({ collected, id, e, listed }) {
+  const problems = [];
+  for (const p of e.parts ?? []) {
+    if (typeof p.name !== "string" || !PART_FILE.test(p.name) || !p.name.startsWith(`${id}.`)) { problems.push(`${id}: ${JSON.stringify(p.name)} is not a valid part name (<check>.NNN.jsonl of this check)`); continue; }
+    listed.add(p.name);
+    const f = join(collected, p.name);
+    let st = null;
+    try { st = lstatSync(f); } catch { problems.push(`${p.name}: sealed part is missing`); continue; }
+    if (st.isSymbolicLink() || !st.isFile()) { problems.push(`${p.name}: a sealed part must be a regular file, not a symbolic link or a folder`); continue; }
+    const buf = readFileSync(f);
+    if (sha256(buf) !== p.sha256) problems.push(`${p.name}: hash differs from the manifest (the part was edited after collection)`);
+    else if (buf.toString("utf8").split("\n").length - 1 !== p.lines) problems.push(`${p.name}: line count differs from the manifest`);
+  }
+  return problems;
+}
+
+/** The sealed inventory against the shipped inventory.json: every query present, its hash, its parts, its counts and its scope. */
+function inventoryProblems({ collected, catalog, run, inv, listed }) {
+  const p = [];
+  const shipped = catalog.inventory;
+  if (!shipped) return ["the manifest seals an inventory but the shipped catalog has none"];
+  if (inv.schema !== "waf-inventory/1") p.push("inventory: unknown schema");
+  const s = run?.scope;
+  if (s && (inv.scopeComplete !== s.complete || inv.visibleSubscriptions !== s.visible || inv.expectedSubscriptions !== s.expected)) p.push("inventory: the scope recorded differs from run.json");
+  for (const id of Object.keys(inv.entries ?? {})) if (!shipped.queries.some((q) => q.id === id)) p.push(`${id}: not in the shipped inventory`);
+  for (const q of shipped.queries) {
+    const e = inv.entries?.[q.id];
+    if (!e) { p.push(`${q.id}: the inventory query is missing from the manifest (an entry was removed)`); continue; }
+    if (e.querySha256 !== inventoryQuerySha(q)) p.push(`${q.id}: query hash differs from the shipped inventory (the query changed after collection)`);
+    p.push(...partProblems({ collected, id: q.id, e, listed }));
+    const n = sumLines(e);
+    const has = (e.parts ?? []).length > 0;
+    if (e.state === "ok" || e.state === "truncated") {
+      if (!has || e.rows !== n || e.rows > shipped.limits.maxRows) p.push(`${q.id}: rows (${e.rows}) does not equal the lines of its parts (${n}) or passes the ceiling of ${shipped.limits.maxRows}`);
+      if ((e.state === "truncated") !== (e.truncated === true)) p.push(`${q.id}: state ${e.state} and the truncated flag disagree`);
+    } else if (e.state !== "not-verified" || has) p.push(`${q.id}: state ${e.state} must be ok, truncated, or not-verified without parts`);
+  }
+  return p;
 }
 
 /** The consent is tied to run.json and the manifest the way runSha ties run.json: a fixtures run holds no consent, a production run must. */

@@ -42,7 +42,16 @@
     "properties.storageProfile.osDisk.osType": "string",
     "properties.targetResourceId": "string",
     "properties.retentionInDays": "number",
-    "properties.kubernetesVersion": "string"
+    "properties.kubernetesVersion": "string",
+    "snet.id": "string",
+    "snet.properties.networkSecurityGroup.id": "string",
+    "peer.properties.remoteVirtualNetwork.id": "string",
+    "peer.properties.peeringState": "string",
+    "plsc.properties.privateLinkServiceId": "string",
+    "ipc.properties.subnet.id": "string",
+    "properties.subnet.id": "string",
+    "properties.virtualMachine.id": "string",
+    "properties.virtualNetwork.id": "string"
   },
   "derived": {
     "coalesce(array_length(zones),0)": "number",
@@ -58,6 +67,10 @@
     "location"
   ],
   "bindings": {
-    "rule": "properties.securityRules"
+    "rule": "properties.securityRules",
+    "snet": "properties.subnets",
+    "peer": "properties.virtualNetworkPeerings",
+    "plsc": "properties.privateLinkServiceConnections",
+    "ipc": "properties.ipConfigurations"
   }
 }
