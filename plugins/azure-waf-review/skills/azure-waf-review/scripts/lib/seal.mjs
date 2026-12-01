@@ -26,6 +26,7 @@ export function sealCheck({ runDir, catalog, requireAssessment = false, assessme
   const problems = [];
   const notes = [];
   const collected = join(runDir, "collected");
+  for (const d of [runDir, collected]) { try { if (lstatSync(d).isSymbolicLink()) return { ok: false, problems: [`${d} is a symbolic link: nothing is read through one`], notes }; } catch { /* a missing folder is reported below */ } }
   const mpath = join(collected, "manifest.json");
   let manifest = null;
   if (!existsSync(mpath)) problems.push("collected/manifest.json is missing: nothing is sealed");
@@ -65,7 +66,7 @@ export function sealCheck({ runDir, catalog, requireAssessment = false, assessme
       }
     }
     if (manifest.inventory) problems.push(...inventoryProblems({ collected, catalog, run, inv: manifest.inventory, listed }));
-    else if (run?.inventoryExpected && !manifest.inventoryOmitted) problems.push("run.json expects an inventory but the manifest seals none and does not say it was skipped (--pillar or --check): it was removed after collect, or collect never ran in full");
+    else if (run?.inventoryExpected && !skippedInventory(manifest, catalog, run)) problems.push("run.json expects an inventory but the manifest seals none and does not validly say it was skipped (--pillar or --check, with checks still missing): it was removed after collect, or collect never ran in full");
     else notes.push("no inventory is sealed in this run (collected before the inventory existed, or with --pillar or --check): the topology says so and draws no inventory");
     // everything in collected/ must be accounted for
     if (existsSync(collected)) {
@@ -151,6 +152,9 @@ function inventoryProblems({ collected, catalog, run, inv, listed }) {
   }
   return p;
 }
+
+/** A skipped inventory is believed only as "pillar" or "check", and only while the manifest has not covered every check of the run's pillars (a full collect always seals it). */
+const skippedInventory = (manifest, catalog, run) => ["pillar", "check"].includes(manifest.inventoryOmitted) && catalog.checks.some((c) => (run.pillars ?? PILLARS).includes(c.pillar) && !manifest.checks?.[c.id]);
 
 /** The consent is tied to run.json and the manifest the way runSha ties run.json: a fixtures run holds no consent, a production run must. */
 function consentBinding({ runDir, run, manifest }) {

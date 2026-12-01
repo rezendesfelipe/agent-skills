@@ -13,7 +13,7 @@ import { checkLang } from "./lib/i18n.mjs";
 import { LEVEL_NAMES, TOPO_FILES, TOPO_MODES, buildTopology } from "./lib/topology.mjs";
 import { capCheckAndWrite } from "./lib/capcheck.mjs";
 import { drawioFiles, pillarCounters, renderFinalMessage } from "./lib/finalmessage.mjs";
-import { ENGINE_VERSION, runCollect } from "./lib/collect.mjs";
+import { BudgetSpent, ENGINE_VERSION, runCollect } from "./lib/collect.mjs";
 import { readConsent, runConsent } from "./lib/consent.mjs";
 import { isWsl, isolatedProfileProblem, resolveAz, classifyAzPath, runBaseProblem } from "./lib/platform.mjs";
 import { purgeRun } from "./lib/purge.mjs";
@@ -317,6 +317,11 @@ async function cmdCollect(args) {
     pillars, only: args.check ? [args.check] : null, resume: Boolean(args.resume), redact: { mode: run.redact, runId: run.runId }, runSha256: runSha(run), consentSha256: ctx?.consentSha ?? null, stagesSkipped: run.stagesSkipped ?? [], queryBudget: run.queryBudget,
     sleep: (ms) => new Promise((res) => setTimeout(res, ms)), aliaser, azVersion: ctx ? ctx.azVersion : "fixture", fixtures: !ctx, onProgress: prog.onProgress, inventory: !args.pillar,
   });
+  } catch (e) {
+    if (!(e instanceof BudgetSpent)) throw e;
+    console.error(`Refused: ${e.message}`);
+    process.exitCode = 1;
+    return;
   } finally { prog.finish(); rmSync(lock, { force: true }); }
   saveAliases(run, aliaser);
   step(args, "collect: writing pillar summaries...");

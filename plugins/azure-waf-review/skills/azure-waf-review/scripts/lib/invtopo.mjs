@@ -1,6 +1,6 @@
 // The sealed inventory (collected/IV-*.jsonl, see collect.mjs collectInventory) as input of `waf.mjs topology`: real counts per subscription,
 // resource group and type, the network resources and their relations. Nothing is inferred: what a query did not return is declared, never drawn.
-import { readFileSync } from "node:fs";
+import { lstatSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PART_FILE } from "./seal.mjs";
 import { lf } from "./util.mjs";
@@ -10,6 +10,8 @@ export const PAGE_BUDGET = 70;
 export const EDGE_BUDGET = 120;
 export const EDGE_PRIORITY = ["peering", "privateEndpoint", "dnsLink", "nsg", "attach", "subnet"];
 const INFRA = new Set(["microsoft.network/virtualnetworks", "microsoft.network/virtualnetworks/subnets", "microsoft.network/networksecuritygroups", "microsoft.network/azurefirewalls", "microsoft.network/virtualnetworkgateways", "microsoft.network/privateendpoints", "microsoft.network/privatednszones"]);
+export const KIND = /^[a-z0-9.]+(\/[a-z0-9._-]+)*$/;
+const PEERING = new Set(["Connected", "Disconnected", "Initiated"]);
 const low = (s) => String(s ?? "").toLowerCase();
 const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const str = (v) => (typeof v === "string" && v ? v : null);
@@ -17,6 +19,7 @@ const str = (v) => (typeof v === "string" && v ? v : null);
 /** The lines of one sealed part. The name comes from the manifest, so it must be a part name; a line that is not JSON is an error, never skipped. `all`: rows without an `id` too. */
 export function readPart(runDir, name, { all = false } = {}) {
   if (typeof name !== "string" || !PART_FILE.test(name)) throw new Error(`${JSON.stringify(name)} is not a sealed part name`);
+  for (const f of [runDir, join(runDir, "collected"), join(runDir, "collected", name)]) if (lstatSync(f).isSymbolicLink()) throw new Error(`${f} is a symbolic link: nothing is read through one`);
   const rows = lf(readFileSync(join(runDir, "collected", name), "utf8")).split("\n").filter(Boolean).map((l, i) => { try { return JSON.parse(l); } catch { throw new Error(`${name}: line ${i + 1} is not valid JSON`); } });
   return all ? rows : rows.filter((r) => r && typeof r.id === "string");
 }
@@ -86,7 +89,7 @@ export function inventoryOverlay({ inv, mode, res, groups, subs, getSub, parseAr
   };
   if (deps) {
     for (const r of R["IV-NET-002"] ?? []) { link(r.id, r.subnetId, "subnet", "", false, true); link(r.nsgId, r.subnetId, "nsg", "NSG", false, true); }
-    for (const r of R["IV-NET-003"] ?? []) link(r.id, r.remoteVnetId, "peering", str(r.peeringState) ?? "");
+    for (const r of R["IV-NET-003"] ?? []) link(r.id, r.remoteVnetId, "peering", PEERING.has(r.peeringState) ? r.peeringState : "");
     for (const r of R["IV-NET-004"] ?? []) link(r.id, r.subnetId, "privateEndpoint", "", false, true);
     for (const r of R["IV-NET-005"] ?? []) link(r.id, r.targetId, "privateEndpoint", "private link", false, true);
     for (const r of R["IV-NET-006"] ?? []) {
@@ -121,7 +124,7 @@ export function inventoryOverlay({ inv, mode, res, groups, subs, getSub, parseAr
       const gk = gkOf(r.subscriptionId, r.resourceGroup);
       if (!groups.has(gk)) groups.set(gk, { sub: r.subscriptionId, rg: r.resourceGroup });
       const rec = need(gk);
-      const type = low(r.type);
+      const type = KIND.test(low(r.type)) ? low(r.type) : "unknown";
       rec.total += r.n;
       const rest = r.n - rec.ind.filter((k) => res.get(k).kind === type).length;
       if (rest > 0) rec.agg.set(type, (rec.agg.get(type) ?? 0) + rest);
@@ -150,7 +153,7 @@ export function inventoryOverlay({ inv, mode, res, groups, subs, getSub, parseAr
       gone.add(k);
       stats.folded++;
       size--;
-      if (!deps) { const t = res.get(k).kind; if (!r.agg.has(t)) size++; r.agg.set(t, (r.agg.get(t) ?? 0) + 1); }
+      if (!deps) { const t = KIND.test(res.get(k).kind) ? res.get(k).kind : "unknown"; if (!r.agg.has(t)) size++; r.agg.set(t, (r.agg.get(t) ?? 0) + 1); }
     }
     if (gone.size) for (const r of list) r.ind = r.ind.filter((k) => !gone.has(k));
     for (const r of [...list].sort((x, y) => x.w - y.w || cmp(x.gk, y.gk))) {

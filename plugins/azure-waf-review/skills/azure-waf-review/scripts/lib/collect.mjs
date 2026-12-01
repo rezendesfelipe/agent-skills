@@ -10,6 +10,8 @@ import { projectRow } from "./redact.mjs";
 import { GUID_RE, UsageError, sha256, writeJsonFile } from "./util.mjs";
 
 export const ENGINE_VERSION = "0.1.0";
+/** The sealed manifest says the whole budget of the run is spent (it is cumulative over every collect of the run). */
+export class BudgetSpent extends Error {}
 export const MIB = 1024 * 1024;
 /** A part closes before it would pass 1 MiB minus a margin of 8 KiB (the verifier of assessment-report refuses a file over 1 MiB). */
 export const PART_MAX_BYTES = MIB - 8 * 1024;
@@ -424,7 +426,10 @@ export async function runCollect({ runDir, catalog, transport, scope, pillars = 
   }
   manifest ??= { schema: "waf-manifest/1", runId: redact.runId, run: { sha256: runSha256 }, consent: consentSha256 ? { sha256: consentSha256 } : null, stagesSkipped, engineVersion: ENGINE_VERSION, azVersion, redact: redact.mode, fixtures, catalog: { version: catalog.version, sha256: catalog.sha256 }, checks: {} };
   manifest.generatedAt = now();
-  const budget = { remaining: queryBudget, used: 0 };
+  // the budget is the run's, not the invocation's: what earlier collects spent (manifest.queries) is already gone
+  const spent = manifest.queries ?? 0;
+  if (spent >= queryBudget) throw new BudgetSpent(`the query budget of this run (${queryBudget}) is spent: earlier collects used ${spent}. Nothing was asked of Azure. Ask the user for a new consent with a larger budget, or use --resume if checks are missing and budget remains.`);
+  const budget = { remaining: queryBudget - spent, used: 0 };
   const todo = catalog.checks.filter((c) => pillars.includes(c.pillar) && (!only || only.includes(c.id)));
   const total = todo.length;
   const notDone = [];
@@ -433,7 +438,7 @@ export async function runCollect({ runDir, catalog, transport, scope, pillars = 
   // the inventory is collected once per run, with a full collect (all pillars, no --check), before the checks, so a budget stop never costs it
   if (inventory && !only && catalog.inventory) {
     // a slice of the budget is the inventory's, so it can never leave the checks without queries
-    const slice = { remaining: Math.min(Math.floor(queryBudget / 4), 300), used: 0 };
+    const slice = { remaining: Math.min(Math.floor(budget.remaining / 4), 300), used: 0 };
     manifest.inventory = await collectInventory({ catalog, transport, scope, collectedDir, redact, sleep, now, budget: slice, aliaser, resume, prior: manifest.inventory });
     budget.remaining -= slice.used;
     budget.used += slice.used;

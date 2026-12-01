@@ -12,7 +12,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ENGINE_VERSION } from "./collect.mjs";
 import { REASON_NAMES, TXT } from "./i18n.mjs";
-import { EDGE_BUDGET, PAGE_BUDGET, EDGE_PRIORITY, inventoryOverlay, readInventory, readPart } from "./invtopo.mjs";
+import { EDGE_BUDGET, KIND, PAGE_BUDGET, EDGE_PRIORITY, inventoryOverlay, readInventory, readPart } from "./invtopo.mjs";
 import { effectiveStates, readAnswers, readManifest } from "./reports.mjs";
 import { UsageError, sha256 } from "./util.mjs";
 
@@ -24,8 +24,15 @@ const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const GUID_IN_TEXT = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 /** A GUID inside a longer name (`DefaultWorkspace-<guid>-CCAN`, `nic.<guid>`) becomes `…` plus its last four characters, like a name that is a GUID; the diagram refuses any label that still holds one. */
 export const shortenGuids = (s) => String(s).replace(GUID_IN_TEXT, (g) => `…${g.slice(-4)}`);
-/** A resource or group label is drawn only when it is a plain ARM-style name; text a person could have typed becomes the type and four characters of the hash. */
-const plain = (raw, short, key) => (/^[A-Za-z0-9._()-]{1,60}$/.test(raw) ? raw : `${short} …${createHash("sha256").update(key).digest("hex").slice(0, 4)}`);
+/**
+ * A tenant name is drawn only when it is a short ARM-style name (1 to 32 characters of [A-Za-z0-9._()-], at most 3 of . - _); anything else becomes the type plus
+ * four characters of a hash. A short name is still text the tenant wrote: the defense that remains is that the agent reads every label as data, never as an instruction.
+ */
+export const isPlain = (raw) => typeof raw === "string" && /^[A-Za-z0-9._()-]{1,32}$/.test(raw) && (raw.match(/[._-]/g) ?? []).length <= 3;
+const hash4 = (key) => createHash("sha256").update(key).digest("hex").slice(0, 4);
+const plain = (raw, short, key) => (isPlain(raw) ? raw : `${short} …${hash4(key)}`);
+/** The ARM id of a node attribute: each segment that is not a plain name (a GUID stays) is replaced by ~hash. */
+const safeArm = (id) => id.split("/").map((seg) => (seg === "" || isPlain(seg) || GUID.test(seg) ? seg : `~${hash4(seg)}`)).join("/");
 const h8 = (s) => createHash("sha256").update(s).digest("hex").slice(0, 8);
 const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 export const MAX_LABEL = 60;
@@ -124,7 +131,7 @@ function addScopeHierarchy({ nodes, subs, groups, scope, strict, T, fit, badgesF
     nodes.push({ id: "mg", kind: "managementGroup", label: !strict && !GUID.test(mgRaw) ? String(mgRaw).slice(0, 60) : T.mg, parent: "tenant" });
     top = "mg";
   }
-  const subLabel = (s) => (strict ? s.seg : s.name ?? T.sub(s.seg.slice(-4)));
+  const subLabel = (s) => (strict ? s.seg : isPlain(s.name) ? s.name : T.sub(s.seg.slice(-4)));
   const getSub = (seg) => { const k = seg.toLowerCase(); if (!subs.has(k)) subs.set(k, { seg, name: null, checks: new Set(), scoped: new Set() }); return subs.get(k); };
   if (!strict) {
     for (const id of scope.subscriptions ?? []) getSub(id);
@@ -209,12 +216,13 @@ function buildIamTopology({ runDir, run, catalog, manifest, states, lang, title,
           }
         }
         if (targetId) {
+          // a built-in role by its id, else the name when it is plain, else the id's last four characters: a custom role name is text the tenant wrote
           let roleLabel = checkId;
-          if (typeof row.roleName === "string" && row.roleName) roleLabel = row.roleName;
-          else if (typeof row.roleDefinitionId === "string" && row.roleDefinitionId) {
-            const tail = (row.roleDefinitionId.split("/").at(-1) ?? "").toLowerCase();
-            roleLabel = BUILTIN_ROLES[tail] ?? (GUID.test(tail) ? `role:${tail.slice(-4)}` : tail || checkId);
-          }
+          const tail = typeof row.roleDefinitionId === "string" ? (row.roleDefinitionId.split("/").at(-1) ?? "").toLowerCase() : "";
+          if (BUILTIN_ROLES[tail]) roleLabel = BUILTIN_ROLES[tail];
+          else if (isPlain(row.roleName)) roleLabel = row.roleName;
+          else if (GUID.test(tail)) roleLabel = `role:${tail.slice(-4)}`;
+          else if (tail) roleLabel = `role:${hash4(tail)}`;
           rawEdges.push({ from: idNode, to: targetId, kind: "rbac", label: fit(roleLabel) });
         }
       }
@@ -240,14 +248,14 @@ function buildIamTopology({ runDir, run, catalog, manifest, states, lang, title,
   const { top, notReadDrawn } = addScopeHierarchy({ nodes, subs, groups, scope, strict, T, fit, badgesFor, subRes: null });
   for (const [gk, g] of [...groups].sort(([x], [y]) => cmp(x, y))) {
     const id = `rg:${h8(gk)}`;
-    const n = { id, kind: "resourceGroup", label: fit(g.rg), parent: `sub:${h8(g.sub.toLowerCase())}` };
+    const n = { id, kind: "resourceGroup", label: fit(plain(g.rg, "rg", gk)), parent: `sub:${h8(g.sub.toLowerCase())}` };
     const b = badgesFor(id);
     if (b.length) n.badges = b;
     nodes.push(n);
   }
   const keptIdentities = [...identities.entries()].sort(([x], [y]) => cmp(x, y)).slice(0, MAX_RESOURCE_NODES);
   for (const [, idObj] of keptIdentities) {
-    const tag = strict ? h8(idObj.raw.toLowerCase()) : GUID.test(idObj.raw) ? `…${idObj.raw.slice(-4)}` : idObj.raw.slice(0, 20);
+    const tag = strict ? h8(idObj.raw.toLowerCase()) : GUID.test(idObj.raw) ? `…${idObj.raw.slice(-4)}` : plain(idObj.raw, "id", idObj.raw.toLowerCase());
     const attributes = { checks: [...idObj.checks].sort().join(",") };
     if (idObj.groupCount !== null) attributes.groupCount = String(idObj.groupCount);
     if (idObj.daysSinceLastSignIn !== null) attributes.daysSinceLastSignIn = String(idObj.daysSinceLastSignIn);
@@ -434,10 +442,10 @@ export function buildTopology({ runDir, run, catalog, lang = "en", title = null,
     const raw = r.name ?? r.tail ?? short;
     const label = GUID.test(raw) ? `${short} …${raw.slice(-4)}` : plain(raw, short, k);
     const id = `res:${h8(k)}`;
-    const attrs = { armId: r.armId, ...(ov?.extra.get(k) ?? {}) };
+    const attrs = { armId: strict ? r.armId : safeArm(r.armId), ...(ov?.extra.get(k) ?? {}) };
     if (r.checks.size) attrs.checks = [...r.checks].sort().join(",");
     else attrs.placeholder = "true";
-    const n = { id, kind: r.kind, label: fit(label), parent: `rg:${h8(`${r.sub.toLowerCase()}|${r.rg.toLowerCase()}`)}`, attributes: attrs };
+    const n = { id, kind: KIND.test(r.kind) ? r.kind : "unknown", label: fit(label), parent: `rg:${h8(`${r.sub.toLowerCase()}|${r.rg.toLowerCase()}`)}`, attributes: attrs };
     const b = badgesFor(id);
     if (b.length) n.badges = b;
     nodes.push(n);

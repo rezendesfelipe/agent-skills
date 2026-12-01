@@ -101,11 +101,13 @@ export function projectRow(raw, fields, { mode = "default", runId = "", aliaser 
       else if (out.length > MAX_STRING) out = out.slice(0, MAX_STRING);
     }
     if (mode === "strict" && aliaser) {
-      if (/\/subscriptions\//i.test(out)) {
-        // any case, and only a whole ARM id: a value that holds a subscription path inside other text is dropped, never written as it is
-        if (!/^\/subscriptions\/[^/]+(?:\/|$)/i.test(out)) { row[f.name] = null; dropped.push(f.name); continue; }
-        out = aliaser.armId(out);
+      if (/\/subscriptions\//i.test(out) || /^\/providers\//i.test(out)) {
+        // any case, and only a whole ARM id (a subscription path, or a provider path such as a management group): anything else holding one is dropped, never written as it is
+        if (/^\/providers\/Microsoft\.Authorization\/roleDefinitions\/[0-9a-f-]{36}$/i.test(out)) { /* a built-in role id is a public constant */ }
+        else if (!/^\/(?:subscriptions\/[^/]+|providers\/[A-Za-z0-9.]+)(?:\/|$)/i.test(out)) { row[f.name] = null; dropped.push(f.name); continue; }
+        else out = aliaser.armId(out);
       } else if (f.alias) out = aliaser.value(f.alias, out);
+      else if (/[\\/]|%2f/i.test(out) && !/^[a-z0-9]+(?:\.[a-z0-9]+)+(?:\/[a-z0-9._-]+)+$/i.test(out)) { row[f.name] = null; dropped.push(f.name); continue; } // a path or a URL in a free field is not written in strict mode
     }
     row[f.name] = out;
   }
