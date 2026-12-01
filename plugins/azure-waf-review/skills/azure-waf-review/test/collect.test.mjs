@@ -305,3 +305,28 @@ test("graph-read: redacts user PII under --redact strict and degrades to not-ver
   assert.equal(stateLabel(e), "not-verified:no-permission");
   assert.deepEqual(filesOf(s, "SE-IAM-006"), []);
 });
+
+test("onProgress: fires with monotonically increasing index/total and subDone/subTotal across checks and sub-items", async () => {
+  const dir = tmp("waf-progress-");
+  const events = [];
+  const only = ["CO-MON-001", "CO-BUD-001", "SE-STG-001"];
+  await runCollect({
+    runDir: dir, catalog: CAT, transport: createFixtureTransport(FIX), scope: scope({ expected: 2 }),
+    pillars: ["cost", "security"], only, redact: { mode: "default", runId: "r1" },
+    sleep: async () => {}, now: NOW, onProgress: (ev) => events.push(ev),
+  });
+  const doneEvents = events.filter((e) => e.phase === "done");
+  assert.equal(doneEvents.length, only.length);
+  assert.deepEqual(doneEvents.map((e) => e.index), [1, 2, 3]);
+  assert.ok(doneEvents.every((e) => e.total === 3 && typeof e.state === "string"));
+  for (const id of ["CO-MON-001", "CO-BUD-001"]) {
+    const items = events.filter((e) => e.checkId === id && e.phase === "item");
+    assert.ok(items.length >= 1, `expected item progress for ${id}`);
+    assert.deepEqual(items.map((e) => e.subDone), items.map((_, i) => i + 1));
+    assert.ok(items.every((e) => e.subTotal === items.length));
+  }
+  const serialized = JSON.stringify(events);
+  assert.ok(!serialized.includes("00000000-0000-0000-0000-000000000001"));
+  assert.ok(!serialized.includes("stcontoso"));
+});
+
