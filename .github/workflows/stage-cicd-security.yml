@@ -1,0 +1,25 @@
+name: stage-cicd-security
+
+on:
+  push:
+    branches: [main, develop, staging]
+  pull_request:
+    paths:
+      - ".github/**"
+  schedule:
+    - cron: "0 8 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cicd_security:
+    permissions:
+      contents: read
+      security-events: write
+      id-token: write
+    uses: ./.github/workflows/tpl-cicd-security.yml
+    with:
+      run_scorecard: ${{ github.ref == 'refs/heads/main' || github.event_name == 'schedule' }}
+      fail_on_zizmor: false

@@ -1,0 +1,14 @@
+rules:
+  unpinned-uses:
+    ignore:
+      - validate.yml
+      - vendor-watch.yml
+  cache-poisoning:
+    ignore:
+      - prod.yml
+  self-repository:
+    disable: true
+  adhoc-packages:
+    ignore:
+      - prod.yml
+      - tpl-sast.yml
