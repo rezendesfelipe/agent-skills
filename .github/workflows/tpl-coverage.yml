@@ -1,0 +1,82 @@
+name: Template - Code Coverage
+
+on:
+  workflow_call:
+    inputs:
+      node_version:
+        description: Node.js version to run tests with coverage
+        type: string
+        required: false
+        default: "22"
+      min_line_coverage:
+        description: Minimum line coverage percentage required (0 disables threshold failure)
+        type: string
+        required: false
+        default: "0"
+      upload_artifact:
+        description: Upload LCOV coverage report as workflow artifact
+        type: boolean
+        required: false
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  coverage:
+    name: Node.js Test Coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ inputs.node_version }}
+
+      - name: Run root CLI tests with V8 coverage
+        env:
+          MIN_LINE_COVERAGE: ${{ inputs.min_line_coverage }}
+        run: |
+          mkdir -p coverage
+          set +e
+          node --test \
+            --experimental-test-coverage \
+            --test-reporter=spec \
+            --test-reporter-destination=stdout \
+            --test-reporter=lcov \
+            --test-reporter-destination=coverage/lcov.info \
+            test/*.test.mjs | tee coverage/summary.txt
+          test_exit=${PIPESTATUS[0]}
+          set -e
+
+          {
+            echo "## Code Coverage (Node.js)"
+            echo ""
+            echo '```text'
+            grep -E '^(ℹ|#|all files|---|pass|fail|skipped)' coverage/summary.txt | tail -n 60 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [ "$test_exit" -ne 0 ]; then
+            exit "$test_exit"
+          fi
+
+          if [ -n "$MIN_LINE_COVERAGE" ] && [ "$MIN_LINE_COVERAGE" != "0" ]; then
+            actual=$(awk -F'|' '/all files/ { gsub(/ /, "", $2); print $2 }' coverage/summary.txt | tail -n 1)
+            echo "Measured line coverage: ${actual:-unknown}% (minimum: ${MIN_LINE_COVERAGE}%)"
+            if [ -n "$actual" ] && awk "BEGIN { exit !($actual < $MIN_LINE_COVERAGE) }"; then
+              echo "::error::Line coverage ${actual}% is below minimum ${MIN_LINE_COVERAGE}%"
+              exit 1
+            fi
+          fi
+
+      - name: Upload coverage artifact
+        if: always() && inputs.upload_artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-lcov
+          path: |
+            coverage/lcov.info
+            coverage/summary.txt
+          retention-days: 14

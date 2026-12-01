@@ -1,0 +1,174 @@
+name: prod
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      source_branch:
+        description: Source branch to merge into production branch before releasing (leave empty to release from current ref)
+        type: string
+        required: false
+        default: ""
+      create_github_release:
+        description: Create a GitHub Release for v<package.json version>
+        type: boolean
+        required: false
+        default: true
+      publish_npm:
+        description: Publish package to npm registry
+        type: boolean
+        required: false
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  coverage:
+    uses: ./.github/workflows/tpl-coverage.yml
+    with:
+      node_version: ${{ vars.NODE_VERSION || '22' }}
+      min_line_coverage: ${{ vars.COVERAGE_MIN_LINE || '0' }}
+      upload_artifact: true
+
+  sast:
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    uses: ./.github/workflows/tpl-sast.yml
+    with:
+      languages: javascript-typescript
+      semgrep_configs: p/javascript p/nodejs p/security-audit
+      fail_on_semgrep: false
+
+  secrets:
+    uses: ./.github/workflows/tpl-secrets.yml
+    with:
+      only_verified: false
+      fail_on_findings: true
+
+  sca:
+    permissions:
+      contents: read
+      security-events: write
+    uses: ./.github/workflows/tpl-sca.yml
+    with:
+      severity: HIGH,CRITICAL
+      fail_on_vuln: true
+      run_dependency_review: false
+
+  cicd_security:
+    permissions:
+      contents: read
+      security-events: write
+      id-token: write
+    uses: ./.github/workflows/tpl-cicd-security.yml
+    with:
+      run_scorecard: true
+      fail_on_zizmor: false
+
+  dast:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/tpl-dast.yml
+    with:
+      environment_name: ${{ vars.PROD_ENVIRONMENT || 'production' }}
+      fail_action: false
+    secrets: inherit
+
+  prod_release:
+    name: Production Merge, GitHub Release & npm Publish
+    needs: [coverage, sast, secrets, sca, cicd_security, dast]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: ${{ vars.PROD_ENVIRONMENT || 'production' }}
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - name: Merge source branch into production branch (when requested)
+        if: github.event_name == 'workflow_dispatch' && inputs.source_branch != ''
+        env:
+          SOURCE_BRANCH: ${{ inputs.source_branch }}
+          PROD_BRANCH: ${{ vars.PROD_BRANCH || 'main' }}
+        run: |
+          if [ "$SOURCE_BRANCH" != "$PROD_BRANCH" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git fetch origin "$SOURCE_BRANCH" "$PROD_BRANCH"
+            git checkout "$PROD_BRANCH"
+            git merge --no-ff "origin/$SOURCE_BRANCH" -m "chore(release): merge $SOURCE_BRANCH into $PROD_BRANCH"
+            git push origin "$PROD_BRANCH"
+          fi
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ vars.NODE_VERSION || '22' }}
+          registry-url: ${{ vars.NPM_REGISTRY || 'https://registry.npmjs.org' }}
+
+      - name: Validate skills and run unit tests
+        run: |
+          node scripts/validate-skills.mjs
+          npm test
+
+      - name: Verify version and tag alignment
+        id: meta
+        env:
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          tag="v$version"
+          if [ "$REF_TYPE" = "tag" ] && [ "$REF_NAME" != "$tag" ]; then
+            echo "::error::Tag $REF_NAME does not match package.json version $version"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Pack npm tarball
+        id: pack
+        run: |
+          tgz="$(npm pack --quiet | tail -n 1)"
+          echo "tgz=$tgz" >> "$GITHUB_OUTPUT"
+
+      - name: Generate SLSA build provenance attestation
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: ${{ steps.pack.outputs.tgz }}
+
+      - name: Create GitHub Release
+        if: inputs.create_github_release != false
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ steps.meta.outputs.tag }}
+          PROD_BRANCH: ${{ vars.PROD_BRANCH || 'main' }}
+          TGZ_FILE: ${{ steps.pack.outputs.tgz }}
+        run: |
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            echo "GitHub release $TAG_NAME already exists; uploading tarball if missing."
+            gh release upload "$TAG_NAME" "$TGZ_FILE" --clobber
+          else
+            gh release create "$TAG_NAME" "$TGZ_FILE" \
+              --target "$PROD_BRANCH" \
+              --title "$TAG_NAME" \
+              --generate-notes
+          fi
+
+      - name: Update npm for OIDC trusted publishing
+        if: inputs.publish_npm != false
+        run: npm install -g npm@^11.5.1 && npm --version
+
+      - name: Publish to npm
+        if: inputs.publish_npm != false
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm publish --provenance --access public
