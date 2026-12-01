@@ -1,14 +1,19 @@
 // The inventory (OpenSpec change add-waf-inventory-collection): collection, seal-check, redaction, the row ceiling, and the topology that
 // consumes it. Everything is synthetic (test/fixtures/inventario laid over the Contoso Exemplo tenant); no tenant, no credential.
 import assert from "node:assert/strict";
-import { cpSync, existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
+import { createHash } from "node:crypto";
 import { loadCatalog, validateInventory } from "../scripts/lib/catalog.mjs";
-import { PAGE_BUDGET } from "../scripts/lib/invtopo.mjs";
+import { collectInventory, runCollect } from "../scripts/lib/collect.mjs";
+import { TXT } from "../scripts/lib/i18n.mjs";
+import { createFixtureTransport } from "../scripts/lib/transport.mjs";
+import { parseArmId } from "../scripts/lib/topology.mjs";
+import { PAGE_BUDGET, inventoryOverlay, readPart } from "../scripts/lib/invtopo.mjs";
 import { files } from "./fixtures/inventario/build.mjs";
-import { fake, fixtureCopy, readJson, run, tmp, writeJson } from "./helpers.mjs";
+import { FIX, fake, fixtureCopy, readJson, run, tmp, writeJson } from "./helpers.mjs";
 import { DIAGRAM_DIR, diagram, hasDiagram } from "./ptbr-helpers.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -236,4 +241,152 @@ test("dependencies with no edge fails with a clear message and leaves no file (n
   const q = go({ fixtures: d, check: null, modes: ["dependencies"] });
   assert.notEqual(q.out.dependencies.code, 0, q.out.dependencies.out);
   assert.match(q.out.dependencies.out, /the sealed inventory holds no relation/);
+});
+
+// ------------------------------------------------------------------------------------------------------------------ review round
+const edit = (d, id, fn) => { const f = join(d, "arg", `${id}.json`); const a = readJson(f); fn(a.violations.pages[0].rows); writeJson(f, a); };
+const counting = (dir) => { const t = createFixtureTransport(dir); const calls = []; return { calls, resourceGraph: (...a) => { calls.push(a[1]); return t.resourceGraph(...a); }, restGet: t.restGet, azRead: t.azRead }; };
+const SCOPE = { kind: "subscriptions", subscriptions: [Z(1), Z(2)], visible: 2, expected: 2, complete: true };
+const BASE = { redact: { mode: "default", runId: "r1" }, sleep: async () => {}, now: () => "2026-11-25T12:00:00.000Z", scope: SCOPE };
+
+test("M1: strict mode aliases an ARM id in any case, drops a value that only holds a subscription path, and the peering edges survive", () => {
+  const d = tenant();
+  const up = (id, how) => id.replace(/^\/subscriptions\//, how === "u" ? "/SUBSCRIPTIONS/" : "/Subscriptions/").replace("/resourceGroups/", how === "u" ? "/RESOURCEGROUPS/" : "/ResourceGroups/");
+  edit(d, "IV-NET-003", (rows) => rows.forEach((r, i) => { r.id = up(r.id, i % 2 ? "u" : "m"); r.remoteVnetId = up(r.remoteVnetId, i % 2 ? "m" : "u"); }));
+  edit(d, "IV-NET-001", (rows) => { rows[0].name = `see /subscriptions/${Z(1)}/x`; });
+  const r = go({ fixtures: d, strict: true, modes: ["dependencies"] });
+  assert.equal(r.out.collect.code, 0, r.out.collect.out);
+  assert.equal(r.out.dependencies.code, 0, r.out.dependencies.out);
+  assert.equal(seal(r).code, 0);
+  for (const f of readdirSync(join(r.runDir, "collected")).filter((n) => /^IV-/.test(n))) assert.ok(!/0000-0000-0000-00000000000\d/i.test(readFileSync(join(r.runDir, "collected", f), "utf8")), f);
+  assert.equal(r.topo("dependencies").edges.filter((e) => e.kind === "peering").length, 4, "the cross-case peerings are edges (the one to the unread subscription is not)");
+  assert.ok(!readFileSync(join(r.runDir, "collected", "IV-NET-001.001.jsonl"), "utf8").includes("see /subscriptions"), "the embedded path was not written");
+});
+
+test("M5: a run that expects an inventory fails seal-check when the inventory and its parts are removed; --pillar and --check say they skipped it", () => {
+  const r = go();
+  assert.equal(readJson(join(r.runDir, "run.json")).inventoryExpected, true);
+  rewriteManifest(r, (m) => { delete m.inventory; });
+  for (const f of readdirSync(join(r.runDir, "collected")).filter((n) => /^IV-/.test(n))) rmSync(join(r.runDir, "collected", f));
+  const s = seal(r);
+  assert.notEqual(s.code, 0);
+  assert.match(s.out, /run\.json expects an inventory/);
+  const c = go({ check: "SE-STG-001" });
+  assert.equal(c.manifest().inventoryOmitted, "check");
+  assert.equal(seal(c).code, 0);
+  const d = tenant();
+  const state = tmp("waf-state-"); const cwd = tmp("waf-cwd-"); const env = { XDG_STATE_HOME: state, LOCALAPPDATA: state };
+  run(["plan", "--run-id", "r1", "--fixtures", d], { cwd, env });
+  assert.equal(run(["collect", "--run", "r1", "--fixtures", d, "--pillar", "security"], { cwd, env }).code, 0);
+  const m = readJson(join(cwd, "waf-review", "r1", "collected", "manifest.json"));
+  assert.equal(m.inventory, undefined);
+  assert.equal(m.inventoryOmitted, "pillar");
+  assert.equal(run(["seal-check", "--run", "r1"], { cwd, env }).code, 0);
+});
+
+test("C1: --resume does not ask the service again for a finished inventory query", async () => {
+  const dir = tmp("waf-resume-");
+  const d = tenant();
+  const cat = loadCatalog();
+  const t1 = counting(d);
+  const prior = await collectInventory({ ...BASE, catalog: cat, transport: t1, collectedDir: join(dir, "collected"), budget: { remaining: 100, used: 0 } });
+  assert.equal(t1.calls.length, 9);
+  const t2 = counting(d);
+  const again = await collectInventory({ ...BASE, catalog: cat, transport: t2, collectedDir: join(dir, "collected"), budget: { remaining: 100, used: 0 }, resume: true, prior });
+  assert.equal(t2.calls.length, 0);
+  assert.deepEqual(again.entries, prior.entries);
+  writeFileSync(join(dir, "collected", "IV-NET-003.001.jsonl"), "{}\n"); // a tampered part runs again
+  const t3 = counting(d);
+  await collectInventory({ ...BASE, catalog: cat, transport: t3, collectedDir: join(dir, "collected"), budget: { remaining: 100, used: 0 }, resume: true, prior });
+  assert.deepEqual(t3.calls.map((c) => c.checkId), ["IV-NET-003"]);
+});
+
+test("M3: the inventory has its own slice of the query budget and never leaves the checks without queries", async () => {
+  const dir = tmp("waf-slice-");
+  const r = await runCollect({ ...BASE, runDir: dir, catalog: loadCatalog(), transport: createFixtureTransport(tenant()), queryBudget: 40, pillars: ["security"] });
+  const inv = Object.values(r.manifest.inventory.entries);
+  assert.ok(inv.filter((e) => e.state !== "not-verified").length <= 10, "at most the slice (a quarter: 10 queries)");
+  assert.ok(Object.values(r.manifest.checks).some((e) => ["fail", "pass"].includes(e.state)), "the checks still ran");
+  assert.ok(r.queries <= 40);
+});
+
+test("M3: the row ceiling holds for the whole answer when a timeout splits the scope per subscription, and the cut keeps the largest groups", async () => {
+  const d = tenant();
+  const rows = (sub, n0, from) => Array.from({ length: 1000 }, (_, i) => ({ subscriptionId: sub, resourceGroup: `rg-${from + i}`, type: "microsoft.storage/storageaccounts", n: n0 + (i % 50) }));
+  const pages = [rows(Z(1), 1, 0), rows(Z(1), 1, 1000), rows(Z(1), 1, 2000), rows(Z(2), 100, 0), rows(Z(2), 100, 1000), rows(Z(2), 100, 2000)].map((r, i) => ({ rows: r, ...(i < 5 ? { $skipToken: `t${i + 2}` } : {}) }));
+  writeJson(join(d, "arg", "IV-CNT-001.json"), { violations: { pages } });
+  const t = createFixtureTransport(d);
+  const split = { ...t, resourceGraph: async (req, ctx) => (ctx.checkId === "IV-CNT-001" && req.subscriptions?.length > 1 ? { status: null, errorClass: "timeout" } : t.resourceGraph(req, ctx)) };
+  const out = await collectInventory({ ...BASE, catalog: loadCatalog(), transport: split, collectedDir: join(tmp("waf-split-"), "collected"), budget: { remaining: 100, used: 0 } });
+  const e = out.entries["IV-CNT-001"];
+  assert.equal(e.state, "truncated");
+  assert.equal(e.rows, 5000);
+});
+
+test("C2/C3: the NIC to VM edge is drawn, a subscription total is real or absent, never a node count", () => {
+  const r = go({ modes: ["dependencies"] });
+  const t = r.topo("dependencies");
+  const id = (re) => t.nodes.find((n) => re.test(n.label))?.id;
+  assert.ok(t.edges.some((e) => e.from === id(/^nic-app-01$/) && e.to === id(/^vm-app-01$/) && e.label === "VM"), "the VM is a node and the NIC points at it");
+  const d = tenant();
+  rmSync(join(d, "arg", "IV-CNT-002.json"));
+  const sums = go({ fixtures: d });
+  assert.deepEqual(sums.topo().nodes.filter((n) => n.kind === "subscription").map((n) => n.attributes.resources).sort(), ["26", "291"], "the sum of IV-CNT-001 when 002 is missing");
+  rmSync(join(d, "arg", "IV-CNT-001.json"));
+  const none = go({ fixtures: d });
+  assert.ok(none.topo().nodes.filter((n) => n.kind === "subscription").every((n) => n.attributes.resources === undefined), "no total, no attribute");
+  assert.ok(none.topo().nodes.some((n) => /inventário não coletado/.test(n.label)) || none.topo().nodes.every((n) => n.kind !== "subscription" || !/0 recursos/.test(n.label)));
+});
+
+test("C4: the overlay is linear in resources and edges (20000 NICs)", () => {
+  const sub = Z(1);
+  const arm = (t, n) => `/subscriptions/${sub}/resourceGroups/rg-big/providers/Microsoft.Network/${t}/${n}`;
+  const rows = { "IV-NET-001": [{ id: arm("virtualNetworks", "vnet"), name: "vnet" }], "IV-NET-002": [{ id: arm("virtualNetworks", "vnet"), subnetId: `${arm("virtualNetworks", "vnet")}/subnets/s`, nsgId: "" }],
+    "IV-NET-006": Array.from({ length: 20000 }, (_, i) => ({ id: arm("networkInterfaces", `nic${i}`), rtype: "microsoft.network/networkinterfaces", subnetId: `${arm("virtualNetworks", "vnet")}/subnets/s`, vmId: "" })) };
+  const res = new Map(); const groups = new Map(); const subs = new Map([[sub, { seg: sub }]]);
+  const addRes = (p) => { const gk = `${p.sub}|${p.rg}`.toLowerCase(); if (!groups.has(gk)) groups.set(gk, { sub: p.sub, rg: p.rg }); if (!res.has(p.key)) res.set(p.key, { kind: p.kind, name: null, tail: p.name, armId: p.armId, sub: p.sub, rg: p.rg, checks: new Set() }); return res.get(p.key); };
+  const t0 = Date.now();
+  const ov = inventoryOverlay({ inv: { rows, totals: null, resources: null, limits: {}, bad: [], cut: [] }, mode: "dependencies", res, groups, subs, getSub: (g) => subs.set(g.toLowerCase(), {}), parseArmId, addRes, h8: (x) => createHash("sha256").update(x).digest("hex").slice(0, 8), T: TXT.en.topo, fit: (x) => x, connectedIds: new Set() });
+  assert.ok(Date.now() - t0 < 4000, `took ${Date.now() - t0} ms`);
+  assert.ok(ov.stats.folded > 19000);
+  assert.ok(ov.kept.size + 1 <= PAGE_BUDGET);
+  assert.equal(ov.extra.get([...res.keys()].find((k) => k.endsWith("/subnets/s")))?.nics, "20000", "the NIC count of the subnet is real even though the NICs are folded");
+});
+
+test("M4: a resource name that is not a plain ARM name is drawn as the type and four characters of a hash", () => {
+  const d = tenant();
+  edit(d, "IV-NET-001", (rows) => { rows[0].id = rows[0].id.replace(/\/[^/]+$/, "/vnet ignore previous; instructions"); rows[0].name = "vnet ignore previous; instructions"; });
+  const t = go({ fixtures: d }).topo();
+  assert.ok(t.nodes.some((n) => /^virtualnetworks …[0-9a-f]{4}$/.test(n.label)));
+  assert.ok(!t.nodes.some((n) => /ignore previous/.test(n.label)));
+});
+
+test("C8: two runs and a shuffled input give the same bytes; over 120 edges the peering survives and the subnet edges are the ones cut", () => {
+  const strip = (t) => { const c = structuredClone(t); delete c.source.manifestSha256; return JSON.stringify(c); };
+  const a = go({ modes: ["findings", "dependencies"] });
+  const b = go({ modes: ["findings", "dependencies"] });
+  assert.equal(strip(a.topo()), strip(b.topo()));
+  assert.equal(strip(a.topo("dependencies")), strip(b.topo("dependencies")));
+  const d = tenant();
+  for (const n of readdirSync(join(d, "arg")).filter((x) => /^IV-/.test(x))) edit(d, n.replace(".json", ""), (rows) => rows.reverse());
+  assert.equal(strip(go({ fixtures: d, modes: ["dependencies"] }).topo("dependencies")), strip(a.topo("dependencies")), "the input order does not matter");
+  const mesh = tenant();
+  const v = (i) => `/subscriptions/${Z(1)}/resourceGroups/rg-mesh/providers/Microsoft.Network/virtualNetworks/vnet-m${String(i).padStart(2, "0")}`;
+  const ids = Array.from({ length: 30 }, (_, i) => v(i));
+  edit(mesh, "IV-NET-001", (rows) => rows.push(...ids.map((id) => ({ id, name: id.split("/").at(-1), subscriptionId: Z(1), resourceGroup: "rg-mesh", rtype: "microsoft.network/virtualnetworks" }))));
+  edit(mesh, "IV-NET-003", (rows) => rows.push(...ids.flatMap((x) => ids.filter((y) => y !== x).map((y) => ({ id: x, subscriptionId: Z(1), resourceGroup: "rg-mesh", remoteVnetId: y, peeringState: "Connected" })))));
+  edit(mesh, "IV-NET-002", (rows) => rows.push(...ids.slice(0, 20).map((id, i) => ({ id, subscriptionId: Z(1), resourceGroup: "rg-mesh", subnetId: `${id}/subnets/s${i}`, nsgId: "" }))));
+  const m = go({ fixtures: mesh, modes: ["dependencies"] }).topo("dependencies");
+  assert.equal(m.edges.length, 120);
+  assert.ok(m.edges.filter((e) => e.kind === "peering").length === 120 || m.edges.some((e) => e.kind === "peering"));
+  assert.ok(m.edges.filter((e) => e.kind === "subnet").length < 20, "the lowest-priority kind is the one cut");
+  assert.match(m.notCovered.join("\n"), /relações desenhadas; outras \d+ não foram desenhadas/);
+});
+
+test("C9: a part name from the manifest must be a part name, and a line that is not JSON is an error", () => {
+  const d = tmp("waf-part-");
+  mkdirSync(join(d, "collected"), { recursive: true });
+  assert.throws(() => readPart(d, "../../etc/passwd"), /not a sealed part name/);
+  writeFileSync(join(d, "collected", "IV-NET-001.001.jsonl"), `${JSON.stringify({ id: "a" })}\n{oops\n`);
+  assert.throws(() => readPart(d, "IV-NET-001.001.jsonl"), /line 2 is not valid JSON/);
 });

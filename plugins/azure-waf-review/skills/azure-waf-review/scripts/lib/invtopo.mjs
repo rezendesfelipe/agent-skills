@@ -2,6 +2,7 @@
 // resource group and type, the network resources and their relations. Nothing is inferred: what a query did not return is declared, never drawn.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { PART_FILE } from "./seal.mjs";
 import { lf } from "./util.mjs";
 
 /** Nodes (resource groups plus leaves) of one subscription: the diagram caps a page at 80 cells, and keeps a few for itself. */
@@ -13,7 +14,14 @@ const low = (s) => String(s ?? "").toLowerCase();
 const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const str = (v) => (typeof v === "string" && v ? v : null);
 
-/** @returns {null|{rows: object, bad: object[], cut: string[], usable: boolean, totals: Map|null}} null when the manifest seals no inventory */
+/** The lines of one sealed part. The name comes from the manifest, so it must be a part name; a line that is not JSON is an error, never skipped. `all`: rows without an `id` too. */
+export function readPart(runDir, name, { all = false } = {}) {
+  if (typeof name !== "string" || !PART_FILE.test(name)) throw new Error(`${JSON.stringify(name)} is not a sealed part name`);
+  const rows = lf(readFileSync(join(runDir, "collected", name), "utf8")).split("\n").filter(Boolean).map((l, i) => { try { return JSON.parse(l); } catch { throw new Error(`${name}: line ${i + 1} is not valid JSON`); } });
+  return all ? rows : rows.filter((r) => r && typeof r.id === "string");
+}
+
+/** @returns {null|{rows: object, bad: object[], cut: string[], usable: boolean, totals: Map|null, resources: Map|null}} null when the manifest seals no inventory */
 export function readInventory({ runDir, manifest }) {
   const inv = manifest.inventory;
   if (!inv) return null;
@@ -22,12 +30,18 @@ export function readInventory({ runDir, manifest }) {
   const cut = [];
   for (const [id, e] of Object.entries(inv.entries ?? {}).sort(([x], [y]) => cmp(x, y))) {
     if (e.state !== "ok" && e.state !== "truncated") { bad.push({ id, reason: e.reason ?? e.state }); continue; }
-    rows[id] = (e.parts ?? []).flatMap((p) => lf(readFileSync(join(runDir, "collected", p.name), "utf8")).split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean));
+    rows[id] = (e.parts ?? []).flatMap((p) => readPart(runDir, p.name, { all: true }));
     if (e.state === "truncated") cut.push(id);
   }
   const totals = rows["IV-CNT-002"] && !cut.includes("IV-CNT-002") ? new Map() : null;
   for (const r of totals ? rows["IV-CNT-002"] : []) if (str(r.subscriptionId) && Number.isFinite(r.n)) totals.set(low(r.subscriptionId), (totals.get(low(r.subscriptionId)) ?? 0) + r.n);
-  return { rows, bad, cut, limits: inv.limits, usable: Object.keys(rows).length > 0, totals };
+  // the per-subscription totals: IV-CNT-002 whole, else the sum of IV-CNT-001 when that one is whole too, else unknown
+  let resources = totals;
+  if (!resources && rows["IV-CNT-001"] && !cut.includes("IV-CNT-001")) {
+    resources = new Map();
+    for (const r of rows["IV-CNT-001"]) if (str(r.subscriptionId) && Number.isFinite(r.n)) resources.set(low(r.subscriptionId), (resources.get(low(r.subscriptionId)) ?? 0) + r.n);
+  }
+  return { rows, bad, cut, limits: inv.limits, usable: Object.keys(rows).length > 0, totals, resources };
 }
 
 /**
@@ -35,20 +49,19 @@ export function readInventory({ runDir, manifest }) {
  * not fit are folded into "N resources of type X" nodes (findings mode) or left out and counted (dependencies mode); resource groups that
  * do not fit become one node. Every cut is returned in `stats` so the topology can state it.
  */
-export function inventoryOverlay({ inv, mode, res, groups, subs, getSub, parseArmId, h8, T, fit, connectedIds }) {
+export function inventoryOverlay({ inv, mode, res, groups, subs, getSub, parseArmId, addRes, h8, T, fit, connectedIds }) {
   const R = inv.rows;
   const deps = mode === "dependencies";
   const gkOf = (sub, rg) => `${low(sub)}|${low(rg)}`;
   const nodeOf = (k) => `res:${h8(k)}`;
   const stats = { folded: 0, groupsOmitted: 0, groupResources: 0, unconnected: 0, skippedEdges: 0, unlisted: 0 };
+  const skipped = new Set(); // an edge counts once, however many IP configurations repeat it
   const ensure = (armId, create) => {
     const p = parseArmId(armId);
     if (!p || p.scope !== "resource") return null;
     if (!res.has(p.key)) {
       if (!create || !subs.has(low(p.sub))) return null;
-      const gk = gkOf(p.sub, p.rg);
-      if (!groups.has(gk)) groups.set(gk, { sub: p.sub, rg: p.rg });
-      res.set(p.key, { kind: p.kind, name: null, tail: p.name, armId: p.armId, sub: p.sub, rg: p.rg, checks: new Set() });
+      addRes(p);
     }
     return p.key;
   };
@@ -68,7 +81,7 @@ export function inventoryOverlay({ inv, mode, res, groups, subs, getSub, parseAr
     if (!str(a) || !str(b)) return;
     const ka = ensure(a, ca);
     const kb = ensure(b, cb);
-    if (!ka || !kb) { stats.skippedEdges++; return; }
+    if (!ka || !kb) { skipped.add(`${a}|${b}|${kind}`.toLowerCase()); return; }
     if (ka !== kb) E.set(`${ka}|${kb}|${kind}|${label}`, { a: ka, b: kb, kind, label });
   };
   if (deps) {
@@ -80,7 +93,7 @@ export function inventoryOverlay({ inv, mode, res, groups, subs, getSub, parseAr
       const what = { "microsoft.network/networkinterfaces": "NIC", "microsoft.network/azurefirewalls": "Firewall", "microsoft.network/virtualnetworkgateways": "Gateway" }[low(r.rtype)];
       if (!what) continue;
       link(r.id, r.subnetId, "attach", what, true, true);
-      link(r.id, r.vmId, "attach", "VM", true, false);
+      link(r.id, r.vmId, "attach", "VM", true, true);
       const n = ensure(r.id, false);
       const s = str(r.subnetId) ? ensure(r.subnetId, false) : null;
       if (n && s && what === "NIC") { if (!nics.has(s)) nics.set(s, new Set()); nics.get(s).add(n); }
@@ -93,7 +106,9 @@ export function inventoryOverlay({ inv, mode, res, groups, subs, getSub, parseAr
   // what each resource group holds: the individual nodes, and counts per type for the rest
   const recs = new Map();
   const need = (gk) => { if (!recs.has(gk)) recs.set(gk, { gk, sub: groups.get(gk).sub, ind: [], agg: new Map(), total: 0, w: 0 }); return recs.get(gk); };
-  const score = (k) => ((INFRA.has(res.get(k).kind) ? 2 : res.get(k).checks.size ? 1 : 0) * 1000) + Math.min(999, cand.filter((e) => e.a === k || e.b === k).length);
+  const deg = new Map();
+  for (const e of cand) for (const k of [e.a, e.b]) deg.set(k, (deg.get(k) ?? 0) + 1);
+  const score = (k) => ((INFRA.has(res.get(k).kind) ? 2 : res.get(k).checks.size ? 1 : 0) * 1000) + Math.min(999, deg.get(k) ?? 0);
   for (const k of res.keys()) {
     if (deps && !conn.has(nodeOf(k))) { stats.unconnected++; continue; }
     const r = res.get(k);
@@ -127,12 +142,17 @@ export function inventoryOverlay({ inv, mode, res, groups, subs, getSub, parseAr
     const unlisted = !deps && inv.totals ? Math.max(0, (inv.totals.get(s) ?? 0) - listed) : 0;
     const cost = () => list.reduce((a, r) => a + 1 + r.ind.length + r.agg.size, 0) + (over.g ? 1 : 0) + (unlisted ? 1 : 0);
     const lowest = list.flatMap((r) => r.ind.map((k) => ({ r, k, sc: score(k) }))).sort((x, y) => x.sc - y.sc || cmp(x.k, y.k));
-    while (cost() > PAGE_BUDGET && lowest.length) {
-      const { r, k } = lowest.shift();
-      r.ind.splice(r.ind.indexOf(k), 1);
+    let size = cost();
+    let at = 0;
+    const gone = new Set();
+    while (size > PAGE_BUDGET && at < lowest.length) { // folding by a moving index and a running size: linear, not quadratic
+      const { r, k } = lowest[at++];
+      gone.add(k);
       stats.folded++;
-      if (!deps) r.agg.set(res.get(k).kind, (r.agg.get(res.get(k).kind) ?? 0) + 1);
+      size--;
+      if (!deps) { const t = res.get(k).kind; if (!r.agg.has(t)) size++; r.agg.set(t, (r.agg.get(t) ?? 0) + 1); }
     }
+    if (gone.size) for (const r of list) r.ind = r.ind.filter((k) => !gone.has(k));
     for (const r of [...list].sort((x, y) => x.w - y.w || cmp(x.gk, y.gk))) {
       if (cost() <= PAGE_BUDGET) break;
       list.splice(list.indexOf(r), 1);
@@ -154,6 +174,8 @@ export function inventoryOverlay({ inv, mode, res, groups, subs, getSub, parseAr
   }
   const rgTotals = new Map([...recs].filter(([, r]) => r.total).map(([gk, r]) => [gk, r.total]));
   const extra = new Map([...nics].filter(([k]) => kept.has(k)).map(([k, set]) => [k, { nics: String(set.size) }]));
+  stats.skippedEdges = skipped.size;
+  aggs.sort((x, y) => cmp(x.id, y.id));
   const asEdge = (e) => ({ from: nodeOf(e.a), to: nodeOf(e.b), kind: e.kind, ...(e.label ? { label: fit(e.label) } : {}) });
-  return { kept, aggs, rgKeep, rgTotals, subTotals: inv.totals, subDrawn, extra, edges: cand.filter((e) => kept.has(e.a) && kept.has(e.b)).map(asEdge), allEdges: cand.map(asEdge), stats };
+  return { kept, aggs, rgKeep, rgTotals, subTotals: inv.totals, subResources: inv.resources, subDrawn, extra, edges: cand.filter((e) => kept.has(e.a) && kept.has(e.b)).map(asEdge), allEdges: cand.map(asEdge), stats };
 }

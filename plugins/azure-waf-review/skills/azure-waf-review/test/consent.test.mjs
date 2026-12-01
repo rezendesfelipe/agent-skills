@@ -424,6 +424,7 @@ test("consent.json holds the hash of the exact text shown, the stage, the counts
   assert.equal(c.storedTextSha256, sha256(c.storedText));
   assert.equal(c.textSha256, c.storedTextSha256, "in the default mode the stored text is the text shown");
   assert.equal(c.textSha256, sha256(io.shownScreen), "the hash is of the exact text printed to the terminal");
+  assert.match(io.shownScreen, /\nInventory: .*private DNS zone names.*\nInventário: .*zonas DNS privadas/s, "the fixed inventory line, in en and pt-BR");
   const { consentProblems } = await lib();
   assert.deepEqual(consentProblems(c, { runId: "r1" }), []);
   if (posix) assert.equal(statSync(file).mode & 0o777, 0o600);

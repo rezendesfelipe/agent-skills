@@ -65,7 +65,8 @@ export function sealCheck({ runDir, catalog, requireAssessment = false, assessme
       }
     }
     if (manifest.inventory) problems.push(...inventoryProblems({ collected, catalog, run, inv: manifest.inventory, listed }));
-    else notes.push("no inventory is sealed in this run (collected before the inventory existed, or only with --check): the topology says so and draws no inventory");
+    else if (run?.inventoryExpected && !manifest.inventoryOmitted) problems.push("run.json expects an inventory but the manifest seals none and does not say it was skipped (--pillar or --check): it was removed after collect, or collect never ran in full");
+    else notes.push("no inventory is sealed in this run (collected before the inventory existed, or with --pillar or --check): the topology says so and draws no inventory");
     // everything in collected/ must be accounted for
     if (existsSync(collected)) {
       for (const name of readdirSync(collected)) {
@@ -131,6 +132,7 @@ function inventoryProblems({ collected, catalog, run, inv, listed }) {
   const shipped = catalog.inventory;
   if (!shipped) return ["the manifest seals an inventory but the shipped catalog has none"];
   if (inv.schema !== "waf-inventory/1") p.push("inventory: unknown schema");
+  if (stableStringify(inv.limits) !== stableStringify(shipped.limits)) p.push("inventory: the limits recorded differ from the shipped inventory.json");
   const s = run?.scope;
   if (s && (inv.scopeComplete !== s.complete || inv.visibleSubscriptions !== s.visible || inv.expectedSubscriptions !== s.expected)) p.push("inventory: the scope recorded differs from run.json");
   for (const id of Object.keys(inv.entries ?? {})) if (!shipped.queries.some((q) => q.id === id)) p.push(`${id}: not in the shipped inventory`);
@@ -141,6 +143,7 @@ function inventoryProblems({ collected, catalog, run, inv, listed }) {
     p.push(...partProblems({ collected, id: q.id, e, listed }));
     const n = sumLines(e);
     const has = (e.parts ?? []).length > 0;
+    if ((e.parts ?? []).length > shipped.limits.maxParts) p.push(`${q.id}: more parts than the ceiling of ${shipped.limits.maxParts}`);
     if (e.state === "ok" || e.state === "truncated") {
       if (!has || e.rows !== n || e.rows > shipped.limits.maxRows) p.push(`${q.id}: rows (${e.rows}) does not equal the lines of its parts (${n}) or passes the ceiling of ${shipped.limits.maxRows}`);
       if ((e.state === "truncated") !== (e.truncated === true)) p.push(`${q.id}: state ${e.state} and the truncated flag disagree`);

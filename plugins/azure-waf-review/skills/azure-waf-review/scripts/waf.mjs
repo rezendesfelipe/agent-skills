@@ -245,7 +245,7 @@ async function cmdPlan(args) {
   const run = {
     schema: "waf-run/1", runId: id, createdAt: new Date().toISOString(), engineVersion: ENGINE_VERSION, fixtures: !ctx,
     ...(ctx ? { stage: ctx.consent.stage, stagesSkipped: ctx.consent.acks.previousStage?.stagesSkipped ?? [], consent: { sha256: ctx.consentSha, textSha256: ctx.consent.textSha256, stage: ctx.consent.stage } } : {}),
-    catalog: { version: catalog.version, sha256: catalog.sha256 }, pillars, redact, queryBudget: ctx ? ctx.consent.queryBudget : 6000,
+    catalog: { version: catalog.version, sha256: catalog.sha256 }, inventoryExpected: Boolean(catalog.inventory), pillars, redact, queryBudget: ctx ? ctx.consent.queryBudget : 6000,
     scope: { kind: ctx ? ctx.consent.scope.kind : "subscriptions", managementGroup, ...scope },
   };
   writeJsonFile(join(runDir, "run.json"), run);
@@ -315,7 +315,7 @@ async function cmdCollect(args) {
   r = await runCollect({
     runDir, catalog, transport, scope: { kind: "subscriptions", subscriptions: run.scope.subscriptions, visible: run.scope.visible, expected: run.scope.expected, complete: run.scope.complete },
     pillars, only: args.check ? [args.check] : null, resume: Boolean(args.resume), redact: { mode: run.redact, runId: run.runId }, runSha256: runSha(run), consentSha256: ctx?.consentSha ?? null, stagesSkipped: run.stagesSkipped ?? [], queryBudget: run.queryBudget,
-    sleep: (ms) => new Promise((res) => setTimeout(res, ms)), aliaser, azVersion: ctx ? ctx.azVersion : "fixture", fixtures: !ctx, onProgress: prog.onProgress,
+    sleep: (ms) => new Promise((res) => setTimeout(res, ms)), aliaser, azVersion: ctx ? ctx.azVersion : "fixture", fixtures: !ctx, onProgress: prog.onProgress, inventory: !args.pillar,
   });
   } finally { prog.finish(); rmSync(lock, { force: true }); }
   saveAliases(run, aliaser);

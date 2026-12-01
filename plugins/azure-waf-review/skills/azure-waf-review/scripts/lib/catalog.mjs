@@ -176,7 +176,7 @@ export function consentCatalogProblems(consent) {
   return p;
 }
 
-const COUNT_QUERY = /^resources \| summarize n=count\(\) by ((?:subscriptionId|resourceGroup|type)(?:, (?:subscriptionId|resourceGroup|type))*)(?: \| order by n desc)?$/;
+const COUNT_QUERY = /^resources \| summarize n=count\(\) by ((?:subscriptionId|resourceGroup|type)(?:, (?:subscriptionId|resourceGroup|type))*) \| order by n desc((?:, (?:subscriptionId|resourceGroup|type) asc)*)$/;
 /** The inventory read set (catalog/inventory.json): the same KQL allowlist and scalar paths as the checks; count queries aggregate, row queries project declared network fields; no tag. @returns {string[]} */
 export function validateInventory(inv) {
   const p = [];
@@ -197,10 +197,12 @@ export function validateInventory(inv) {
     f.forEach((x) => { if (!["string", "number"].includes(x?.type) || !/^[A-Za-z_]\w*$/.test(x?.name ?? "") || "tagKey" in x) at(`output field ${JSON.stringify(x?.name)} must be a plain string or number, never a tag`); });
     if (q.kind === "count") {
       const m = COUNT_QUERY.exec(q.query ?? "");
-      if (!m) at("a count query is: resources | summarize n=count() by subscriptionId|resourceGroup|type[, ...] [| order by n desc]");
+      if (!m) at("a count query is: resources | summarize n=count() by subscriptionId|resourceGroup|type[, ...] | order by n desc, <each by-column> asc");
       else if (f.map((x) => x.name).join() !== `${m[1].split(", ").join()},n` || f.at(-1).type !== "number") at("count output fields must be the by-columns, then n (number)");
+      else if (m[2].split(", ").filter(Boolean).map((x) => x.replace(" asc", "")).join() !== m[1].split(", ").join()) at("a count query orders by n desc, then every by-column asc (a total order)");
     } else if (q.kind === "rows") {
       if (f[0].name !== "id") at("the first output field must be id");
+      if (!/ \| order by id asc$/.test(q.query ?? "")) at("a rows query ends with | order by id asc (a total order)");
       for (const m of projectionProblems(q.query ?? "", f)) at(m);
     } else at('kind must be "count" or "rows"');
   }

@@ -105,9 +105,10 @@ test("topology cuts labels of resources, subscriptions and groups at 60 characte
   const c = collectAll({ fixtures: fx });
   const t = readJson(join(c.runDir, "topology.json"));
   for (const n of t.nodes) assert.ok([...n.label].length <= 60, `${n.kind}: ${n.label.length}`);
-  assert.ok(t.nodes.some((n) => n.label.endsWith("…") && n.label.startsWith("disk-")));
-  assert.ok(t.source.labelsCut >= 2);
-  assert.ok(c.outs.find((o) => o.step === "topology").stdout.includes("label(s) were cut to 60"));
+  // a name over 60 characters is not drawn: the type and four characters of a hash stand for it (resource and group)
+  assert.ok(t.nodes.some((n) => /^disks …[0-9a-f]{4}$/.test(n.label)));
+  assert.ok(t.nodes.some((n) => n.kind === "resourceGroup" && /^rg …[0-9a-f]{4}$/.test(n.label)));
+  assert.ok(!t.nodes.some((n) => n.label.includes("n".repeat(50))));
 });
 
 test("SKILL.md: paths are said to be relative to the skill folder; the Critical step does not teach lowering a rating to pass the gate", () => {

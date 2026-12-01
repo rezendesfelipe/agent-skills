@@ -38,7 +38,7 @@ export function runSha(run) {
   const s = run.scope ?? {};
   return sha256(stableStringify({
     runId: run.runId, redact: run.redact, fixtures: run.fixtures, pillars: run.pillars, queryBudget: run.queryBudget, catalog: run.catalog?.sha256,
-    stage: run.stage ?? null, consent: run.consent?.sha256 ?? null, stagesSkipped: run.stagesSkipped ?? [],
+    ...(run.inventoryExpected ? { inventoryExpected: true } : {}), stage: run.stage ?? null, consent: run.consent?.sha256 ?? null, stagesSkipped: run.stagesSkipped ?? [],
     scope: { kind: s.kind, managementGroup: s.managementGroup, subscriptions: s.subscriptions, visible: s.visible, expected: s.expected, containers: s.containers, notCovered: s.notCovered, complete: s.complete },
   }));
 }

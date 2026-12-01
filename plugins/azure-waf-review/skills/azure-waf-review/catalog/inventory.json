@@ -1,5 +1,5 @@
 {
-  "note": "The inventory read set: a fixed, minimal list of Azure Resource Graph queries that pass the same KQL allowlist and the same reviewed scalar paths as the checks. It lists no tag, no property bag and no secret-bearing type. `count` queries aggregate (no resource is listed); `rows` queries project only the declared fields of network resources. Adding a query or a field is a reviewed change of this file and changes the catalog hash.",
+  "note": "The inventory read set: a fixed, minimal list of Azure Resource Graph queries that pass the same KQL allowlist and the same reviewed scalar paths as the checks. It lists no tag, no property bag and no secret-bearing type. `count` queries aggregate (no resource is listed); `rows` queries project only the declared fields of network resources. Adding a query or a field is a reviewed change of this file and changes the catalog hash. Every query ends in a total order (n desc then the by-columns, or id), so a cut at the row ceiling and a paging by skip token are the same on every run.",
   "inventoryVersion": 1,
   "limits": {
     "maxRows": 5000,
@@ -11,7 +11,7 @@
       "id": "IV-CNT-001",
       "title": "Resource count per subscription, resource group and type",
       "kind": "count",
-      "query": "resources | summarize n=count() by subscriptionId, resourceGroup, type | order by n desc",
+      "query": "resources | summarize n=count() by subscriptionId, resourceGroup, type | order by n desc, subscriptionId asc, resourceGroup asc, type asc",
       "outputFields": [
         {
           "name": "subscriptionId",
@@ -38,7 +38,7 @@
       "id": "IV-CNT-002",
       "title": "Resource count per subscription and type (totals that survive a cut of IV-CNT-001)",
       "kind": "count",
-      "query": "resources | summarize n=count() by subscriptionId, type",
+      "query": "resources | summarize n=count() by subscriptionId, type | order by n desc, subscriptionId asc, type asc",
       "outputFields": [
         {
           "name": "subscriptionId",
@@ -60,7 +60,7 @@
       "id": "IV-NET-001",
       "title": "Network resources that carry edges (VNets, NSGs, firewalls, gateways, Private Endpoints, Private DNS zones)",
       "kind": "rows",
-      "query": "resources | where type in~ ('microsoft.network/virtualnetworks', 'microsoft.network/networksecuritygroups', 'microsoft.network/azurefirewalls', 'microsoft.network/virtualnetworkgateways', 'microsoft.network/privateendpoints', 'microsoft.network/privatednszones') | extend rtype = tolower(type) | project id, name, subscriptionId, resourceGroup, rtype",
+      "query": "resources | where type in~ ('microsoft.network/virtualnetworks', 'microsoft.network/networksecuritygroups', 'microsoft.network/azurefirewalls', 'microsoft.network/virtualnetworkgateways', 'microsoft.network/privateendpoints', 'microsoft.network/privatednszones') | extend rtype = tolower(type) | project id, name, subscriptionId, resourceGroup, rtype | order by id asc",
       "outputFields": [
         {
           "name": "id",
@@ -93,7 +93,7 @@
       "id": "IV-NET-002",
       "title": "Subnets of each VNet and the NSG each subnet references",
       "kind": "rows",
-      "query": "resources | where type =~ 'microsoft.network/virtualnetworks' | mv-expand snet = properties.subnets | project id, subscriptionId, resourceGroup, subnetId = tostring(snet.id), nsgId = tostring(snet.properties.networkSecurityGroup.id)",
+      "query": "resources | where type =~ 'microsoft.network/virtualnetworks' | mv-expand snet = properties.subnets | project id, subscriptionId, resourceGroup, subnetId = tostring(snet.id), nsgId = tostring(snet.properties.networkSecurityGroup.id) | order by id asc",
       "outputFields": [
         {
           "name": "id",
@@ -126,7 +126,7 @@
       "id": "IV-NET-003",
       "title": "VNet peerings and the remote VNet",
       "kind": "rows",
-      "query": "resources | where type =~ 'microsoft.network/virtualnetworks' | mv-expand peer = properties.virtualNetworkPeerings | project id, subscriptionId, resourceGroup, remoteVnetId = tostring(peer.properties.remoteVirtualNetwork.id), peeringState = tostring(peer.properties.peeringState)",
+      "query": "resources | where type =~ 'microsoft.network/virtualnetworks' | mv-expand peer = properties.virtualNetworkPeerings | project id, subscriptionId, resourceGroup, remoteVnetId = tostring(peer.properties.remoteVirtualNetwork.id), peeringState = tostring(peer.properties.peeringState) | order by id asc",
       "outputFields": [
         {
           "name": "id",
@@ -159,7 +159,7 @@
       "id": "IV-NET-004",
       "title": "Subnet of each Private Endpoint",
       "kind": "rows",
-      "query": "resources | where type =~ 'microsoft.network/privateendpoints' | project id, subscriptionId, resourceGroup, subnetId = tostring(properties.subnet.id)",
+      "query": "resources | where type =~ 'microsoft.network/privateendpoints' | project id, subscriptionId, resourceGroup, subnetId = tostring(properties.subnet.id) | order by id asc",
       "outputFields": [
         {
           "name": "id",
@@ -187,7 +187,7 @@
       "id": "IV-NET-005",
       "title": "Target resource of each Private Endpoint (automatic connections)",
       "kind": "rows",
-      "query": "resources | where type =~ 'microsoft.network/privateendpoints' | mv-expand plsc = properties.privateLinkServiceConnections | project id, subscriptionId, resourceGroup, targetId = tostring(plsc.properties.privateLinkServiceId)",
+      "query": "resources | where type =~ 'microsoft.network/privateendpoints' | mv-expand plsc = properties.privateLinkServiceConnections | project id, subscriptionId, resourceGroup, targetId = tostring(plsc.properties.privateLinkServiceId) | order by id asc",
       "outputFields": [
         {
           "name": "id",
@@ -215,7 +215,7 @@
       "id": "IV-NET-006",
       "title": "Subnet of each NIC, firewall and gateway, and the VM a NIC is attached to",
       "kind": "rows",
-      "query": "resources | where type in~ ('microsoft.network/networkinterfaces', 'microsoft.network/azurefirewalls', 'microsoft.network/virtualnetworkgateways') | mv-expand ipc = properties.ipConfigurations | extend rtype = tolower(type) | project id, subscriptionId, resourceGroup, rtype, subnetId = tostring(ipc.properties.subnet.id), vmId = tostring(properties.virtualMachine.id)",
+      "query": "resources | where type in~ ('microsoft.network/networkinterfaces', 'microsoft.network/azurefirewalls', 'microsoft.network/virtualnetworkgateways') | mv-expand ipc = properties.ipConfigurations | extend rtype = tolower(type) | project id, subscriptionId, resourceGroup, rtype, subnetId = tostring(ipc.properties.subnet.id), vmId = tostring(properties.virtualMachine.id) | order by id asc",
       "outputFields": [
         {
           "name": "id",
@@ -253,7 +253,7 @@
       "id": "IV-NET-007",
       "title": "Virtual network links of Private DNS zones",
       "kind": "rows",
-      "query": "resources | where type =~ 'microsoft.network/privatednszones/virtualnetworklinks' | project id, subscriptionId, resourceGroup, vnetId = tostring(properties.virtualNetwork.id)",
+      "query": "resources | where type =~ 'microsoft.network/privatednszones/virtualnetworklinks' | project id, subscriptionId, resourceGroup, vnetId = tostring(properties.virtualNetwork.id) | order by id asc",
       "outputFields": [
         {
           "name": "id",

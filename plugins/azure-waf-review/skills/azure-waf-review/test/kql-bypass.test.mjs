@@ -153,3 +153,23 @@ test("N-4: scalar-paths.json is checked as a file: no secret-like name, no objec
   // the list of today, spelled out, so a change shows in review
   assert.deepEqual(Object.keys(SCALAR.paths).sort(), ["identity.type", "kind", "properties.allowBlobPublicAccess", "properties.availabilityState", "properties.complianceState", "properties.diskSizeGB", "properties.diskState", "properties.displayName", "properties.enablePurgeProtection", "properties.enableSoftDelete", "properties.eventType", "properties.extended.instanceView.powerState.code", "properties.impact", "properties.kubernetesVersion", "properties.metadata.severity", "properties.minimumTlsVersion", "properties.numberOfSites", "properties.policyAssignmentName", "properties.pricingTier", "properties.principalId", "properties.principalType", "properties.protectionState", "properties.publicIPAllocationMethod", "properties.publicNetworkAccess", "properties.replicationHealth", "properties.resourceId", "properties.retentionInDays", "properties.roleDefinitionId", "properties.roleName", "properties.scope", "properties.shortDescription.problem", "properties.sourceResourceId", "properties.status", "properties.storageProfile.osDisk.osType", "properties.supportsHttpsTrafficOnly", "properties.targetResourceId", "properties.targetResourceUri", "properties.title", "properties.type", "rule.name", "rule.properties.destinationPortRange", "sku.name", "snet.id", "snet.properties.networkSecurityGroup.id", "peer.properties.remoteVirtualNetwork.id", "peer.properties.peeringState", "plsc.properties.privateLinkServiceId", "ipc.properties.subnet.id", "properties.subnet.id", "properties.virtualMachine.id", "properties.virtualNetwork.id"].sort());
 });
+
+test("A1: an mv-expand alias that is a standard column, an unbound path, or an earlier project/extend that redefines a standard column are refused (checks and inventory)", async () => {
+  const { loadCatalog, validateInventory } = await import("../scripts/lib/catalog.mjs");
+  const inv = loadCatalog().inventory;
+  const net = inv.queries.find((q) => q.id === "IV-NET-002");
+  const bad = [
+    `${BASE} | mv-expand location = properties.subnets | project ${P}`,
+    `${BASE} | mv-expand name = properties.virtualNetworkPeerings | project ${P}`,
+    `${BASE} | mv-expand snet = properties.virtualNetworkPeerings | project ${P}`,
+    `${BASE} | mv-expand properties.subnets | project ${P}`,
+    `${BASE} | project id, location = tostring(properties.administratorLoginPassword) | project ${P}`,
+    `${BASE} | extend location = tostring(properties.publicNetworkAccess) | project ${P}`,
+  ];
+  for (const q of bad) {
+    assert.ok(refused(q), `a check accepted: ${q}`);
+    const found = validateInventory({ ...inv, queries: [{ ...net, query: q, outputFields: fieldsWith([]) }] });
+    assert.ok(found.length, `the inventory accepted: ${q}`);
+  }
+  assert.deepEqual(validateInventory(inv), [], "the shipped inventory still validates");
+});

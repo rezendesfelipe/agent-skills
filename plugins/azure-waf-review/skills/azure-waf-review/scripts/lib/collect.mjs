@@ -111,6 +111,13 @@ async function roleQuery(check, role, scope, transport, st, query = check.source
     rows.push(...part.rows);
     pages += part.pages;
     truncated ||= Boolean(part.truncated);
+    // the ceiling holds for the whole answer, not per subscription; a ranked (count) answer keeps its top rows, the others stop
+    if (rows.length > check.limits.maxRows) {
+      if (!check.limits.soft) throw new Void("truncated");
+      truncated = true;
+      if (check.rank) rows.sort(check.rank).length = check.limits.maxRows;
+      else { rows.length = check.limits.maxRows; break; }
+    }
   }
   return { rows, pages, split: true, truncated };
 }
@@ -340,24 +347,27 @@ export async function collectCheck({ check, transport, scope, collectedDir, reda
   }
 }
 
+const cmpRows = (a, b, names) => { for (const k of names) if (k !== "n" && String(a[k] ?? "") !== String(b[k] ?? "")) return String(a[k] ?? "") < String(b[k] ?? "") ? -1 : 1; return 0; };
 /**
  * The inventory stage: each query of catalog/inventory.json ends in its own state (ok, truncated, not-verified), written as parts like a check's
  * and sealed under manifest.inventory. A failure of one query never voids a check, and a cut at the row ceiling is declared, never silent.
  */
 export async function collectInventory({ catalog, transport, scope, collectedDir, redact, sleep, now, budget, aliaser = null, resume = false, prior = null }) {
   const inv = catalog.inventory;
-  const st = { budget, sleep, retries: [], waited: 0 };
   const out = { schema: "waf-inventory/1", startedAt: now(), scopeComplete: scope.complete, visibleSubscriptions: scope.visible, expectedSubscriptions: scope.expected, limits: inv.limits, entries: {} };
   mkdirSync(collectedDir, { recursive: true, mode: 0o700 });
   for (const q of inv.queries) {
     const was = prior?.entries?.[q.id];
     if (resume && was && was.querySha256 === inventoryQuerySha(q) && ["ok", "truncated"].includes(was.state) && partsValid(collectedDir, was)) { out.entries[q.id] = was; continue; }
-    const check = { id: q.id, outputFields: q.outputFields, limits: { ...inv.limits, soft: true }, sources: { collector: { violations: q.query } } };
+    const st = { budget, sleep, retries: [], waited: 0 }; // the wait allowance is per query
+    const names = q.outputFields.map((f) => f.name);
+    const rank = q.kind === "count" ? (a, b) => b.n - a.n || cmpRows(a, b, names) : null; // n desc, then the by-columns: the order the query asks for
+    const check = { id: q.id, outputFields: q.outputFields, limits: { ...inv.limits, soft: true }, rank, sources: { collector: { violations: q.query } } };
     const e = { state: "ok", querySha256: inventoryQuerySha(q), rows: 0, pages: 0, truncated: false, redactions: 0 };
     removeParts(collectedDir, q.id);
     try {
       const r = await roleQuery(check, "violations", scope, transport, st);
-      const rows = r.rows.slice(0, inv.limits.maxRows);
+      const rows = (rank ? [...r.rows].sort(rank) : r.rows).slice(0, inv.limits.maxRows);
       e.pages = r.pages;
       e.truncated = Boolean(r.truncated) || r.rows.length > rows.length;
       const w = writeParts(check, rows, collectedDir, redact, aliaser);
@@ -378,7 +388,7 @@ export async function collectInventory({ catalog, transport, scope, collectedDir
 
 /** A resume trusts a finished check (its parts exist and match their hashes) or a fixed answer (no API, needs a questionnaire). It runs the rest again. */
 export function partsValid(collectedDir, entry) {
-  const finished = ["fail", "pass", "not-applicable"].includes(entry.state);
+  const finished = ["fail", "pass", "not-applicable", "ok", "truncated"].includes(entry.state);
   if (!finished) return entry.state === "needs-questionnaire" || (entry.state === "not-verified" && entry.reason === "no-api");
   for (const p of entry.parts) {
     const f = join(collectedDir, p.name);
@@ -392,7 +402,7 @@ export function partsValid(collectedDir, entry) {
  * Runs the checks of the chosen pillars. `only` limits it to ids; `resume` skips checks whose entry is still valid.
  * Writes collected/manifest.json after every check, so an interrupted run resumes.
  */
-export async function runCollect({ runDir, catalog, transport, scope, pillars = PILLARS, only = null, resume = false, redact, runSha256 = null, consentSha256 = null, stagesSkipped = [], queryBudget = 6000, sleep, now = () => new Date().toISOString(), aliaser = null, azVersion = "unknown", fixtures = false, onProgress = null }) {
+export async function runCollect({ runDir, catalog, transport, scope, pillars = PILLARS, only = null, resume = false, redact, runSha256 = null, consentSha256 = null, stagesSkipped = [], queryBudget = 6000, sleep, now = () => new Date().toISOString(), aliaser = null, azVersion = "unknown", fixtures = false, onProgress = null, inventory = true }) {
   const collectedDir = join(runDir, "collected");
   for (const sub of scope.subscriptions ?? []) if (!GUID_RE.test(sub)) throw new UsageError(`subscription id ${JSON.stringify(String(sub).slice(0, 60))} is not a GUID`);
   mkdirSync(collectedDir, { recursive: true, mode: 0o700 });
@@ -420,11 +430,16 @@ export async function runCollect({ runDir, catalog, transport, scope, pillars = 
   const notDone = [];
   let budgetReached = false;
   const save = () => writeJsonFile(manifestPath, manifest);
-  // the inventory is collected once per run, with the first full collect (not with --check), before the checks, so a budget stop never costs it
-  if (!only && catalog.inventory) {
-    manifest.inventory = await collectInventory({ catalog, transport, scope, collectedDir, redact, sleep, now, budget, aliaser, resume, prior: manifest.inventory });
+  // the inventory is collected once per run, with a full collect (all pillars, no --check), before the checks, so a budget stop never costs it
+  if (inventory && !only && catalog.inventory) {
+    // a slice of the budget is the inventory's, so it can never leave the checks without queries
+    const slice = { remaining: Math.min(Math.floor(queryBudget / 4), 300), used: 0 };
+    manifest.inventory = await collectInventory({ catalog, transport, scope, collectedDir, redact, sleep, now, budget: slice, aliaser, resume, prior: manifest.inventory });
+    budget.remaining -= slice.used;
+    budget.used += slice.used;
+    delete manifest.inventoryOmitted;
     save();
-  }
+  } else if (!manifest.inventory) { manifest.inventoryOmitted = only ? "check" : "pillar"; save(); } // a collect that skips the inventory says so
   const stateOf = (e) => (e.state === "not-verified" ? `not-verified:${e.reason}` : e.state);
 
   for (let i = 0; i < total; i++) {

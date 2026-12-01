@@ -101,8 +101,11 @@ export function projectRow(raw, fields, { mode = "default", runId = "", aliaser 
       else if (out.length > MAX_STRING) out = out.slice(0, MAX_STRING);
     }
     if (mode === "strict" && aliaser) {
-      if (out.startsWith("/subscriptions/")) out = aliaser.armId(out);
-      else if (f.alias) out = aliaser.value(f.alias, out);
+      if (/\/subscriptions\//i.test(out)) {
+        // any case, and only a whole ARM id: a value that holds a subscription path inside other text is dropped, never written as it is
+        if (!/^\/subscriptions\/[^/]+(?:\/|$)/i.test(out)) { row[f.name] = null; dropped.push(f.name); continue; }
+        out = aliaser.armId(out);
+      } else if (f.alias) out = aliaser.value(f.alias, out);
     }
     row[f.name] = out;
   }

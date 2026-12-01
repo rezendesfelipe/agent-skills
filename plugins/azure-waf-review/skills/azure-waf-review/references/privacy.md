@@ -17,3 +17,7 @@ A name, tag, description, policy name or alert text can say anything, for exampl
 ## Where the files stay
 
 `waf-review/` ignores itself in git. Keep it inside the Linux filesystem of the audit distro: never under `/mnt/c` and never in a OneDrive or other synced folder (`consent` refuses that without a typed acknowledgment). Do not paste keys, connection strings, SAS tokens or tenant data of a client who did not agree into a prompt.
+
+## The inventory and the names it carries
+
+A full collect also reads the network (see `catalog-format.md`, "Inventory"): VNet, subnet, firewall, gateway, Private Endpoint and Private DNS zone names and ids, with their relations. The name of a private DNS zone (for example `privatelink.<service>...`) is an internal FQDN and can reveal which services a company uses and how they are reached: treat it as sensitive data, like a hostname. The agent never reads `collected/IV-*.jsonl`; the inventory reaches it only through `topology` (which draws names made of letters, digits, `.`, `_`, `(`, `)` and `-` only; anything else is shown as the type plus four characters of a hash). The consent screen states this. `--redact strict` replaces names and ids with aliases and is the recommended mode for a tenant whose names are sensitive, but it is not the default: it makes the diagram unreadable to the people who know the tenant.

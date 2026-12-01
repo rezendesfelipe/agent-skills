@@ -12,9 +12,9 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ENGINE_VERSION } from "./collect.mjs";
 import { REASON_NAMES, TXT } from "./i18n.mjs";
-import { EDGE_BUDGET, EDGE_PRIORITY, inventoryOverlay, readInventory } from "./invtopo.mjs";
+import { EDGE_BUDGET, PAGE_BUDGET, EDGE_PRIORITY, inventoryOverlay, readInventory, readPart } from "./invtopo.mjs";
 import { effectiveStates, readAnswers, readManifest } from "./reports.mjs";
-import { UsageError, lf, sha256 } from "./util.mjs";
+import { UsageError, sha256 } from "./util.mjs";
 
 export const MAX_RESOURCE_NODES = 2000;
 export const LEVEL_NAMES = ["L0", "L1", "L2"];
@@ -24,6 +24,8 @@ const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const GUID_IN_TEXT = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 /** A GUID inside a longer name (`DefaultWorkspace-<guid>-CCAN`, `nic.<guid>`) becomes `…` plus its last four characters, like a name that is a GUID; the diagram refuses any label that still holds one. */
 export const shortenGuids = (s) => String(s).replace(GUID_IN_TEXT, (g) => `…${g.slice(-4)}`);
+/** A resource or group label is drawn only when it is a plain ARM-style name; text a person could have typed becomes the type and four characters of the hash. */
+const plain = (raw, short, key) => (/^[A-Za-z0-9._()-]{1,60}$/.test(raw) ? raw : `${short} …${createHash("sha256").update(key).digest("hex").slice(0, 4)}`);
 const h8 = (s) => createHash("sha256").update(s).digest("hex").slice(0, 8);
 const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 export const MAX_LABEL = 60;
@@ -58,10 +60,6 @@ export function parseArmId(id) {
   const r = p ? prov(p[1]) : null;
   if (!r) return { scope: "group", sub, rg: rgName };
   return { scope: "resource", sub, rg: rgName, kind: r.kind, name: r.name, key: `/subscriptions/${sub}/resourceGroups/${rgName}${r.path}`.toLowerCase(), armId: `/subscriptions/${sub}/resourceGroups/${rgName}${r.path}` };
-}
-
-function readPart(runDir, name) {
-  return lf(readFileSync(join(runDir, "collected", name), "utf8")).split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter((r) => r && typeof r.id === "string");
 }
 
 /** The severity of each node from severity-summary.json, only when it is valid (the hash of assessment.json) and the run id agrees. */
@@ -119,7 +117,7 @@ function dedupEdges(rawEdges, nodeIds) {
   return out.sort((a, b) => cmp(a.from, b.from) || cmp(a.to, b.to) || cmp(a.kind, b.kind) || cmp(a.label ?? "", b.label ?? ""));
 }
 
-function addScopeHierarchy({ nodes, subs, groups, scope, strict, T, fit, badgesFor, subRes, emptyNote = null, subTotals = null }) {
+function addScopeHierarchy({ nodes, subs, groups, scope, strict, T, fit, badgesFor, subRes, emptyNote = null, subTotals = null, noTotals = false }) {
   const mgRaw = scope.managementGroup;
   let top = "tenant";
   if (mgRaw) {
@@ -142,7 +140,8 @@ function addScopeHierarchy({ nodes, subs, groups, scope, strict, T, fit, badgesF
     if (s.scoped.size) n.attributes.subscriptionScope = String(s.scoped.size);
     n.attributes.checks = [...s.checks].sort().join(",");
     if (!n.attributes.checks) delete n.attributes.checks;
-    if (subRes) n.attributes.resources = String(subTotals?.get(k) ?? subRes.get(k) ?? 0);
+    // real total when the inventory has one; the nodes drawn only without an inventory; with one that has no total, nothing (a count of nodes is not a count of resources)
+    if (subRes && !noTotals) n.attributes.resources = String(subTotals ? (subTotals.get(k) ?? 0) : (subRes.get(k) ?? 0));
     const b = badgesFor(id);
     if (b.length) n.badges = [...(n.badges ?? []), ...b];
     nodes.push(n);
@@ -311,6 +310,13 @@ export function buildTopology({ runDir, run, catalog, lang = "en", title = null,
   const groups = new Map(); // lower sub|rg -> { sub, rg }
   const res = new Map(); // key -> { kind, name, armId, sub, rg, checks:Set }
   const getSub = (seg) => { const k = seg.toLowerCase(); if (!subs.has(k)) subs.set(k, { seg, name: null, checks: new Set(), scoped: new Set() }); return subs.get(k); };
+  /** The resource group and the resource of a parsed ARM id, created once (key: the lower-cased id). */
+  const addRes = (p) => {
+    const gk = `${p.sub.toLowerCase()}|${p.rg.toLowerCase()}`;
+    if (!groups.has(gk)) groups.set(gk, { sub: p.sub, rg: p.rg });
+    if (!res.has(p.key)) res.set(p.key, { kind: p.kind, name: null, tail: p.name, armId: p.armId, sub: p.sub, rg: p.rg, checks: new Set() });
+    return res.get(p.key);
+  };
   const resolveArmNode = (armId) => {
     const p = parseArmId(armId);
     if (!p) return null;
@@ -320,7 +326,7 @@ export function buildTopology({ runDir, run, catalog, lang = "en", title = null,
     if (!groups.has(gk)) groups.set(gk, { sub: p.sub, rg: p.rg });
     if (p.scope === "group" || (p.scope === "resource" && p.kind === "microsoft.authorization/roleassignments")) return `rg:${h8(gk)}`;
     if (p.scope === "resource") {
-      if (!res.has(p.key)) res.set(p.key, { kind: p.kind, name: null, tail: p.name, armId: p.armId, sub: p.sub, rg: p.rg, checks: new Set() });
+      addRes(p);
       return `res:${h8(p.key)}`;
     }
     return null;
@@ -341,10 +347,7 @@ export function buildTopology({ runDir, run, catalog, lang = "en", title = null,
           s.scoped.add(row.id.toLowerCase());
           s.checks.add(checkId);
         } else if (p.scope === "resource") {
-          const gk = `${p.sub.toLowerCase()}|${p.rg.toLowerCase()}`;
-          if (!groups.has(gk)) groups.set(gk, { sub: p.sub, rg: p.rg });
-          if (!res.has(p.key)) res.set(p.key, { kind: p.kind, name: null, tail: p.name, armId: p.armId, sub: p.sub, rg: p.rg, checks: new Set() });
-          const r = res.get(p.key);
+          const r = addRes(p);
           r.checks.add(checkId);
           // the name comes from the line of the resource itself, not from an extension resource under it
           if (typeof row.name === "string" && row.name && row.id.toLowerCase() === p.armId.toLowerCase()) r.name = row.name;
@@ -392,7 +395,7 @@ export function buildTopology({ runDir, run, catalog, lang = "en", title = null,
   const nodes = [{ id: "tenant", kind: "tenant", label: T.tenant, parent: null }];
   const scope = run.scope ?? {};
   const invData = readInventory({ runDir, manifest });
-  const ov = invData?.usable ? inventoryOverlay({ inv: invData, mode, res, groups, subs, getSub, parseArmId, h8, T, fit, connectedIds: new Set(rawEdges.flatMap((e) => [e.from, e.to])) }) : null;
+  const ov = invData?.usable ? inventoryOverlay({ inv: invData, mode, res, groups, subs, getSub, parseArmId, addRes, h8, T, fit, connectedIds: new Set(rawEdges.flatMap((e) => [e.from, e.to])) }) : null;
   const subRes = new Map();
   if (ov) for (const [k, n] of ov.subDrawn) subRes.set(k, n);
   else for (const r of res.values()) subRes.set(r.sub.toLowerCase(), (subRes.get(r.sub.toLowerCase()) ?? 0) + 1);
@@ -403,7 +406,7 @@ export function buildTopology({ runDir, run, catalog, lang = "en", title = null,
     const n = ov.subTotals.get(k) ?? 0;
     return n ? T.noDetail(n) : T.invZero;
   };
-  const { notReadDrawn } = addScopeHierarchy({ nodes, subs, groups, scope, strict, T, fit, badgesFor, subRes, emptyNote, subTotals: ov?.subTotals ?? null });
+  const { notReadDrawn } = addScopeHierarchy({ nodes, subs, groups, scope, strict, T, fit, badgesFor, subRes, emptyNote, subTotals: ov?.subResources ?? null, noTotals: Boolean(ov && !ov.subResources) });
 
   // resource groups and resources, with the cap
   const ranked = [...res.entries()].sort(([ka, a1], [kb, b1]) => b1.checks.size - a1.checks.size || cmp(ka, kb));
@@ -418,9 +421,9 @@ export function buildTopology({ runDir, run, catalog, lang = "en", title = null,
   for (const [gk, g] of [...groups].sort(([x], [y]) => cmp(x, y))) {
     if (ov && !ov.rgKeep.has(gk)) continue;
     const id = `rg:${h8(gk)}`;
-    const attributes = { resources: String(ov?.rgTotals.get(gk) ?? perGroup.get(gk) ?? 0) };
+    const attributes = ov ? (ov.rgTotals.has(gk) ? { resources: String(ov.rgTotals.get(gk)) } : {}) : { resources: String(perGroup.get(gk) ?? 0) };
     if (!ov && omittedByGroup.get(gk)) attributes.omitted = String(omittedByGroup.get(gk));
-    const n = { id, kind: "resourceGroup", label: fit(g.rg), parent: `sub:${h8(g.sub.toLowerCase())}`, attributes };
+    const n = { id, kind: "resourceGroup", label: fit(plain(g.rg, "rg", gk)), parent: `sub:${h8(g.sub.toLowerCase())}`, attributes };
     const b = badgesFor(id);
     if (b.length) n.badges = b;
     nodes.push(n);
@@ -429,7 +432,7 @@ export function buildTopology({ runDir, run, catalog, lang = "en", title = null,
     if (!kept.has(k)) continue;
     const short = r.kind.split("/").at(-1);
     const raw = r.name ?? r.tail ?? short;
-    const label = GUID.test(raw) ? `${short} …${raw.slice(-4)}` : raw;
+    const label = GUID.test(raw) ? `${short} …${raw.slice(-4)}` : plain(raw, short, k);
     const id = `res:${h8(k)}`;
     const attrs = { armId: r.armId, ...(ov?.extra.get(k) ?? {}) };
     if (r.checks.size) attrs.checks = [...r.checks].sort().join(",");
@@ -442,6 +445,7 @@ export function buildTopology({ runDir, run, catalog, lang = "en", title = null,
   if (ov) nodes.push(...ov.aggs);
 
   const nodeIds = new Set(nodes.map((n) => n.id));
+  if (nodeIds.size !== nodes.length) throw new Error("two nodes hash to the same id (8-hex-digit collision); nothing was written");
   let edges = [];
   let edgesOmitted = 0;
   if (mode === "dependencies") {
@@ -452,9 +456,12 @@ export function buildTopology({ runDir, run, catalog, lang = "en", title = null,
     const every = [...rawEdges, ...(ov?.allEdges ?? [])];
     edgesOmitted = Math.max(0, dedupEdges(every, new Set(every.flatMap((e) => [e.from, e.to]))).length + (ov?.stats.skippedEdges ?? 0) - edges.length);
     if (!edges.length) {
-      throw new UsageError(invData?.usable
-        ? "topology --mode dependencies has no edge to draw: the sealed inventory holds no relation between the resources it read (peering, Private Endpoint, NIC or NSG to subnet, Private DNS link) and no check line names a dependency. Use --mode findings for the landscape; nothing was written."
-        : "topology --mode dependencies has no edge to draw: this run has no usable inventory (it was collected before the inventory existed, with --check, or every inventory query failed) and no check line names a dependency. Run collect again with the current engine; nothing was written.");
+      const had = (ov?.allEdges.length ?? 0) + rawEdges.length;
+      throw new UsageError(had
+        ? `topology --mode dependencies found ${had} relation(s) but none fit the page budget (${PAGE_BUDGET} nodes per subscription): their resources were folded out, so no edge can be drawn. Nothing was written.`
+        : invData?.usable
+          ? "topology --mode dependencies has no edge to draw: the sealed inventory holds no relation between the resources it read (peering, Private Endpoint, NIC or NSG to subnet, Private DNS link) and no check line names a dependency. Use --mode findings for the landscape; nothing was written."
+          : "topology --mode dependencies has no edge to draw: this run has no usable inventory (it was collected before the inventory existed, with --pillar or --check, or every inventory query failed) and no check line names a dependency. Run collect again in full with the current engine; nothing was written.");
     }
   }
 

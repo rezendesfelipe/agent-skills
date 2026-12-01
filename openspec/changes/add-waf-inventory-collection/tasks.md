@@ -17,4 +17,5 @@
 
 - [x] 3.1 `test/inventory.test.mjs` and `test/fixtures/inventario` (seal tamper, redaction, ceiling, empty subscription, peering and Private Endpoint edges, compatibility).
 - [x] 3.2 `SKILL.md`, `references/catalog-format.md`, `references/privacy.md`, `CHANGELOG.md`.
-- [ ] 3.3 Independent code and security review; green CI.
+- [x] 3.3 Review round: KQL validator hardening, strict ARM id aliasing, consent line, budget slice, `inventoryExpected`, resume, edge and label fixes, test cleanup of `/tmp`.
+- [ ] 3.4 Independent code and security review; green CI.
