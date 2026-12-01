@@ -19,6 +19,9 @@ export const LEVEL_NAMES = ["L0", "L1", "L2"];
 const NETWORK_KINDS = ["microsoft.network/virtualnetworks", "microsoft.network/networksecuritygroups", "microsoft.network/azurefirewalls", "microsoft.network/publicipaddresses", "microsoft.network/privateendpoints", "microsoft.network/privatednszones", "microsoft.network/virtualnetworkgateways", "microsoft.network/routetables", "microsoft.network/loadbalancers", "microsoft.network/applicationgateways", "microsoft.network/networkinterfaces"];
 const SEVERITIES = ["Critical", "High", "Medium", "Low", "Info"];
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const GUID_IN_TEXT = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+/** A GUID inside a longer name (`DefaultWorkspace-<guid>-CCAN`, `nic.<guid>`) becomes `…` plus its last four characters, like a name that is a GUID; the diagram refuses any label that still holds one. */
+export const shortenGuids = (s) => String(s).replace(GUID_IN_TEXT, (g) => `…${g.slice(-4)}`);
 const h8 = (s) => createHash("sha256").update(s).digest("hex").slice(0, 8);
 const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 export const MAX_LABEL = 60;
@@ -293,7 +296,7 @@ export function buildTopology({ runDir, run, catalog, lang = "en", title = null,
   const T = TXT[lang].topo;
   let labelsCut = 0;
   // the diagram refuses a label of more than 60 characters, so the topology cuts it the same way and says how many it cut
-  const fit = (label) => { const a = [...String(label)]; if (a.length <= MAX_LABEL) return a.join(""); labelsCut++; return `${a.slice(0, MAX_LABEL - 1).join("")}…`; };
+  const fit = (label) => { const a = [...shortenGuids(label)]; if (a.length <= MAX_LABEL) return a.join(""); labelsCut++; return `${a.slice(0, MAX_LABEL - 1).join("")}…`; };
   const manifest = readManifest(runDir);
   const strict = run.redact === "strict";
   const a = readAnswers(runDir, catalog);
