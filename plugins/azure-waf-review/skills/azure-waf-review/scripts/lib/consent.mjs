@@ -33,12 +33,12 @@ export const PHRASES = {
 const TOP_KEYS = new Set(["schema", "runId", "createdAt", "stage", "redact", "queryBudget", "expectedSubs", "readSubs", "tenant", "identity", "az", "profile", "outputFolder", "scope", "accounts", "independent", "acks", "mcp", "textSha256", "storedText", "storedTextSha256"]);
 
 // ---------------------------------------------------------------------------------------------------------------- screen safety
-const CTRL = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g;
+const CTRL = /[\p{Default_Ignorable_Code_Point}\p{Cc}\p{Cf}\p{Cs}\u2028\u2029\u2800]/gu;
 /** Every string the screen shows comes from whoever administers the tenant: control, ESC and bidi characters are SHOWN as text (\u001b), never emitted. */
 export function screenSafe(s, cap = 120) {
   let t = String(s ?? "");
   if (t.length > cap) t = `${t.slice(0, cap)}...`;
-  return t.replace(CTRL, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
+  return t.replace(CTRL, (c) => c.length === 2 ? `\\u{${c.codePointAt(0).toString(16)}}` : `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
 }
 
 // ---------------------------------------------------------------------------------------------------------------- arguments

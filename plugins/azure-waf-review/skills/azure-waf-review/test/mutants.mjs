@@ -11,7 +11,7 @@ const ENGINE = join(dirname(fileURLToPath(import.meta.url)), "..");
 const L = (f) => join("scripts", "lib", f);
 /** [id, file, from, to, test files, second rule when it is expected to survive] */
 export const MUTANTS = [
-  ["C01 screen: no escaping of ESC and bidi", L("consent.mjs"), 'return t.replace(CTRL, (c) => `\\\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);', "return t;", ["consent.test.mjs"]],
+  ["C01 screen: no escaping of ESC and bidi", L("consent.mjs"), "return t.replace(CTRL,", "return t; //", ["consent.test.mjs"]],
   ["C02 typed count accepts spaces", L("consent.mjs"), "/^[1-9][0-9]{0,3}$/.test(s)", "/^\\s*[1-9][0-9]{0,3}\\s*$/.test(s)", ["consent.test.mjs"]],
   ["C03 profile not isolated is accepted", L("consent.mjs"), "if (profile) return refuse(", "if (false) return refuse(", ["consent.test.mjs"]],
   ["C04 Windows az inside WSL is accepted", L("consent.mjs"), "if (!az.ok || /\\.(exe|cmd|bat)$/i.test(String(azPath)))", "if (false)", ["consent.test.mjs"]],

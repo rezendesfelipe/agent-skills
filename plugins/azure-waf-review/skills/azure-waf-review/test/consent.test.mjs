@@ -544,3 +544,15 @@ test("--help lists the new commands and says consent runs in the user's terminal
   assert.match(r.stdout, /user'?s? (own )?terminal/i);
   assert.ok(!/not in this build/.test(r.stdout.replace(/topology[^\n]*/g, "")));
 });
+
+test("invisible subscription characters are escaped on screen and in stored consent", async () => {
+  const hidden = "\u{e0001}\u{e007f}\u180e\u034f\ufe0f\u{e0100}\u2800\ud800x\udfff";
+  const { screenSafe } = await lib();
+  const expected = "\\u{e0001}\\u{e007f}\\u180e\\u034f\\ufe0f\\u{e0100}\\u2800\\ud800x\\udfff";
+  assert.equal(screenSafe(hidden), expected);
+  const { file, io } = await go({ transport: consentTransport({ accounts: [sub(SUB1, hidden), sub(SUB2, "test")] }) });
+  for (const text of [io.shownScreen, readConsentFile(file).storedText]) {
+    assert.ok(text.includes(JSON.stringify(expected)));
+    for (const c of hidden) if (c !== "x") assert.ok(!text.includes(c));
+  }
+});
