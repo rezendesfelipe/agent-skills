@@ -4,7 +4,8 @@
 // Reads Azure only through a transport (the production transport starts `az` with constant arguments, and only with a valid consent.json
 // that the USER produced with `consent`; --fixtures reads the synthetic tenant and is for tests and documentation). Writes only inside
 // waf-review/<run-id>/ of the working directory, plus the alias file of --redact strict in the user's state directory.
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
+import { makeDirectory, removeEntry, setPermissions, writeNew } from "./lib/run-files.mjs";
 import { resolve as resolvePath } from "node:path";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
@@ -240,8 +241,8 @@ async function cmdPlan(args) {
     scope = resolveScope({ accounts, containers: fx.containers, expected: fx.expected ?? accounts.length });
     managementGroup = fx.managementGroup ?? null;
   }
-  if (!existsSync(base)) { mkdirSync(base, { recursive: true, mode: 0o700 }); try { chmodSync(base, 0o700); } catch { /* not supported on this platform */ } }
-  if (!existsSync(join(base, ".gitignore"))) writeFileSync(join(base, ".gitignore"), "*\n", { mode: 0o600 });
+  if (!existsSync(base)) { makeDirectory(base, { recursive: true, mode: 0o700 }); try { setPermissions(base, 0o700); } catch { /* not supported on this platform */ } }
+  if (!existsSync(join(base, ".gitignore"))) writeNew(join(base, ".gitignore"), "*\n", { mode: 0o600 });
   const run = {
     schema: "waf-run/1", runId: id, createdAt: new Date().toISOString(), engineVersion: ENGINE_VERSION, fixtures: !ctx,
     ...(ctx ? { stage: ctx.consent.stage, stagesSkipped: ctx.consent.acks.previousStage?.stagesSkipped ?? [], consent: { sha256: ctx.consentSha, textSha256: ctx.consent.textSha256, stage: ctx.consent.stage } } : {}),
@@ -273,14 +274,15 @@ function aliaserFor(run) {
 function saveAliases(run, aliaser) {
   if (!aliaser) return;
   const f = aliasFile(run.runId);
-  mkdirSync(join(f, ".."), { recursive: true, mode: 0o700 });
-  try { chmodSync(join(f, ".."), 0o700); } catch { /* not supported on this platform */ }
+  makeDirectory(join(f, ".."), { recursive: true, mode: 0o700 });
+  try { setPermissions(join(f, ".."), 0o700); } catch { /* not supported on this platform */ }
   writeFileAtomic(f, `${JSON.stringify(aliaser.map(), null, 2)}\n`, 0o600);
-  try { chmodSync(f, 0o600); } catch { /* not supported on this platform */ }
+  try { setPermissions(f, 0o600); } catch { /* not supported on this platform */ }
 }
 
 async function cmdCollect(args) {
   const { id: runId, runDir } = runPaths(args);
+  assertNotLink(join(runDir, "collected"));
   let transport;
   let ctx = null;
   if (args.fixtures) {
@@ -307,7 +309,7 @@ async function cmdCollect(args) {
   }
   const aliaser = aliaserFor(run);
   const lock = join(runDir, ".lock");
-  try { writeFileSync(lock, `${process.pid}\n`, { flag: "wx", mode: 0o600 }); } catch { console.error(`Refused: ${lock} exists, so another collect holds this run. Delete the file only if no collect is running.`); process.exitCode = 1; return; }
+  try { writeNew(lock, `${process.pid}\n`, { mode: 0o600 }); } catch (e) { if (e.code !== "EEXIST") throw e; console.error(`Refused: ${lock} exists, so another collect holds this run. Delete the file only if no collect is running.`); process.exitCode = 1; return; }
   step(args, `collect: running ${pillars.join(", ")} checks...`);
   const prog = makeProgress(!args.json && !args.message);
   let r;
@@ -322,7 +324,7 @@ async function cmdCollect(args) {
     console.error(`Refused: ${e.message}`);
     process.exitCode = 1;
     return;
-  } finally { prog.finish(); rmSync(lock, { force: true }); }
+  } finally { prog.finish(); removeEntry(lock, { force: true }); }
   saveAliases(run, aliaser);
   step(args, "collect: writing pillar summaries...");
   const summarized = [...new Set(catalog.checks.filter((c) => pillars.includes(c.pillar)).map((c) => c.pillar))];
@@ -364,7 +366,7 @@ function sealGate(cmd, runDir, catalog, outputs) {
   // nothing trusted to read, so the gate fails closed and removes the old output
   const r = existsSync(join(runDir, "collected", "manifest.json")) ? sealCheck({ runDir, catalog }) : { ok: false, problems: ["collected/manifest.json is missing: nothing is sealed (run collect first, or the collected folder was removed)"] };
   if (r.ok) return true;
-  for (const f of outputs) rmSync(join(runDir, f), { force: true });
+  for (const f of outputs) removeEntry(join(runDir, f), { force: true });
   out(`${cmd} REFUSED: seal-check failed (${r.problems.length}); the collected data is not trusted, so nothing was read from it and no output was written:`);
   for (const p of r.problems) out(`  - ${p}`);
   process.exitCode = 1;
@@ -470,14 +472,14 @@ function cmdTopology(args) {
   if (!TOPO_MODES.includes(mode)) throw new UsageError(`--mode is one of ${TOPO_MODES.join(", ")} (got ${JSON.stringify(mode)})`);
   const outName = TOPO_FILES[mode];
   const file = join(runDir, outName);
-  rmSync(file, { force: true }); // before anything is validated: a stale file is never left behind by a refusal
+  removeEntry(file, { force: true }); // before anything is validated: a stale file is never left behind by a refusal
   const run = loadRun(runDir);
   const lang = checkLang(args.lang);
   if (args.title !== undefined && (args.title.length > 60 || /[\r\n\u0000-\u001f]/.test(args.title))) throw new UsageError("--title is one line of at most 60 characters");
   const levels = args.levels === undefined ? LEVEL_NAMES : args.levels.split(",").map((x) => x.trim());
   const badLevel = levels.filter((x) => !LEVEL_NAMES.includes(x));
   if (badLevel.length || !levels.length) throw new UsageError(`--levels takes ${LEVEL_NAMES.join(", ")} (L3 needs a grouping attribute that the collected data does not carry); got ${badLevel.join(", ") || "nothing"}`);
-  rmSync(file, { force: true }); // a topology of data that is not trusted is never left behind
+  removeEntry(file, { force: true }); // a topology of data that is not trusted is never left behind
   if (!existsSync(join(runDir, "collected", "manifest.json"))) throw new Refusal("no collected/manifest.json: run collect first. Nothing was written.");
   const catalog = loadCatalog();
   step(args, `topology: verifying seal and building ${mode} topology...`);
@@ -584,7 +586,7 @@ async function main() {
     const m = argv.indexOf("--mode");
     const mode = m > 0 ? argv[m + 1] : "findings";
     const targets = Object.hasOwn(TOPO_FILES, mode) ? [TOPO_FILES[mode]] : Object.values(TOPO_FILES);
-    if (i > 0 && argv[i + 1]) { try { const dir = join(process.cwd(), "waf-review", checkRunId(argv[i + 1], "--run")); for (const f of targets) rmSync(join(dir, f), { force: true }); } catch { /* the run id is refused below */ } }
+    if (i > 0 && argv[i + 1]) { try { const dir = join(process.cwd(), "waf-review", checkRunId(argv[i + 1], "--run")); for (const f of targets) removeEntry(join(dir, f), { force: true }); } catch { /* the run id is refused below */ } }
   }
   const args = parse(argv);
   if (cmd === "plan") return cmdPlan(args);

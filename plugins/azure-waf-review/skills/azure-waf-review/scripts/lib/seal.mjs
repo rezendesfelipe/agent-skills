@@ -6,7 +6,7 @@ import { isAbsolute, join } from "node:path";
 import { PILLARS, inventoryQuerySha, querySha } from "./catalog.mjs";
 import { readConsent } from "./consent.mjs";
 import { summaryTexts } from "./reports.mjs";
-import { readRegular, runSha, sha256, stableStringify } from "./util.mjs";
+import { assertNotLink, readRegular, runSha, sha256, stableStringify } from "./util.mjs";
 
 export const PART_FILE = /^[A-Z]{2}-[A-Z]{1,5}-\d{3}\.\d{3}\.jsonl$/;
 const real = (p) => (realpathSync.native ?? realpathSync)(p);
@@ -26,7 +26,8 @@ export function sealCheck({ runDir, catalog, requireAssessment = false, assessme
   const problems = [];
   const notes = [];
   const collected = join(runDir, "collected");
-  for (const d of [runDir, collected]) { try { if (lstatSync(d).isSymbolicLink()) return { ok: false, problems: [`${d} is a symbolic link: nothing is read through one`], notes }; } catch { /* a missing folder is reported below */ } }
+  try { assertNotLink(collected); }
+  catch (e) { return { ok: false, problems: [e.message], notes }; }
   const mpath = join(collected, "manifest.json");
   let manifest = null;
   if (!existsSync(mpath)) problems.push("collected/manifest.json is missing: nothing is sealed");
@@ -118,7 +119,7 @@ function partProblems({ collected, id, e, listed }) {
     listed.add(p.name);
     const f = join(collected, p.name);
     let buf;
-    try { buf = readRegular(f); } catch (x) { problems.push(x.code === "ENOENT" ? `${p.name}: sealed part is missing` : `${p.name}: a sealed part must be a regular file, not a symbolic link or a folder`); continue; }
+    try { buf = readRegular(f); } catch (x) { problems.push(x.code === "ENOENT" ? `${p.name}: sealed part is missing` : `${p.name}: a sealed part must be a regular file, not a symbolic link, hard link or folder`); continue; }
     if (sha256(buf) !== p.sha256) problems.push(`${p.name}: hash differs from the manifest (the part was edited after collection)`);
     else if (buf.toString("utf8").split("\n").length - 1 !== p.lines) problems.push(`${p.name}: line count differs from the manifest`);
   }

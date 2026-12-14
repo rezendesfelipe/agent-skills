@@ -3,7 +3,8 @@
 // only place where a re-check can happen, and it runs in a terminal (the guard of PR 4 also denies it to the agent).
 // States: match, partial (a resource-scope run that did not cover every sealed offender), changed (a sealed line differs), gone (a sealed
 // offender is no longer returned), error (class and status only, never a body).
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { makeDirectory } from "./run-files.mjs";
 import { join } from "node:path";
 import { fetchViolations } from "./collect.mjs";
 import { projectRow } from "./redact.mjs";
@@ -47,7 +48,7 @@ export async function reverifyCheck({ runDir, catalog, transport, checkId, resou
   }
   const scope = asked.length ? "resource" : "check";
   const base = { schema: "waf-reverify/1", runId: manifest.runId, checkId, scope, catalogSha256: catalog.sha256, querySha256: entry.querySha256, parts: entry.parts.map((p) => ({ name: p.name, sha256: p.sha256 })), at: now() };
-  const save = (rec) => { mkdirSync(join(runDir, "reverify"), { recursive: true, mode: 0o700 }); writeJsonFile(join(runDir, "reverify", `${checkId}.json`), rec); return rec; };
+  const save = (rec) => { makeDirectory(join(runDir, "reverify"), { recursive: true, mode: 0o700 }); writeJsonFile(join(runDir, "reverify", `${checkId}.json`), rec); return rec; };
 
   const qscope = { kind: "subscriptions", subscriptions: run.scope.subscriptions, visible: run.scope.visible, expected: run.scope.expected, complete: run.scope.complete };
   const got = await fetchViolations({ check, transport, scope: qscope, sleep, budget: { remaining: run.queryBudget, used: 0 } });

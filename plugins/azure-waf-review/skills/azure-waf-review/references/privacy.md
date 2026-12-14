@@ -6,6 +6,12 @@ Everything the engine writes into a summary and everything an MCP returns is sen
 
 The Claude Code transcripts of the audit session hold what the model saw. Their retention was not verified. The user removes the `~/.claude/projects` folder of the audit distro after each run (`waf.mjs purge` can do it, run by the user); the project does not do it for them.
 
+## Local evidence files
+
+Use a private run directory on a filesystem that reports link counts. Keep the run, staging and alias directories free of symbolic links. The WAF engine checks existing path components before writing, and `seal-check` rejects evidence files with multiple hard links even when their contents match the manifest. If a check refuses a link, inspect the directory and use a fresh run in a trusted location. The purge command can remove a link itself without following its target.
+
+The path checks cannot prevent another process from replacing an ancestor between the last check and the filesystem operation. Keep other writers out of the run directory during the audit. On Windows the final link check also precedes the open when `O_NOFOLLOW` is unavailable. The link-creation tests run on POSIX systems.
+
 ## What the engine does to the data
 
 Strips control characters, caps each string at 256 characters, keeps tag keys, replaces tag values with a short salted hash (a pseudonym, not a secret: a dictionary of likely values reverses it) unless the key is on a short list of non-personal keys, never selects the known secret-bearing properties, and replaces any value that matches the secret scanner with `[redacted:<kind>]`. Output never contains secret values, keys, connection strings, SAS tokens, certificate material, Key Vault or storage contents, or Entra user or group names or e-mail addresses.

@@ -5,7 +5,8 @@
 // consent.json is TAMPER-EVIDENT, not tamper-proof: it holds a hash and fields from which the text can be derived again, so an edit of one
 // field is seen, but whoever can rewrite the whole file consistently can forge it; the manifest seals its hash after `collect`, and the
 // guard of PR 4 keeps the model from writing it. Residual risk when the hook is inactive.
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync } from "node:fs";
+import { makeDirectory, setPermissions } from "./run-files.mjs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { isAllowedAzVector } from "./azread.mjs";
@@ -452,8 +453,8 @@ export async function runConsent({ args, transport, io, cwd, env = process.env, 
   // the hash covers the exact text printed above: the preview used the same function with the same acknowledgments
   const problems = consentProblems(consent, { runId });
   if (problems.length) throw new Error(`internal error: the consent is not consistent (${problems[0]})`);
-  mkdirSync(runDir, { recursive: true, mode: 0o700 });
-  try { chmodSync(runDir, 0o700); } catch { /* not supported on this platform */ }
+  makeDirectory(runDir, { recursive: true, mode: 0o700 });
+  try { setPermissions(runDir, 0o700); } catch { /* not supported on this platform */ }
   if (!existsSync(join(base, ".gitignore"))) writeFileAtomic(join(base, ".gitignore"), "*\n");
   const file = join(runDir, "consent.json");
   writeJsonFile(file, consent, 0o600);

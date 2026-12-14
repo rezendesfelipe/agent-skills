@@ -6,7 +6,8 @@
 // and of the manifest equal to the snapshot's) and only then are the report and the new assess state moved into the run folder.
 // A change in the window is refused and nothing is installed. A change that is undone before the second check cannot affect the report
 // (it came from the snapshot) and is not detected; that is by design.
-import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync } from "node:fs";
+import { copyReport, makeDirectory, makeTempDirectory, moveFile, moveOldReport, removeEntry, setPermissions, writeNew } from "./run-files.mjs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join, sep } from "node:path";
@@ -73,13 +74,13 @@ export async function runRender({ runDir, catalog, hooks = {}, now = () => new D
   if (!c.ok) return fail("cap-check failed (assess.mjs render was not called):", ...c.problems.map((p) => `  - ${p}`));
   hooks.afterCap?.();
 
-  const staging = mkdtempSync(join(tmpdir(), "waf-render-"));
+  const staging = makeTempDirectory(join(tmpdir(), "waf-render-"));
   try {
-    try { chmodSync(staging, 0o700); } catch { /* not supported on this platform */ }
-    writeFileSync(join(staging, "assessment.json"), snapshot, { mode: 0o600 });
-    mkdirSync(join(staging, ".state"), { recursive: true, mode: 0o700 });
-    writeFileSync(join(staging, ".state", "run.json"), stateBytes, { mode: 0o600 });
-    if (invBytes) writeFileSync(join(staging, "inventory.json"), invBytes, { mode: 0o600 });
+    try { setPermissions(staging, 0o700); } catch { /* not supported on this platform */ }
+    writeNew(join(staging, "assessment.json"), snapshot, { mode: 0o600 });
+    makeDirectory(join(staging, ".state"), { recursive: true, mode: 0o700 });
+    writeNew(join(staging, ".state", "run.json"), stateBytes, { mode: 0o600 });
+    if (invBytes) writeNew(join(staging, "inventory.json"), invBytes, { mode: 0o600 });
     const args = [assess, "render", "--unreviewed", "--out", staging];
     hooks.onSpawn?.(args);
     mark("assess-render");
@@ -98,21 +99,21 @@ export async function runRender({ runDir, catalog, hooks = {}, now = () => new D
     if (problems.length) return { ok: false, code: 1, problems, output, trace };
 
     // install by rename: copy next to the target, then swap. An old report (or a link in its place) is removed as it is, never written through.
-    const fresh = mkdtempSync(join(runDir, ".report-new-"));
+    const fresh = makeTempDirectory(join(runDir, ".report-new-"));
     const old = join(runDir, `.report-old-${process.pid}`);
     try {
-      cpSync(join(staging, "report"), join(fresh, "report"), { recursive: true });
-      if (kind(join(runDir, "report")) !== null) renameSync(join(runDir, "report"), old);
-      renameSync(join(fresh, "report"), join(runDir, "report"));
+      copyReport(join(staging, "report"), join(fresh, "report"));
+      if (kind(join(runDir, "report")) !== null) moveOldReport(runDir, old);
+      moveFile(join(fresh, "report"), join(runDir, "report"));
     } finally {
-      rmSync(fresh, { recursive: true, force: true });
-      rmSync(old, { recursive: true, force: true });
+      removeEntry(fresh, { recursive: true, force: true });
+      removeEntry(old, { recursive: true, force: true });
     }
     if (kind(statePath) !== "file") return { ok: false, code: 1, problems: [".state/run.json is no longer a regular file: the new state was not written"], output, trace };
     writeFileAtomic(statePath, readFileSync(join(staging, ".state", "run.json")));
     return { ok: true, code: 0, problems: [], output, trace };
   } finally {
-    rmSync(staging, { recursive: true, force: true });
+    removeEntry(staging, { recursive: true, force: true });
   }
 }
 void sep;

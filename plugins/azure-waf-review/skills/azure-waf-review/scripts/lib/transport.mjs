@@ -2,7 +2,8 @@
 // allowlist); tests and documentation use the fixture transport. Both answer with { status, body?, errorClass? } and never
 // keep an error body (only a class and a status).
 import { execFile } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
+import { readFileSync, existsSync } from "node:fs";
+import { makeDirectory, makeTempDirectory, removeEntry, writeNew } from "./run-files.mjs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ARG_PATH, MGMT_HOST, azArgs, childEnv, isAllowedAzVector, isAllowedGraphUrl, isAllowedMonitorUrl, isAllowedUrl } from "./azread.mjs";
@@ -56,14 +57,14 @@ export function createAzTransport({ azPath = "az", parentEnv = process.env, time
       const problems = kqlProblems(req.query);
       if (problems.length) throw new Error(`query refused by the allowlist: ${problems[0]}`);
       const dir = workDir ?? tmpdir();
-      mkdirSync(dir, { recursive: true });
-      const tmp = mkdtempSync(join(dir, "waf-body-"));
+      makeDirectory(dir, { recursive: true });
+      const tmp = makeTempDirectory(join(dir, "waf-body-"));
       const file = join(tmp, "body.json");
       try {
-        writeFileSync(file, JSON.stringify({ query: req.query, ...(req.subscriptions ? { subscriptions: req.subscriptions } : {}), ...(req.managementGroups ? { managementGroups: req.managementGroups } : {}), options: req.options ?? {} }), { mode: 0o600 });
+        writeNew(file, JSON.stringify({ query: req.query, ...(req.subscriptions ? { subscriptions: req.subscriptions } : {}), ...(req.managementGroups ? { managementGroups: req.managementGroups } : {}), options: req.options ?? {} }), { mode: 0o600 });
         return await call(["rest", "--method", "post", "--url", ARG_URL, "--body", `@${file}`, "--only-show-errors"], ctx);
       } finally {
-        rmSync(tmp, { recursive: true, force: true });
+        removeEntry(tmp, { recursive: true, force: true });
       }
     },
     async restGet(url, ctx = {}) {

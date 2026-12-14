@@ -1,6 +1,7 @@
 // What the model reads and what the report counts: summaries, effective states, coverage, the questionnaire and the map
 // (finding stubs and evidence entries for assessment-report). Everything here is derived from the manifest and the sealed parts.
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { makeDirectory } from "./run-files.mjs";
 import { join } from "node:path";
 import { PILLARS } from "./catalog.mjs";
 import { PILLAR_NAMES, REASON_NAMES, TXT, checkTexts } from "./i18n.mjs";
@@ -110,7 +111,7 @@ export function summaryTexts({ runDir, catalog, manifest, pillars }) {
 /** Writes collected/summary/<pillar>.md and returns the sha-256 of each file, which collect seals in the manifest. @returns {Record<string, string>} */
 export function buildSummaries({ runDir, catalog, manifest, pillars }) {
   const dir = join(runDir, "collected", "summary");
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  makeDirectory(dir, { recursive: true, mode: 0o700 });
   const hashes = {};
   for (const [pillar, text] of summaryTexts({ runDir, catalog, manifest, pillars })) {
     writeFileAtomic(join(dir, `${pillar}.md`), text);

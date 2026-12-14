@@ -2,12 +2,13 @@
 // exactly one state. A failure at any page of `evaluated` or `violations` voids the whole check (no partial pass or fail).
 // No `az`, no network here: the transport does that. The wait and the clock are injected, so tests need no real time.
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
+import { assertNotLink, makeDirectory, moveFile, removeEntry, writeNew } from "./run-files.mjs";
 import { join } from "node:path";
 import { antiJoinPlan, PILLARS, inventoryQuerySha, querySha } from "./catalog.mjs";
 import { lex } from "./kql.mjs";
 import { projectRow } from "./redact.mjs";
-import { GUID_RE, UsageError, sha256, writeJsonFile } from "./util.mjs";
+import { readRegular, GUID_RE, UsageError, sha256, writeJsonFile } from "./util.mjs";
 
 export const ENGINE_VERSION = "0.1.0";
 /** The sealed manifest says the whole budget of the run is spent (it is cumulative over every collect of the run). */
@@ -38,9 +39,14 @@ const scopeFields = (scope) => (scope.kind === "managementGroup" ? { managementG
 
 /** Removes every part of a check (a stale run, or the partial parts of a voided one). */
 export function removeParts(collectedDir, id) {
+  assertNotLink(collectedDir);
   if (!existsSync(collectedDir)) return;
-  for (const f of readdirSync(collectedDir)) if (f.startsWith(`${id}.`) && PART_RE.test(f)) rmSync(join(collectedDir, f), { force: true });
-  rmSync(join(collectedDir, `.tmp-${id}`), { recursive: true, force: true });
+  for (const f of readdirSync(collectedDir)) if (f.startsWith(`${id}.`) && PART_RE.test(f)) {
+    const part = join(collectedDir, f);
+    assertNotLink(part);
+    removeEntry(part, { force: true });
+  }
+  removeEntry(join(collectedDir, `.tmp-${id}`), { recursive: true, force: true });
 }
 
 /** One transport call with bounded retries. Backoff on 429 and on transient errors, never on a header. */
@@ -77,14 +83,14 @@ const isTruncated = (b) => b?.resultTruncated === true || String(b?.resultTrunca
 async function argQuery(check, role, scopeParts, transport, st, query = check.sources.collector[role]) {
   const lim = check.limits;
   const rows = [];
+  const side = role === "left" || role === "right";
+  let expected;
   let cursor = null;
   let pages = 0;
   for (;;) {
     const req = { query, ...scopeParts, options: { $top: PAGE_SIZE, ...(cursor ? { $skipToken: cursor } : {}), resultFormat: "objectArray" } };
     const r = await call(() => transport.resourceGraph(req, { checkId: check.id, role, page: pages + 1 }), st);
     if (r.timeout) return { timeout: true };
-  const side = role === "left" || role === "right";
-  let expected;
     const data = r.body?.data;
     if (!Array.isArray(data)) throw new Void("error", { class: "format", status: 200 });
     pages++;
@@ -93,12 +99,6 @@ async function argQuery(check, role, scopeParts, transport, st, query = check.so
     // an inventory query (lim.soft) keeps what it read up to the ceiling and says it was cut; a check voids instead
     const stop = () => { if (!lim.soft) throw new Void("truncated"); return { rows: rows.slice(0, lim.maxRows), pages, truncated: true }; };
     if (isTruncated(r.body) && !next) return stop();
-    if (rows.length > lim.maxRows) return stop();
-    if (!next) return { rows, pages };
-    if (pages >= lim.maxPages) return stop();
-    cursor = next;
-  }
-}
     if (side) {
       const { count, totalRecords } = r.body;
       if (count !== undefined && count !== data.length) return stop();
@@ -108,6 +108,12 @@ async function argQuery(check, role, scopeParts, transport, st, query = check.so
       }
       if (!next && expected !== undefined && rows.length !== expected) return stop();
     }
+    if (rows.length > lim.maxRows) return stop();
+    if (!next) return { rows, pages };
+    if (pages >= lim.maxPages) return stop();
+    cursor = next;
+  }
+}
 
 /** Runs one role, splitting the scope per subscription once if the first attempt times out. */
 async function roleQuery(check, role, scope, transport, st, query = check.sources.collector[role]) {
@@ -123,13 +129,13 @@ async function roleQuery(check, role, scope, transport, st, query = check.source
     if (part.timeout) throw new Void("timeout", { class: "timeout", status: null });
     rows.push(...part.rows);
     pages += part.pages;
+    if ((role === "left" || role === "right") && pages > check.limits.maxPages) throw new Void("truncated");
     truncated ||= Boolean(part.truncated);
     // the ceiling holds for the whole answer, not per subscription; a ranked (count) answer keeps its top rows, the others stop
     if (rows.length > check.limits.maxRows) {
       if (!check.limits.soft) throw new Void("truncated");
       truncated = true;
       if (check.rank) rows.sort(check.rank).length = check.limits.maxRows;
-    if ((role === "left" || role === "right") && pages > check.limits.maxPages) throw new Void("truncated");
       else { rows.length = check.limits.maxRows; break; }
     }
   }
@@ -139,8 +145,8 @@ async function roleQuery(check, role, scope, transport, st, query = check.source
 /** Writes rows as parts of at most PART_MAX_BYTES under a temp folder; moved into place by the caller on success. */
 function writeParts(check, rows, collectedDir, redact, aliaser) {
   const tmpDir = join(collectedDir, `.tmp-${check.id}`);
-  rmSync(tmpDir, { recursive: true, force: true });
-  mkdirSync(tmpDir, { recursive: true, mode: 0o700 });
+  removeEntry(tmpDir, { recursive: true, force: true });
+  makeDirectory(tmpDir, { recursive: true, mode: 0o700 });
   const parts = [];
   let cur = null;
   let redactions = 0;
@@ -165,7 +171,7 @@ function writeParts(check, rows, collectedDir, redact, aliaser) {
   }
   const sealed = parts.map((p) => {
     const buf = Buffer.concat(p.chunks);
-    writeFileSync(join(tmpDir, p.name), buf, { mode: 0o600 });
+    writeNew(join(tmpDir, p.name), buf, { mode: 0o600 });
     return { name: p.name, lines: p.lines, sha256: createHash("sha256").update(buf).digest("hex") };
   });
   return { tmpDir, parts: sealed, redactions, pseudonymized, dropped };
@@ -283,23 +289,16 @@ export async function fetchViolations({ check, transport, scope, sleep, budget, 
     if (kind === "rest-get") return { rows: (await runRest(check, scope, transport, st)).rows };
     if (kind === "monitor-metrics") return { rows: (await runMonitorMetrics(check, scope, transport, st)).rows };
     if (kind === "graph-read") return { rows: (await runGraphRead(check, scope, transport, st, now)).rows };
+    const plan = antiJoinPlan(check);
+    if (plan) return { rows: (await runAntiJoin(check, plan, scope, transport, st)).rows };
     return { rows: (await roleQuery(check, "violations", scope, transport, st)).rows };
   } catch (e) {
     if (!(e instanceof Void)) throw e;
     return { error: e.error ?? { class: e.reason, status: null }, reason: e.reason };
   }
 }
-    const plan = antiJoinPlan(check);
-    if (plan) return { rows: (await runAntiJoin(check, plan, scope, transport, st)).rows };
 
-/** True when the violations query joins another table: the size of the right side is not documented (risk R, manual test M-3). */
-export const usesJoin = (check) => check.sources.collector?.kind === "arg" && /\bjoin\b/i.test(lex(check.sources.collector.violations).blank);
-
-/**
- * Runs one collector check and returns its manifest entry. Parts are written under `collectedDir`; a voided check leaves none.
- * @returns {Promise<object>}
 // A missing match is evidence only after both reads finish. Repeated page rows
-    const plan = antiJoinPlan(check);
 // can mask a missing row even if the reported total matches.
 async function runAntiJoin(check, plan, scope, transport, st) {
   const left = await roleQuery(check, "left", scope, transport, st, plan.left);
@@ -324,6 +323,12 @@ async function runAntiJoin(check, plan, scope, transport, st) {
   };
 }
 
+/** True when the violations query joins another table: the size of the right side is not documented (risk R, manual test M-3). */
+export const usesJoin = (check) => check.sources.collector?.kind === "arg" && /\bjoin\b/i.test(lex(check.sources.collector.violations).blank);
+
+/**
+ * Runs one collector check and returns its manifest entry. Parts are written under `collectedDir`; a voided check leaves none.
+ * @returns {Promise<object>}
  */
 export async function collectCheck({ check, transport, scope, collectedDir, redact, sleep, now, budget, aliaser = null, onProgress = null }) {
   const st = { budget, sleep, retries: [], waited: 0 };
@@ -338,7 +343,8 @@ export async function collectCheck({ check, transport, scope, collectedDir, reda
     return { ...entry, state: "not-verified", reason, ...(error ? { error } : {}), finishedAt: now() };
   };
   try {
-    mkdirSync(collectedDir, { recursive: true, mode: 0o700 });
+    makeDirectory(collectedDir, { recursive: true, mode: 0o700 });
+    const plan = antiJoinPlan(check);
     let evaluated;
     let rows;
     if (check.sources.collector.kind === "rest-get") {
@@ -350,18 +356,18 @@ export async function collectCheck({ check, transport, scope, collectedDir, reda
     } else if (check.sources.collector.kind === "graph-read") {
       const r = await runGraphRead(check, scope, transport, st, now, onProgress);
       evaluated = r.evaluated; rows = r.rows; entry.pages = r.pages;
-    } else {
-      const ev = await roleQuery(check, "evaluated", scope, transport, st);
-      entry.pages.evaluated = ev.pages;
-      // the evaluated query counts; after a per-subscription split the counts are summed
-      evaluated = ev.split ? (ev.rows.every((r) => num([r]) !== null) && ev.rows.length ? ev.rows.reduce((a, r) => a + num([r]), 0) : null) : num(ev.rows);
-      if (evaluated === null) throw new Void("error", { class: "format", status: 200 });
     } else if (plan) {
       const result = await runAntiJoin(check, plan, scope, transport, st);
       entry.pages = result.pages;
       entry.antiJoin = { rightRows: result.rightRows };
       evaluated = result.evaluated;
       rows = result.rows;
+    } else {
+      const ev = await roleQuery(check, "evaluated", scope, transport, st);
+      entry.pages.evaluated = ev.pages;
+      // the evaluated query counts; after a per-subscription split the counts are summed
+      evaluated = ev.split ? (ev.rows.every((r) => num([r]) !== null) && ev.rows.length ? ev.rows.reduce((a, r) => a + num([r]), 0) : null) : num(ev.rows);
+      if (evaluated === null) throw new Void("error", { class: "format", status: 200 });
       const vi = await roleQuery(check, "violations", scope, transport, st);
       entry.pages.violations = vi.pages;
       rows = vi.rows;
@@ -375,8 +381,8 @@ export async function collectCheck({ check, transport, scope, collectedDir, reda
     if (clean && incomplete) return voided("scope-incomplete", null);
     removeParts(collectedDir, check.id);
     const w = writeParts(check, rows, collectedDir, redact, aliaser);
-    for (const p of w.parts) renameSync(join(w.tmpDir, p.name), join(collectedDir, p.name));
-    rmSync(w.tmpDir, { recursive: true, force: true });
+    for (const p of w.parts) moveFile(join(w.tmpDir, p.name), join(collectedDir, p.name));
+    removeEntry(w.tmpDir, { recursive: true, force: true });
     entry.parts = w.parts;
     entry.redactions = w.redactions;
     if (w.pseudonymized) entry.tagsPseudonymized = w.pseudonymized;
@@ -403,7 +409,7 @@ const cmpRows = (a, b, names) => { for (const k of names) if (k !== "n" && Strin
 export async function collectInventory({ catalog, transport, scope, collectedDir, redact, sleep, now, budget, aliaser = null, resume = false, prior = null }) {
   const inv = catalog.inventory;
   const out = { schema: "waf-inventory/1", startedAt: now(), scopeComplete: scope.complete, visibleSubscriptions: scope.visible, expectedSubscriptions: scope.expected, limits: inv.limits, entries: {} };
-  mkdirSync(collectedDir, { recursive: true, mode: 0o700 });
+  makeDirectory(collectedDir, { recursive: true, mode: 0o700 });
   for (const q of inv.queries) {
     const was = prior?.entries?.[q.id];
     if (resume && was && was.querySha256 === inventoryQuerySha(q) && ["ok", "truncated"].includes(was.state) && partsValid(collectedDir, was)) { out.entries[q.id] = was; continue; }
@@ -419,8 +425,8 @@ export async function collectInventory({ catalog, transport, scope, collectedDir
       e.pages = r.pages;
       e.truncated = Boolean(r.truncated) || r.rows.length > rows.length;
       const w = writeParts(check, rows, collectedDir, redact, aliaser);
-      for (const p of w.parts) renameSync(join(w.tmpDir, p.name), join(collectedDir, p.name));
-      rmSync(w.tmpDir, { recursive: true, force: true });
+      for (const p of w.parts) moveFile(join(w.tmpDir, p.name), join(collectedDir, p.name));
+      removeEntry(w.tmpDir, { recursive: true, force: true });
       Object.assign(e, { state: e.truncated ? "truncated" : "ok", rows: rows.length, parts: w.parts, redactions: w.redactions, ...(Object.keys(w.dropped).length ? { dropped: w.dropped } : {}) });
     } catch (x) {
       if (!(x instanceof Void)) throw x;
@@ -441,7 +447,7 @@ export function partsValid(collectedDir, entry) {
   for (const p of entry.parts) {
     const f = join(collectedDir, p.name);
     if (!existsSync(f)) return false;
-    if (sha256(readFileSync(f)) !== p.sha256) return false;
+    if (sha256(readRegular(f)) !== p.sha256) return false;
   }
   return true;
 }
@@ -453,15 +459,16 @@ export function partsValid(collectedDir, entry) {
 export async function runCollect({ runDir, catalog, transport, scope, pillars = PILLARS, only = null, resume = false, redact, runSha256 = null, consentSha256 = null, stagesSkipped = [], queryBudget = 6000, sleep, now = () => new Date().toISOString(), aliaser = null, azVersion = "unknown", fixtures = false, onProgress = null, inventory = true }) {
   const collectedDir = join(runDir, "collected");
   for (const sub of scope.subscriptions ?? []) if (!GUID_RE.test(sub)) throw new UsageError(`subscription id ${JSON.stringify(String(sub).slice(0, 60))} is not a GUID`);
-  mkdirSync(collectedDir, { recursive: true, mode: 0o700 });
+  makeDirectory(collectedDir, { recursive: true, mode: 0o700 });
   if (only) {
     const unknown = only.filter((id) => !catalog.checks.some((c) => c.id === id));
     if (unknown.length) throw new UsageError(`unknown check id(s): ${unknown.join(", ")}. Valid ids: ${catalog.checks.map((c) => c.id).join(", ")}`);
   }
   const manifestPath = join(collectedDir, "manifest.json");
   let manifest = null;
+  assertNotLink(manifestPath);
   if (existsSync(manifestPath)) {
-    try { manifest = JSON.parse(readFileSync(manifestPath, "utf8")); } catch { manifest = null; }
+    try { manifest = JSON.parse(readRegular(manifestPath).toString("utf8")); } catch { manifest = null; }
   }
   if (!manifest || manifest.catalog?.sha256 !== catalog.sha256) manifest = null;
   if (manifest) {
