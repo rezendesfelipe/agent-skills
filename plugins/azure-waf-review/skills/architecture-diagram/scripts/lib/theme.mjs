@@ -67,3 +67,20 @@ export function themeProblems(t) {
   }
   return out;
 }
+
+// Light paper palette for the Azure architecture views. A category is a
+// service family, never a severity, deployment stage or inferred traffic path.
+export const PAPER = Object.freeze({
+  ...THEME, background: "#ffffff", surface: "#f6f9ff", surface2: "#f2f4f7",
+  text: "#14243b", textSecondary: "#384b64", border: "#8a94a6", accent: "#2457b8",
+  accents: ["#2457b8", "#426695", "#1e7f3e", "#2e9e9e"],
+});
+export const FAMILIES = {
+  network: ["#eef4ff", "#9db8f2", "Rede", "Network"],
+  compute: ["#e7f6ec", "#8bcb9f", "Computação", "Compute"],
+  data: ["#f3eeff", "#b9a6f0", "Dados", "Data"],
+  security: ["#fdecec", "#eba3a3", "Segurança", "Security"],
+  operations: ["#e6f6f6", "#2e9e9e", "Operações", "Operations"],
+  other: ["#f2f4f7", "#b8c0cc", "Outros", "Other"],
+};
+export const PAPER_COLORS = new Set([...PALETTE, ...Object.values(PAPER).flat(), ...Object.values(FAMILIES).flat()].filter((s) => s.startsWith("#")));

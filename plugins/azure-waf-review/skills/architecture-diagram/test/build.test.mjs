@@ -213,3 +213,29 @@ test("one remaining L2 slot goes to the next ranked leaf when a new pair cannot 
   assert.equal(cells.filter((c) => isNode(c) && /^vnet-/.test(c.value)).length, 6);
   assert.equal(cells.filter((c) => isNode(c) && /^res-/.test(c.value)).length, 1);
 });
+
+test("Azure paper overview groups resources and preserves all detail rows that fit", async () => {
+  const { buildDiagram, checkDiagram, parseXml } = await mods();
+  const t = bigTopology({ subs: 2, rgs: 2, perRg: 15 });
+  t.source = { kind: "azure-waf-review", fixtures: true };
+  const { xml } = buildDiagram(t, { lang: "pt-BR" });
+  assert.deepEqual(checkDiagram(xml), []);
+  const [overview, first] = pagesOf(xml, parseXml);
+  assert.match(xml, /Visão geral da arquitetura/);
+  assert.match(xml, /background="#ffffff"/);
+  assert.equal(cellsOf(overview).filter((c) => c.edge).length, 2);
+  assert.equal(cellsOf(first).filter((c) => c.value?.startsWith("res-")).length, 30);
+  assert.equal(cellsOf(first).filter(isMore).length, 0);
+  t.nodes.reverse();
+  assert.equal(buildDiagram(t, { lang: "pt-BR" }).xml, xml);
+});
+
+test("Azure paper layout respects caps and keeps the original tree for large estates", async () => {
+  const { buildDiagram, checkDiagram } = await mods();
+  const t = bigTopology();
+  t.source = { kind: "azure-waf-review" };
+  const { xml, pages } = buildDiagram(t);
+  assert.deepEqual(checkDiagram(xml), []);
+  assert.ok(pages.every((p) => p.nodes <= 80 && p.edges <= 120));
+  assert.doesNotMatch(xml, /Lines show administrative scope/);
+});

@@ -2,7 +2,8 @@
 // (never by the model), ids derived from a hash of the node id, coordinates in multiples of 10, expanded edge cells, html=1 labels,
 // escaped entities and no XML comments. The same topology gives the same bytes (lists are sorted, nothing reads a clock or a random source).
 import { createHash } from "node:crypto";
-import { BADGE_COLORS, SEVERITY_BADGES, SEVERITY_ORDER, THEME, themeProblems } from "./theme.mjs";
+import { architectureLayout } from "./architecture.mjs";
+import { PAPER, BADGE_COLORS, SEVERITY_BADGES, SEVERITY_ORDER, THEME, themeProblems } from "./theme.mjs";
 import { TEXT } from "./i18n.mjs";
 import { iconFor } from "./icons.mjs";
 import { MAX_LABEL, validateTopology } from "./topology.mjs";
@@ -254,7 +255,8 @@ function chooseGroups(ctx, groups, reserve) {
   let hidden = 0, hiddenLeaves = 0;
   for (const g of ordered) {
     const leaves = [...g.leaves].sort((a, b) => (sevOf(b)?.weight ?? 0) - (sevOf(a)?.weight ?? 0) || byLabel(a, b));
-    const shown = leaves.length <= 8 ? leaves : leaves.slice(0, 7);
+    const slots = ctx.tok === PAPER && reserve === 1 ? Math.max(8, avail - used - 1 - 2 * (ordered.length - chosen.length - 1)) : 8;
+    const shown = leaves.length <= slots ? leaves : leaves.slice(0, slots - 1);
     const need = 1 + shown.length + (leaves.length > shown.length ? 1 : 0);
     if (used + need <= avail) { chosen.push({ ...g, leaves, shown, more: leaves.length - shown.length }); used += need; }
     else { hidden++; hiddenLeaves += leaves.length; }
@@ -323,7 +325,16 @@ function containersPage(ctx, level, per, name) {
     outer = page.add({ id: `n-${h10(per.id)}`, parent: "1", x: 20, y: 70, w: 100, h: 100, label: cut(per.label), style: ctx.st.container, attrs: { kind: per.kind, ...(ctx.opts.armIds && per.attributes?.armId ? { tooltip: per.attributes.armId } : {}) } });
     parentId = outer.id; ox = 20; oy = 40; availW = SHELF_W - 40;
   }
-  const size = groupLayout(ctx, page, chosen, parentId, ox, oy, availW);
+  const detail = ctx.tok === PAPER && per?.kind === "subscription" && level.groupKind === "resourceGroup";
+  const arch = detail && architectureLayout(ctx, page, { cut, nodeCell, edgeCells, moreCell });
+  if (detail) {
+    arch.heading(cut(per.label, 45) + "   |   Azure", ctx.opts.lang === "pt-BR" ? "Serviços por grupo de recursos" : "Services by resource group");
+    outer.label = ctx.opts.lang === "pt-BR" ? "Grupos de recursos" : "Resource groups";
+    outer.y = 100;
+    outer.style = ctx.st.container.replace("startSize=30", "startSize=40;align=left;spacingLeft=12");
+    oy = 60;
+  }
+  const size = detail ? arch.details(chosen, parentId, ox, oy, availW) : groupLayout(ctx, page, chosen, parentId, ox, oy, availW);
   let w = size.w, h = size.h;
   if (hidden) {
     const y = oy + h + (h ? 30 : 0);
@@ -332,6 +343,7 @@ function containersPage(ctx, level, per, name) {
   }
   if (outer) { outer.w = snap(w + 40); outer.h = snap(h + 40 + 20); addBadges(ctx, page, per, outer); page.bottom = outer.y + outer.h; }
   else page.bottom = oy + h;
+  if (detail) arch.legend(page.bottom + 20);
   // the topology's own edges between leaves that are drawn
   const own = P.edges.filter((e) => ctx.cellOfNode.has(e.from) && ctx.cellOfNode.has(e.to)).map((e) => ({ ...e, sourceCell: ctx.cellOfNode.get(e.from), targetCell: ctx.cellOfNode.get(e.to) }));
   const dropped = edgeCells(ctx, page, own);
@@ -359,6 +371,7 @@ function subscriptionsOverflowPage(ctx, level, rest) {
 
 // ---------- the file ----------
 function furniture(ctx, page, title) {
+  if (page.architecture) return;
   const tx = ctx.tx;
   page.add({ id: "m-title", parent: "1", x: 20, y: 10, w: 1200, h: 40, label: cut(title), style: ctx.st.title, attrs: null });
   if (page.empty) page.add({ id: "m-note-0", parent: "1", x: 20, y: 70, w: 700, h: 30, label: cut(tx.empty), style: ctx.st.note, attrs: null });
@@ -427,7 +440,7 @@ export function untouched(text) {
 export function buildDiagram(topology, opts = {}) {
   const problems = validateTopology(topology);
   if (problems.length) throw new Error(`the topology is invalid:\n${problems.map((m) => `  - ${m}`).join("\n")}`);
-  const tokens = opts.theme ?? THEME;
+  const tokens = opts.theme ?? (topology.source?.kind === "azure-waf-review" ? PAPER : THEME);
   const tp = themeProblems(tokens);
   if (tp.length) throw new Error(`the theme is refused:\n${tp.map((m) => `  - ${m}`).join("\n")}`);
   if (opts.lang && !TEXT[opts.lang]) throw new Error(`unknown language ${opts.lang}`);
@@ -448,9 +461,24 @@ export function buildDiagram(topology, opts = {}) {
   const levels = [...topology.levels].sort((a, b) => cmp(a.id, b.id));
   for (const level of levels) {
     ctx.badgesDrawn = false;
+    if (tokens === PAPER && level.id === "L0" && level.type === "tree") {
+      const subs = topology.nodes.filter((n) => n.kind === "subscription").sort((a, b) =>
+        ctx.P.kids.get(b.id).length - ctx.P.kids.get(a.id).length || byLabel(a, b));
+      const groups = topology.nodes.filter((n) => n.kind === "resourceGroup");
+      const managers = topology.nodes.filter((n) => n.kind === "managementGroup");
+      // Keep the general tree for larger estates and deeper management hierarchies.
+      if (subs.length && subs.length + groups.length <= NODE_CAP && managers.length <= 1 &&
+          (!managers.length || subs.every((n) => n.parent === managers[0].id))) {
+        const page = new Page(`L0 · ${cut(level.title, 40)}`);
+        architectureLayout(ctx, page, { cut, nodeCell, edgeCells, moreCell }).overview(subs);
+        pages.push({ page, title: topology.title, sev: ctx.badgesDrawn });
+        continue;
+      }
+    }
     if (level.type === "tree") { pages.push({ page: treePage(ctx, level), title: topology.title, sev: ctx.badgesDrawn }); continue; }
     if (level.per) {
-      const pers = topology.nodes.filter((n) => n.kind === level.per);
+      const pers = topology.nodes.filter((n) => n.kind === level.per &&
+        !(tokens === PAPER && pages.some((p) => p.page.architecture) && n.badges?.some((b) => b.kind === "info") && !ctx.P.kids.get(n.id).length));
       const sized = pers.map((n) => ({ n, count: ctx.P.descendants(n.id).filter((d) => d.kind !== level.groupKind).length })).sort((a, b) => b.count - a.count || byLabel(a.n, b.n));
       const max = level.maxPages ?? MAX_PAGES_DEFAULT;
       const first = sized.slice(0, max);

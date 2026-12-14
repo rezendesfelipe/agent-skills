@@ -1,6 +1,8 @@
 # Design system
 
-The generator uses the design system of the repository (`CLAUDE.md`, "Design system"): dark, technical, rounded panels, a discreet cyan highlight. Nothing here is configurable from the command line.
+Generic diagrams use the design system of the repository (`CLAUDE.md`, "Design system"): dark, technical, rounded panels, a discreet cyan highlight. Nothing here is configurable from the command line.
+
+Azure WAF topologies select the light paper palette in `scripts/lib/theme.mjs`. The overview connects subscriptions to their administrative scope. Each resource group shows examples and the predominant service family by color. These links do not imply connectivity. A separate network view uses the supplied edges. Subscription pages keep names editable, pair each resource with its service type and use the available node budget before folding resources. An unreadable subscription remains visible on the overview. Large or nested management hierarchies retain the general tree layout.
 
 | Token | Value | Use |
 |-------|-------|-----|
