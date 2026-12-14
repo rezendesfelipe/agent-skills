@@ -178,9 +178,12 @@ test("severity badges: after a passing render the topology carries them (from se
   assert.ok(readJson(join(p.runDir, "topology.json")).nodes.every((n) => !(n.badges ?? []).some((b) => b.kind === "severity")));
 });
 
-test("docs-generator check passes on the pt-BR report of this pipeline (skipped with the install hint when docs-generator has no dependencies)", { skip }, (t) => {
+const requireContract = process.env.AZURE_WAF_REQUIRE_CONTRACT === "1";
+test("docs-generator check passes on the pt-BR report of this pipeline (skipped with the install hint when docs-generator has no dependencies)", { skip: requireContract ? false : skip }, (t) => {
+  if (requireContract) assert.ok(!skip, String(skip));
   const root = repoRoot();
   const DOCS = join(root, "plugins", "docs-generator", "skills", "docs-generator");
+  if (requireContract) assert.ok(existsSync(join(DOCS, "node_modules", "yaml")), "docs-generator dependencies are required");
   if (!existsSync(join(DOCS, "node_modules", "yaml"))) return t.skip("docs-generator dependencies are not installed (run npm ci in plugins/docs-generator/skills/docs-generator)");
   const p = pipeline();
   assert.equal(p.render.code, 0, p.render.out);

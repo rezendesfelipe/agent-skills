@@ -119,6 +119,12 @@ jobs:
           echo "Skipped tests: ${skipped:-unknown}"
           test "${skipped:-unknown}" = "0"
 
+      - name: Check the Azure WAF Portuguese report with docs-generator
+        working-directory: plugins/azure-waf-review/skills/azure-waf-review
+        env:
+          AZURE_WAF_REQUIRE_CONTRACT: "1"
+        run: node --test --test-name-pattern="docs-generator check passes" test/pipeline-ptbr.test.mjs
+
   # Engine tests of the azure-waf-review skill (OpenSpec change add-azure-waf-review-agent), on Linux and Windows.
   # The engine lives in plugins/azure-waf-review/skills/azure-waf-review/ (it moved from incubating/ in PR 2+3). No install, no network, no credential.
   # A new job with its own name: it is not a required check and no required context is renamed.
