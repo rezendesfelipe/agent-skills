@@ -1,25 +1,21 @@
-// Platform rules: the `az` launcher inside WSL and on Windows, constant arguments for a Windows shell, the run folder base.
+// Platform rules: production Azure CLI launchers and the run folder base.
 import { accessSync, constants as fsConstants, realpathSync, statSync } from "node:fs";
 import { homedir, release } from "node:os";
 import path from "node:path";
 
 export const isWsl = ({ env = process.env, rel = release() } = {}) => Boolean(env.WSL_DISTRO_NAME) || /microsoft/i.test(rel);
 
-/** Which `az` may be started. Inside WSL a Windows launcher (/mnt/..., .exe, .cmd) is refused unless the user types an acknowledgment. */
+export const WINDOWS_REFUSAL = "native Windows is not supported for production audits. Use WSL Ubuntu with the Azure CLI installed inside the Linux distro.";
+
+/** Production requires a direct launcher. Windows launchers are also refused inside WSL. */
 export function classifyAzPath(p, { wsl = false, platform = process.platform } = {}) {
   const lower = String(p).toLowerCase();
   const windowsLauncher = /\.(exe|cmd|bat)$/.test(lower);
-  if (platform === "win32") return { ok: true, needsShell: /\.(cmd|bat)$/.test(lower), reason: null };
+  if (platform === "win32") return { ok: false, reason: WINDOWS_REFUSAL };
   if (wsl && (lower.startsWith("/mnt/") || windowsLauncher))
-    return { ok: false, needsShell: false, reason: `a Windows executable inside WSL (${p}); install the Azure CLI inside the Linux distro` };
-  if (windowsLauncher) return { ok: false, needsShell: false, reason: `${p} is not a launcher on this platform` };
-  return { ok: true, needsShell: false, reason: null };
-}
-
-/** The Windows launcher is started through a shell, so only constant, plain arguments may reach it. */
-export function quoteWinArg(a) {
-  if (typeof a !== "string" || !/^[A-Za-z0-9_@:.\\/=,+~ -]*$/.test(a)) throw new Error(`argument ${JSON.stringify(a)} is not constant and plain; refused before it reaches a shell`);
-  return /\s/.test(a) ? `"${a}"` : a;
+    return { ok: false, reason: `a Windows executable inside WSL (${p}); install the Azure CLI inside the Linux distro` };
+  if (windowsLauncher) return { ok: false, reason: `${p} is not a launcher on this platform` };
+  return { ok: true, reason: null };
 }
 
 const SYNCED = [/^onedrive(\b|\s-)/i, /^dropbox\b/i, /^google drive\b/i, /^icloud ?drive\b/i, /^sharepoint\b/i];

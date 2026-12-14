@@ -13,7 +13,7 @@ import { isAllowedAzVector } from "./azread.mjs";
 import { sealCheck } from "./seal.mjs";
 import { loadCatalog } from "./catalog.mjs";
 import { kqlProblems } from "./kql.mjs";
-import { classifyAzPath, isolatedProfileProblem, runBaseProblem } from "./platform.mjs";
+import { WINDOWS_REFUSAL, classifyAzPath, isolatedProfileProblem, runBaseProblem } from "./platform.mjs";
 import { GUID_RE, UsageError, canonicalSha, checkRunId, readRegular, sha256, writeFileAtomic, writeJsonFile } from "./util.mjs";
 
 export const STAGES = ["nonprod", "prod", "root-mg"];
@@ -327,7 +327,7 @@ export async function runConsent({ args, transport, io, cwd, env = process.env, 
   if (existsSync(join(runDir, "consent.json")) || existsSync(join(runDir, "run.json"))) return refuse(1, "exists", `${runDir} already has a consent.json or run.json; consent never overwrites. Choose another --run-id.`);
 
   // the platform, before any read
-  if (platform === "win32") return refuse(1, "platform-windows", "native Windows is not supported by the production transport in this build (it fails closed); run the audit inside WSL Ubuntu with the Azure CLI installed there (manual test M-10 covers native Windows)");
+  if (platform === "win32") return refuse(1, "platform-windows", WINDOWS_REFUSAL);
   if (typeof azPath !== "string" || !azPath) return refuse(2, "no-az", "az was not found on PATH (an absolute PATH entry is needed); install the Azure CLI inside this Linux distro");
   const az = classifyAzPath(azPath, { wsl, platform });
   if (!az.ok || /\.(exe|cmd|bat)$/i.test(String(azPath))) return refuse(1, "az-windows-launcher", `the az launcher is refused: ${az.reason ?? `${azPath} is a Windows launcher`}. Install the Azure CLI inside the Linux distro.`);

@@ -323,12 +323,12 @@ The eight workarounds:
 
 ### Platform: WSL (decision Q8)
 
-The user works on Windows **and** on Ubuntu under WSL. The **main test platform is Ubuntu on WSL**: `az` is a real Linux binary and the engines never need a shell to start `az.cmd`. Native Windows is secondary (manual test M-10). Facts below were **relayed by the integrator from https://learn.microsoft.com/windows/wsl/wsl-config; this author did not re-read that page**:
+The user works on Windows **and** on Ubuntu under WSL. The **main test platform is Ubuntu on WSL**: `az` is a real Linux binary and the engines never need a shell to start `az.cmd`. **Decision for task 1.19.** Keep native Windows production collection disabled. The Windows batch launcher needs a command interpreter, and no supported direct launcher has been verified to preserve the Resource Graph URL and body path. Do not infer a bundled Python path. The transport uses a direct argument vector with `shell: false`. M-10 checks refusal only. Reconsider support after verifying a direct launcher on Windows. Facts below were **relayed by the integrator from https://learn.microsoft.com/windows/wsl/wsl-config; this author did not re-read that page**:
 
 - By default WSL appends the Windows `PATH` (`[interop] appendWindowsPath=true`) and runs Windows processes (`[interop] enabled=true`), so `az` may resolve to the Windows `az.cmd` (another login and shell); and `[automount] enabled=true` mounts `C:\` at `/mnt/c`.
 - For the audit, `/etc/wsl.conf` should contain `[interop] enabled=false`, `appendWindowsPath=false` and `[automount] enabled=false`, with the **Azure CLI installed inside Ubuntu** and, preferably, a **separate distro used only for the audit** (the setting breaks `explorer.exe` and `code .` in that distro). Changes apply only after the distro restarts (about 8 seconds; `wsl --terminate` or `wsl --shutdown`).
 - The commands that create the separate distro (`wsl --export` and `wsl --import`) and the way to install the Azure CLI in Ubuntu were **not verified**: the manual test says "check the documentation".
-- Engine behavior: `consent` resolves `az` on `PATH` and **refuses** a path under `/mnt/` or ending in `.exe` or `.cmd` when it runs inside WSL, unless the user types an acknowledgment that is recorded; it prints the path in the consent screen. It never sets or reads a Windows profile.
+- Engine behavior: `consent` resolves `az` on `PATH` and **refuses** a path under `/mnt/` or ending in `.exe`, `.cmd` or `.bat` inside WSL. No acknowledgment overrides this refusal. It never sets or reads a Windows profile.
 
 ### Decision 9. The diagram skill
 

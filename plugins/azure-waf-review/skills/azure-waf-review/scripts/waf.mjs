@@ -16,7 +16,7 @@ import { capCheckAndWrite } from "./lib/capcheck.mjs";
 import { drawioFiles, pillarCounters, renderFinalMessage } from "./lib/finalmessage.mjs";
 import { BudgetSpent, ENGINE_VERSION, runCollect } from "./lib/collect.mjs";
 import { readConsent, runConsent } from "./lib/consent.mjs";
-import { isWsl, isolatedProfileProblem, resolveAz, classifyAzPath, runBaseProblem } from "./lib/platform.mjs";
+import { isWsl, isolatedProfileProblem, resolveAz, WINDOWS_REFUSAL, classifyAzPath, runBaseProblem } from "./lib/platform.mjs";
 import { purgeRun } from "./lib/purge.mjs";
 import { runRender } from "./lib/renderwrap.mjs";
 import { reverifyCheck } from "./lib/reverify.mjs";
@@ -141,13 +141,13 @@ const safeReal = (p) => { try { return realpathSync(p); } catch { return resolve
 /**
  * Everything a production command (plan, collect, reverify) checks before it asks Azure for anything, against what the USER consented to:
  * the consent file is valid, the `az` on PATH is the consented one (a PATH an agent changed cannot swap it), the profile is the consented,
- * isolated one, the folder is acceptable, and the login is still the consented tenant and identity type. Not verified: native Windows.
+ * isolated one, the folder is acceptable, and the login is still the consented tenant and identity type. Native Windows is unsupported.
  */
 async function productionContext(runDir, runId) {
   const rc = readConsent(runDir, runId);
   if (rc.problems.length) throw new Refusal(`no valid consent for run ${runId}:\n${rc.problems.map((m) => `  - ${m}`).join("\n")}\nA real tenant needs a consent.json that the USER produced: ask them to run, in their own terminal, \`node scripts/waf.mjs consent --run-id ${runId} --stage <nonprod|prod|root-mg> --expected-subs <n> ...\`. The agent cannot answer for them.`);
   const c = rc.consent;
-  if (process.platform === "win32") throw new Refusal("native Windows is not supported by the production transport in this build (it fails closed; manual test M-10). Use WSL Ubuntu.");
+  if (process.platform === "win32") throw new Refusal(WINDOWS_REFUSAL);
   const found = resolveAz({ pathEnv: process.env.PATH });
   if (!found) throw new Refusal("az was not found on PATH (an absolute PATH entry is needed); install the Azure CLI inside this Linux distro", 2);
   if (safeReal(found) !== safeReal(c.az.path)) throw new Refusal(`the az on PATH (${found}) is not the one the consent recorded (${c.az.path}); ask the user to run consent again if the az changed`);

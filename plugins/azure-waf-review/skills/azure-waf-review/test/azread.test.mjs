@@ -5,7 +5,7 @@ import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { AZ_READ_VECTORS, ALLOWED_ENV, azArgs, childEnv, isAllowedAzVector, isAllowedGraphUrl, isAllowedMonitorUrl, isAllowedUrl } from "../scripts/lib/azread.mjs";
-import { classifyAzPath, quoteWinArg, runBaseProblem } from "../scripts/lib/platform.mjs";
+import { classifyAzPath, runBaseProblem } from "../scripts/lib/platform.mjs";
 import { classifyAzError, createAzTransport } from "../scripts/lib/transport.mjs";
 import { tmp } from "./helpers.mjs";
 
@@ -76,16 +76,32 @@ test("platform: az path rules inside WSL and on Windows", () => {
   assert.equal(classifyAzPath("/usr/bin/az", wsl).ok, true);
   for (const p of ["/mnt/c/Program Files/Microsoft SDKs/Azure/CLI2/wbin/az.cmd", "/mnt/c/x/az.exe", "/usr/bin/az.cmd", "/opt/az.EXE"]) assert.equal(classifyAzPath(p, wsl).ok, false, p);
   assert.equal(classifyAzPath("/mnt/c/x/az.cmd", { wsl: false, platform: "linux" }).ok, false, "a .cmd is not a Linux launcher");
-  const win = classifyAzPath("C:\\Program Files\\Microsoft SDKs\\Azure\\CLI2\\wbin\\az.cmd", { wsl: false, platform: "win32" });
-  assert.equal(win.ok, true);
-  assert.equal(win.needsShell, true);
-  assert.equal(classifyAzPath("/usr/bin/az", wsl).needsShell, false);
 });
 
-test("platform: constant arguments only reach a Windows shell", () => {
-  assert.equal(quoteWinArg("account"), "account");
-  assert.equal(quoteWinArg("@C:\\Temp\\body.json"), "@C:\\Temp\\body.json");
-  for (const bad of ["a&b", "a|b", "a^b", "a%PATH%", 'a"b', "a\nb", "a;b", "a>b", "a<b", "a`b", "a$(b)"]) assert.throws(() => quoteWinArg(bad), /constant/, bad);
+test("native Windows refuses every production launcher before starting a process", () => {
+  for (const azPath of ["az", "az.exe", "az.bat", "C:\\Program Files\\Azure CLI\\az.cmd"]) {
+    const platform = "win32";
+    const result = classifyAzPath(azPath, { platform });
+    assert.equal(result.ok, false, azPath);
+    assert.match(result.reason, /WSL Ubuntu/);
+    assert.throws(() => createAzTransport({ azPath, platform }), /native Windows/);
+  }
+});
+
+test("WSL uses a Linux launcher without a shell and refuses Windows launchers", async () => {
+  const options = { platform: "linux", wsl: true };
+  for (const azPath of ["/mnt/c/az", "/opt/az.CMD", "/opt/az.exe", "/opt/az.bat"])
+    assert.throws(() => createAzTransport({ ...options, azPath }), /Windows executable/);
+  const calls = [];
+  const transport = createAzTransport({ ...options, azPath: "/opt/azure cli/az", spawnFile(file, args, opts, done) {
+    calls.push({ file, args, shell: opts.shell });
+    done(null, '{"data":[]}', "");
+  } });
+  await transport.resourceGraph({ query: "resources | project id" });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].file, "/opt/azure cli/az");
+  assert.equal(calls[0].shell, false);
+  assert.equal(calls[0].args[4], "https://management.azure.com/providers/Microsoft.ResourceGraph/resources?api-version=2022-10-01");
 });
 
 test("platform: waf-review/ under /mnt or a synced folder needs an acknowledgment", () => {
@@ -96,7 +112,7 @@ test("platform: waf-review/ under /mnt or a synced folder needs an acknowledgmen
   assert.equal(runBaseProblem("C:\\Users\\x\\work\\waf-review", { platform: "win32" }), null);
 });
 
-// ---- the production transport against a stub executable (POSIX only: a Windows launcher needs a shell, manual test M-10) ----
+// ---- the production transport against a stub executable (POSIX only: native Windows production is unsupported) ----
 const posix = process.platform !== "win32";
 function stub(script) {
   const dir = tmp("waf-az-");
@@ -106,7 +122,7 @@ function stub(script) {
   return { azPath: f, log: join(dir, "log.json"), dir };
 }
 
-test("transport: Resource Graph goes through az rest with constant arguments and a body file", { skip: !posix && "a Windows launcher needs a shell (M-10)" }, async () => {
+test("transport: Resource Graph goes through az rest with constant arguments and a body file", { skip: !posix && "the stub is a POSIX executable" }, async () => {
   const dir = tmp("waf-az-");
   const logPath = join(dir, "log.json");
   const s = stub(`const fs=require("fs");const a=process.argv.slice(2);const body=a.find(x=>x.startsWith("@"));

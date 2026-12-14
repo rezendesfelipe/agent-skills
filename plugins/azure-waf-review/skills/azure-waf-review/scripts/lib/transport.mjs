@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ARG_PATH, MGMT_HOST, azArgs, childEnv, isAllowedAzVector, isAllowedGraphUrl, isAllowedMonitorUrl, isAllowedUrl } from "./azread.mjs";
 import { kqlProblems } from "./kql.mjs";
-import { classifyAzPath, quoteWinArg } from "./platform.mjs";
+import { classifyAzPath } from "./platform.mjs";
 
 const ARG_URL = `https://${MGMT_HOST}${ARG_PATH}?api-version=2022-10-01`;
 
@@ -33,9 +33,8 @@ export function createAzTransport({ azPath = "az", parentEnv = process.env, time
   const start = (args, { timeoutMs }) =>
     new Promise((resolve) => {
       const done = (err, stdout, stderr) => resolve({ code: err ? (typeof err.code === "number" ? err.code : 1) : 0, stdout: String(stdout ?? ""), stderr: String(stderr ?? ""), timedOut: Boolean(err && err.killed && err.signal) });
-      const opts = { env, timeout: timeoutMs, killSignal: "SIGKILL", maxBuffer: 256 * 1024 * 1024, windowsHide: true };
-      if (path.needsShell) spawnFile([quoteWinArg(azPath), ...args.map(quoteWinArg)].join(" "), [], { ...opts, shell: true }, done);
-      else spawnFile(azPath, args, opts, done);
+      const opts = { env, timeout: timeoutMs, killSignal: "SIGKILL", maxBuffer: 256 * 1024 * 1024, shell: false };
+      spawnFile(azPath, args, opts, done);
     });
 
   async function call(args, ctx, timeoutMs = timeoutSec * 1000 + 15_000) {

@@ -50,6 +50,7 @@ Change `add-prompt-examples` (OpenSpec; pull request #29) is also in this sectio
 
 ### Fixed
 
+- **Azure WAF on Windows.** The production transport now enforces the same native Windows refusal as consent. Use the Linux Azure CLI inside WSL Ubuntu. The transport never starts a shell.
 - **Azure WAF report recovery.** If updating the assessment state fails, rendering restores the previous report or removes a failed first report. If rollback fails, the error identifies the retained recovery directory.
 - **Azure WAF consent.** Previous stages now require a valid evidence seal. If the newest run fails verification, consent looks for an older valid run of that stage before requesting a skip confirmation.
 - **Azure WAF evidence files.** The engine checks parent directories for symbolic links before writing. Collection and seal verification reject hard-linked evidence parts, even if the stored hash matches. Keep the run directory private to avoid concurrent path changes.

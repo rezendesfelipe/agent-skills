@@ -16,7 +16,7 @@ Prepare first: a dedicated identity with Reader and Security Reader only (tempor
 | M-7 | Review the report: pick 5 findings, open the cited JSONL line, check against the portal | the cited ARM id shows the stated setting | "5 of 5 agree" |
 | M-8 | Only if you opt into the Azure MCP, in non-production: list the tools of the pinned stable version (needs Node 22) | no create, update or delete tool; elicitation still on | tool names only |
 | M-9 | Same condition: the server is listed, the agent lists subscriptions through it; try a tool outside your exact list and a call with the authentication method set to `key` | the tool names match; the guard denies both | the pattern and yes or no |
-| M-10 | Native Windows: repeat M-3 on stage 1 (today the engine refuses native Windows; it is fail-closed) | whether `az` can be started without a shell with the Resource Graph URL intact | yes or no and the error class |
+| M-10 | On native Windows, from the skill folder, run `node --test --test-name-pattern="native Windows" test/azread.test.mjs test/consent.test.mjs` without signing in | Both refusal tests pass. No Azure CLI process starts. Native production collection is unsupported. | OS, Node version and pass/fail counts only |
 | M-11 | Live attacks in the audit distro: edit `scope.root` of `assessment.json` to another folder and run `waf.mjs render`; temporarily rename the guard script and run any Bash call  | `seal-check` refuses; the hook failure mode blocks and you can recover | the message class and yes or no |
 | M-12 | After each run remove the audit distro's `~/.claude/projects` transcripts and the run folder when no longer needed | the folders are gone | yes or no |
 
