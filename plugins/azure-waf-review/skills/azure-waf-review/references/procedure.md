@@ -51,3 +51,19 @@ Because `assess.mjs init` never overwrites an existing `assessment.json` and `co
 1. Back up `waf-review/<run-id>` (for example to `waf-review/<run-id>-v1`), then delete `run.json`, `assessment.json`, `inventory.json`, `state.json`, `severity-summary.json`, and `report/` inside `waf-review/<run-id>/` (keep `consent.json` and `collected/`).
 2. Run `plan --run-id <id>` (reuses `consent.json` and writes a new `run.json` with the current `catalog.sha256`), then `collect --run <id>`, `seal-check --run <id>`, `coverage --run <id> --lang pt-BR`, `questionnaire --run <id>`, `map --run <id> --lang pt-BR`, and `topology --run <id>` (for `findings`, `--mode dependencies`, and `--mode iam`).
 3. Re-run `assess.mjs` (`init`, `inventory`, merge `map.json` + valid prior notes, `verify`, `classify`, `check`), `waf.mjs render --run <id>`, and after human approval (`review --approve`), re-render PDF/DOCX through `docs-generator`.
+
+## Consent inside Claude Code
+
+This opt-in local stdio adapter uses MCP form elicitation in the main conversation. It does not enable the Azure MCP server or give the reviewer another tool. Use a trusted interactive client with no automated elicitation answers. A local client can impersonate a human, just as another process can operate a pseudo-terminal. The consent screen includes real subscription names and IDs, role scopes and local paths even in strict mode. Check the client's history and logging policies. Never enter credentials into a form.
+
+After signing into an isolated Azure CLI profile, register once in your audit directory. Keep that profile exported when starting Claude Code. The server checks the directory against the registration path.
+
+```bash
+cd ~/waf-homologacao
+WAF="$HOME/agent-skills/plugins/azure-waf-review/skills/azure-waf-review"
+claude mcp add --transport stdio --scope local waf-consent -- node "$WAF/scripts/claude-consent.mjs" "$PWD"
+```
+
+Start Claude Code with the review and assessment plugins in this same directory. In `/mcp`, check that `waf-consent` is connected. Ask the main conversation to call `mcp__waf-consent__request_consent` with no arguments. Only after success, delegate the returned run ID to the reviewer. Cancel if the complete consent text is unavailable or any tenant or count differs. Do not supply answers as chat messages. A client without form support is refused. To remove the local registration, run `claude mcp remove waf-consent --scope local`.
+
+The user enters a new run ID, stage (prod or nonprod) and literal case-insensitive name filter. Only matching subscriptions in the active tenant are selected. A disabled match blocks that run. The next form shows the tenant suffix, match count and number of other matching tenants visible in the profile. Check the expected count independently. Additional tenants require separate sign-ins and runs. The existing consent engine checks Resource Graph and roles and requests each exact confirmation. The tool result contains only the run ID, stage, counts and redaction mode. The CLI remains available for root management groups. The live Claude Code UI remains to be verified.
