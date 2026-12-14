@@ -87,3 +87,12 @@ test("the severity message says that totals match and that badges per node are n
   assert.match(r.out, /per-node badges are not verified individually/i);
   assert.ok(!/matches by/.test(r.out));
 });
+
+test("edited labels reject markup and independently flag off-palette inline colors", async () => {
+  const xml = await XML();
+  for (const tag of ["font color=#123456", "table bgcolor=#123456", "svg style=&quot;fill:#123456&quot;"]) {
+    const edited = xml.replace(/label="[^"]*"/, `label="&lt;${tag}&gt;edited"`);
+    await refused(edited, /markup/);
+    await refused(edited, /#123456.*palette/);
+  }
+});

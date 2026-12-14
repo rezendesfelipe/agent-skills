@@ -104,7 +104,7 @@ export function checkDiagram(text, { armIds = false, edited = false } = {}) {
           if (lv[key] === undefined) continue;
           if (hasMarkup(lv[key])) p.push(`${c.id}: the ${key} holds markup (a tag, or the entity of one): data is written as text, so a hand-edited tag is refused`);
           if (key !== "tooltip") for (const line of visibleLines(lv[key])) if ([...line].length > MAX_LABEL) p.push(`${c.id}: label of ${[...line].length} characters is over the limit of ${MAX_LABEL}`);
-          for (const m of String(lv[key]).matchAll(/(?:color|background-color)\s*:\s*(#[0-9a-fA-F]{3,8})/g)) if (!PALETTE.has(m[1].toLowerCase())) p.push(`${c.id}: color ${m[1]} in the ${key} is not in the design-system palette`);
+          for (const m of String(lv[key]).matchAll(/\b(?:color|background-color|bgcolor|fill|stroke)\s*[:=]\s*["']?(#[0-9a-f]{3,8})/gi)) if (!PALETTE.has(m[1].toLowerCase())) p.push(`${c.id}: color ${m[1]} in the ${key} is not in the design-system palette`);
         }
         for (const [k, v] of Object.entries(lv)) if (!["id", "style", "parent", "source", "target", "vertex", "edge", "relative"].includes(k)) scanValues(p, c.id, [[k === "value" ? "value" : k, v]], armIds);
         // style: palette, fonts, images
