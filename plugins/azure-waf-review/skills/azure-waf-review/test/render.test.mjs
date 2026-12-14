@@ -2,7 +2,8 @@
 // arguments, seal-check again), `assessment.json` required, the summaries sealed, TOCTOU between the gates and the renderer, a forged
 // assess.mjs. Written before the implementation. The renderer is the REAL assess.mjs of assessment-report.
 import assert from "node:assert/strict";
-import { appendFileSync, cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import fs, { appendFileSync, cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -277,3 +278,52 @@ test("the report is installed by rename: no temporary folder is left in the run 
   assert.ok(!existsSync(join(runDir, "report", "stale.md")));
   assert.deepEqual(readdirSync(runDir).filter((n) => /^\.report|\.render|\.tmp/.test(n)), []);
 });
+
+for (const scenario of ["previous report", "first render", "restore failure"]) {
+  const existing = scenario !== "first render";
+  test(`failed state rename protects the previous state and report (${scenario})`, { skip }, async (t) => {
+    const { runDir } = assessedRun({});
+    const report = reportDir(runDir);
+    const state = join(runDir, ".state", "run.json");
+    const before = readFileSync(state);
+    if (existing) {
+      mkdirSync(report);
+      writeFileSync(join(report, "previous.md"), "previous report");
+    }
+    // Fail only the final atomic replacement, after the report has been installed.
+    const rename = fs.renameSync;
+    let installed = false;
+    const fault = t.mock.method(fs, "renameSync", (from, to) => {
+      if (scenario === "restore failure" && to === report && installed) throw new Error("injected restore failure");
+      if (to !== state) return rename(from, to);
+      installed = existsSync(join(report, "report.md"));
+      throw new Error("injected state rename failure");
+    });
+    syncBuiltinESMExports();
+    try {
+      const result = await libRender(runDir, {});
+      assert.equal(result.ok, false);
+      assert.match(result.problems.join(" "), /injected state rename failure/);
+      if (scenario === "restore failure") assert.match(result.problems.join(" "), /Rollback failed: injected restore failure/);
+    } finally {
+      fault.mock.restore();
+      syncBuiltinESMExports();
+    }
+    assert.ok(installed);
+    assert.deepEqual(readFileSync(state), before);
+    if (scenario === "restore failure") {
+      const recovery = readdirSync(runDir).filter((n) => n.startsWith(".report-"));
+      assert.equal(recovery.length, 1);
+      assert.equal(readFileSync(join(runDir, recovery[0], "previous", "previous.md"), "utf8"), "previous report");
+      assert.ok(!existsSync(report));
+      return;
+    }
+    assert.equal(existsSync(report), existing);
+    if (existing) {
+      assert.deepEqual(readdirSync(report), ["previous.md"]);
+      assert.equal(readFileSync(join(report, "previous.md"), "utf8"), "previous report");
+    }
+    assert.deepEqual(readdirSync(runDir).filter((n) => n.startsWith(".report-")), []);
+    assert.deepEqual(readdirSync(join(runDir, ".state")).filter((n) => n.startsWith("run.json.tmp-")), []);
+  });
+}

@@ -7,7 +7,7 @@
 // A change in the window is refused and nothing is installed. A change that is undone before the second check cannot affect the report
 // (it came from the snapshot) and is not detected; that is by design.
 import { existsSync, lstatSync, readFileSync } from "node:fs";
-import { copyReport, makeDirectory, makeTempDirectory, moveFile, moveOldReport, removeEntry, setPermissions, writeNew } from "./run-files.mjs";
+import { copyReport, makeDirectory, makeTempDirectory, moveFile, moveReportEntry, removeEntry, setPermissions, writeNew } from "./run-files.mjs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join, sep } from "node:path";
@@ -98,19 +98,37 @@ export async function runRender({ runDir, catalog, hooks = {}, now = () => new D
     if (!existsSync(join(staging, "report", "report.md"))) problems.push("assess.mjs render did not produce report/report.md");
     if (problems.length) return { ok: false, code: 1, problems, output, trace };
 
-    // install by rename: copy next to the target, then swap. An old report (or a link in its place) is removed as it is, never written through.
-    const fresh = makeTempDirectory(join(runDir, ".report-new-"));
-    const old = join(runDir, `.report-old-${process.pid}`);
+    // Keep both reports on the same filesystem until the atomic state rename commits.
+    const report = join(runDir, "report");
+    const swap = makeTempDirectory(join(runDir, ".report-new-"));
+    const next = join(swap, "report");
+    const backup = join(swap, "previous");
+    let saved = false, installed = false, preserve = false;
     try {
-      copyReport(join(staging, "report"), join(fresh, "report"));
-      if (kind(join(runDir, "report")) !== null) moveOldReport(runDir, old);
-      moveFile(join(fresh, "report"), join(runDir, "report"));
+      const nextState = readFileSync(join(staging, ".state", "run.json"));
+      copyReport(join(staging, "report"), next);
+      if (kind(report) !== null) {
+        moveReportEntry(report, backup);
+        saved = true;
+      }
+      moveFile(next, report);
+      installed = true;
+      if (kind(statePath) !== "file" || fileSha(statePath) !== sha256(stateBytes))
+        throw new Error(".state/run.json changed during installation");
+      writeFileAtomic(statePath, nextState);
+    } catch (error) {
+      try {
+        if (installed) moveFile(report, next);
+        if (saved) moveReportEntry(backup, report);
+      } catch (rollbackError) {
+        preserve = true;
+        return fail(`Report installation failed: ${error.message}`,
+          `Rollback failed: ${rollbackError.message}. Recovery files retained in ${swap}.`);
+      }
+      return fail(`Report installation failed: ${error.message}. No new report was kept.`);
     } finally {
-      removeEntry(fresh, { recursive: true, force: true });
-      removeEntry(old, { recursive: true, force: true });
+      if (!preserve) removeEntry(swap, { recursive: true, force: true });
     }
-    if (kind(statePath) !== "file") return { ok: false, code: 1, problems: [".state/run.json is no longer a regular file: the new state was not written"], output, trace };
-    writeFileAtomic(statePath, readFileSync(join(staging, ".state", "run.json")));
     return { ok: true, code: 0, problems: [], output, trace };
   } finally {
     removeEntry(staging, { recursive: true, force: true });

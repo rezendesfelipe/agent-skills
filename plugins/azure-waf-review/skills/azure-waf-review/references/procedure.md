@@ -32,6 +32,8 @@ The finding text carries the check, the query hash, the time, the part and the c
 
 `collect`, `map --lang pt-BR`, `questionnaire`, `coverage --lang pt-BR`, `assess.mjs init --scope-file references/scope.azure-waf.pt-BR.json` (it registers the framework `azure-waf` with a version label, the read date and the URL), `inventory`, merge, `verify --catalog azure-waf=catalog/azure-waf-controls.json` (a control id that is not in the list of 59 ids fails the mapping), `classify`, `check`, `waf.mjs topology [--mode findings|dependencies|iam] --lang pt-BR` (writes `topology.json`, `topology-dependencies.json`, or `topology-iam.json` for `architecture-diagram`), then `waf.mjs render`. The report is stamped "not human reviewed"; the user approves in the main conversation (`review --approve`), never the agent.
 
+If installation fails before the state update commits, the renderer restores the previous report or removes the first report. If restoration also fails, stop and inspect the recovery directory named in the error. Its `previous` entry holds the old report when one existed. Keep that directory private and verify the report against `.state/run.json` before resuming. An abrupt process or machine shutdown can interrupt recovery.
+
 What goes where: the first table of `coverage.md` (also `summaryTable` of `coverage.json`) into the executive `summary`; `scopeOut` into `scope.out`; `decisions` (the unanswered questions with their text) into `decisions`. They are pasted by you, so read them back against `coverage.md`.
 
 ## 5. Re-verification by the user

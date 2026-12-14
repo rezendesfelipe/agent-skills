@@ -49,10 +49,10 @@ export function moveFile(from, to) {
 }
 
 // Rename an existing report entry itself, even if it is a symlink. Never traverse it.
-export function moveOldReport(runDir, backup) {
-  assertNotLink(runDir);
-  assertNotLink(backup);
-  renameSync(resolve(runDir, "report"), backup);
+export function moveReportEntry(from, to) {
+  assertNotLink(dirname(from));
+  assertNotLink(to);
+  renameSync(from, to);
 }
 
 export function copyReport(from, to) {

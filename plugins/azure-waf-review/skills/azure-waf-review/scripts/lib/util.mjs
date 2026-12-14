@@ -40,7 +40,12 @@ export function writeFileAtomic(file, text, mode = 0o600) {
   assertNotLink(file);
   const tmp = `${file}.tmp-${randomBytes(8).toString("hex")}`;
   writeNew(tmp, text, { mode });
-  try { moveFile(tmp, file); } finally { removeEntry(tmp, { force: true }); }
+  // Successful rename consumes tmp and commits the write. No cleanup can fail after it.
+  try { moveFile(tmp, file); }
+  catch (error) {
+    removeEntry(tmp, { force: true });
+    throw error;
+  }
 }
 export { assertNotLink };
 
