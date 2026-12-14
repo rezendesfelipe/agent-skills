@@ -272,6 +272,34 @@ test("a nothing-to-evaluate check is never counted as pass", () => {
   assert.ok(runDir);
 });
 
+test("questionnaire: prompt in session, resume after unknown, finish without exposing notes", () => {
+  const { cwd, runDir } = planAndCollect({});
+  const command = ["questionnaire", "--run", "r1"];
+  const ask = () => {
+    const r = run([...command, "--json"], { cwd });
+    assert.equal(r.code, 0, r.out);
+    return JSON.parse(r.stdout);
+  };
+  const first = ask();
+  assert.equal(first.action, "ask_user");
+  assert.equal(first.remaining, first.total);
+  assert.ok(run(command, { cwd }).stdout.includes(first.pending[0].text.en));
+  const file = join(runDir, "questionnaire.answers.json");
+  const answers = [{ id: first.pending[0].id, answer: "unknown", note: "private context" }];
+  writeJson(file, { answers });
+  const next = ask();
+  assert.deepEqual(next.pending, first.pending.slice(1));
+  assert.ok(!JSON.stringify(next).includes("private context"));
+  assert.deepEqual(readJson(file), { answers });
+  answers.push(...next.pending.map(({ id }) => ({ id, answer: "partial" })));
+  writeJson(file, { answers });
+  const done = ask();
+  assert.equal(done.action, "complete");
+  assert.equal(done.remaining, 0);
+  assert.deepEqual(done.pending, []);
+  assert.deepEqual(readJson(join(runDir, "questionnaire.json")).items, first.pending);
+});
+
 test("questionnaire: pt-BR and English text, the five answers, unanswered stays visible", () => {
   const { cwd, runDir } = planAndCollect({});
   assert.equal(run(["questionnaire", "--run", "r1"], { cwd }).code, 0);

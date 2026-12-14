@@ -110,11 +110,11 @@ Dicas (pt-BR):
 ### `waf-coverage-gaps`: the coverage and the questionnaire for the practice-heavy pillars
 
 ```text en
-Show the coverage for run <id> and the questionnaire for Reliability and Operational Excellence. I will answer the items in my next message; do not fill in any answer yourself.
+Show the coverage for run <id> and the questionnaire for Reliability and Operational Excellence. Ask one question at a time in the session and wait for my reply.
 ```
 
 ```text pt-BR
-Mostre a cobertura da execução <id> e o questionário de Confiabilidade e Excelência operacional. Eu respondo os itens na próxima mensagem; não preencha nenhuma resposta por conta própria.
+Mostre a cobertura da execução <id> e o questionário de Confiabilidade e Excelência operacional. Pergunte um item por vez na sessão e aguarde minha resposta.
 ```
 
 What you get: `coverage.md` and a `questionnaire.json` with each question in both languages and the allowed answers. Answers become statements capped at "reported"; unanswered items stay listed with their question.
@@ -282,29 +282,29 @@ Dicas (pt-BR):
 ### `azure-waf-reviewer-coverage-gaps`: the coverage and the questions only you can answer
 
 ```text en
-Use the azure-waf-reviewer subagent to return the coverage of run <id> and the unanswered questionnaire items for Reliability and Operational Excellence. I will answer in my next message; do not fill in any answer yourself.
+Use the azure-waf-reviewer subagent to return the coverage of run <id> and the unanswered questionnaire items for Reliability and Operational Excellence. Ask each question in the main session and wait for me.
 ```
 
 ```text pt-BR
-Use o subagente azure-waf-reviewer para devolver a cobertura da execução <id> e os itens do questionário sem resposta de Confiabilidade e Excelência operacional. Eu respondo na próxima mensagem; não preencha nenhuma resposta por conta própria.
+Use o subagente azure-waf-reviewer para devolver a cobertura da execução <id> e os itens do questionário sem resposta de Confiabilidade e Excelência operacional. Faça cada pergunta na sessão principal e aguarde minha resposta.
 ```
 
-What you get: the coverage per pillar and the list of questionnaire items waiting, each with its question and the allowed answers. Your answers become statements capped at "reported" (Medium at most); unanswered items stay listed as not verified.
-O que você recebe: a cobertura por pilar e a lista de itens do questionário aguardando, cada um com a pergunta e as respostas permitidas. Suas respostas viram declarações limitadas a "relatado" (no máximo Médio); itens sem resposta continuam listados como não verificados.
-Real output (command: `node scripts/waf.mjs questionnaire --run demo`):
+What you get: one question at a time in the native UI or chat. The agent saves your replies and updates coverage.
+O que você recebe: uma pergunta por vez na interface de perguntas ou no chat. O agente registra suas respostas e atualiza a cobertura.
+Illustrative excerpt, not a captured run:
 
 ```text output
-questionnaire.json: 5 item(s). Answers go in questionnaire.answers.json as {"answers":[{"id":"Q-...","answer":"yes|partial|no|unknown|not-applicable","note":""}]}. The model must not infer an answer.
+questionnaire.json: 6 of 6 pending.
+Q-SE-Q-001 | Is multi-factor authentication enforced for all administrators, and is privileged access time-limited (for example PIM)?
+Ask the user in the session and wait for their reply (yes, partial, no, unknown, not-applicable). Never infer an answer.
 ```
 
 Tips (en):
-- Answer with the item id and one of the allowed answers, and say your role: it is recorded with the answer.
-- "unknown" is a valid answer and stays visible in the report as not verified.
-- Ask for the coverage again after answering, so the counts include your answers.
+- Choose Unknown to record uncertainty or Skip to leave the question open.
+- Resume the same run to answer outstanding questions.
 Dicas (pt-BR):
-- Responda com o id do item e uma das respostas permitidas, e diga o seu papel: ele fica registrado com a resposta.
-- "unknown" é uma resposta válida e continua visível no relatório como não verificado.
-- Peça a cobertura de novo depois de responder, para as contagens incluírem as suas respostas.
+- Use Não sei para registrar incerteza ou Pular para deixar a questão em aberto.
+- Retome a mesma execução para responder às perguntas restantes.
 
 ### `azure-waf-reviewer-diagram-levels`: the landscape and network diagrams from the collected data
 

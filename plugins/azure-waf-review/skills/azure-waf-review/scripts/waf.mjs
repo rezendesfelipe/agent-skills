@@ -42,7 +42,7 @@ Commands the agent may run:
                 runs the catalog checks: paging to disk in parts of at most 1 MiB, one state per check, seals collected/manifest.json
   seal-check    --run <id> [--require-assessment]   the manifest, parts, summaries, consent, catalog hash and the real path of scope.root
   coverage      --run <id> [--lang en|pt-BR] [--json]   per-pillar counts and every not-verified item (writes coverage.json and coverage.md)
-  questionnaire --run <id>          writes questionnaire.json for the checks nothing else can answer
+  questionnaire --run <id> [--json]   writes questionnaire.json and returns pending questions
   map           --run <id> [--lang en|pt-BR]   evidence entries and finding stubs for assessment-report (writes map.json)
   topology      --run <id> [--mode findings|dependencies|iam] [--lang en|pt-BR] [--title <text>] [--levels L0,L1,L2]
                 seal-check, then topology.json (or topology-dependencies.json / topology-iam.json) from the sealed data: tenant, management group,
@@ -454,7 +454,18 @@ function cmdQuestionnaire(args) {
   if (!s) return;
   const qn = buildQuestionnaire({ catalog: s.catalog, manifest: s.manifest, pillars: s.run.pillars });
   writeJsonFile(join(s.runDir, "questionnaire.json"), qn);
-  out(`questionnaire.json: ${qn.items.length} item(s). Answers go in questionnaire.answers.json as {"answers":[{"id":"Q-...","answer":"yes|partial|no|unknown|not-applicable","note":""}]}. The model must not infer an answer.`);
+  const pending = qn.items.filter(item => !s.answers?.has(item.id));
+  const total = qn.items.length;
+  const action = pending.length ? "ask_user" : "complete";
+  if (args.json) {
+    out(JSON.stringify({ runId: s.run.runId, action, total, remaining: pending.length, allowedAnswers: qn.allowedAnswers, pending }, null, 2));
+    return;
+  }
+  out(`questionnaire.json: ${pending.length} of ${total} pending.`);
+  if (pending.length) {
+    out(`${pending[0].id} | ${pending[0].text.en}`);
+    out(`Ask the user in the session and wait for their reply (${qn.allowedAnswers.join(", ")}). Never infer an answer.`);
+  }
 }
 
 function cmdMap(args) {
