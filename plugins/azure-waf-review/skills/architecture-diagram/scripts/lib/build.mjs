@@ -256,11 +256,42 @@ function chooseGroups(ctx, groups, reserve) {
     const leaves = [...g.leaves].sort((a, b) => (sevOf(b)?.weight ?? 0) - (sevOf(a)?.weight ?? 0) || byLabel(a, b));
     const shown = leaves.length <= 8 ? leaves : leaves.slice(0, 7);
     const need = 1 + shown.length + (leaves.length > shown.length ? 1 : 0);
-    if (used + need <= avail) { chosen.push({ ...g, shown, more: leaves.length - shown.length }); used += need; }
+    if (used + need <= avail) { chosen.push({ ...g, leaves, shown, more: leaves.length - shown.length }); used += need; }
     else { hidden++; hiddenLeaves += leaves.length; }
   }
   if (hidden === 0) { /* the reserved cell was not needed */ }
   return { chosen, hidden, hiddenLeaves };
+}
+
+// Reserve complete pairs only within the groups and slot counts already budgeted.
+// Edges are sorted by topology id, so reversing the input cannot change the selection.
+function keepPeerings(groups, edges) {
+  const owner = new Map();
+  const selected = new Map();
+  for (const group of groups) {
+    selected.set(group, new Set());
+    for (const leaf of group.leaves) owner.set(leaf.id, group);
+  }
+  for (const { kind, from, to } of edges) {
+    if (kind !== "peering" || from === to) continue;
+    const a = owner.get(from), b = owner.get(to);
+    if (!a || !b) continue;
+    const left = selected.get(a), right = selected.get(b);
+    const needLeft = left.has(from) ? 0 : 1;
+    const needRight = right.has(to) ? 0 : 1;
+    if (left.size + needLeft + (a === b ? needRight : 0) > a.shown.length ||
+        right.size + needRight > b.shown.length) continue;
+    left.add(from);
+    right.add(to);
+  }
+  for (const [group, ids] of selected) {
+    if (!group.more || !ids.size) continue;
+    for (const leaf of group.shown) {
+      if (ids.size === group.shown.length) break;
+      ids.add(leaf.id);
+    }
+    group.shown = group.leaves.filter((leaf) => ids.has(leaf.id));
+  }
 }
 
 function containersPage(ctx, level, per, name) {
@@ -284,6 +315,7 @@ function containersPage(ctx, level, per, name) {
   ctx.cellOfNode = new Map();
   if (!groups.size) { page.empty = true; page.bottom = 70; return page; }
   const { chosen, hidden, hiddenLeaves } = chooseGroups(ctx, [...groups.values()], per ? 1 : 0);
+  if (level.id === "L2") keepPeerings(chosen, P.edges);
   let parentId = "1";
   let ox = 20, oy = 70, availW = SHELF_W;
   let outer = null;
