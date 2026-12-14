@@ -46,6 +46,7 @@ test("the key has the shape its schema names", () => {
 test("the key: every location it names exists in the fixture", () => {
   const t = readJson(join(FIX, "tenant.json"));
   const ids = new Set(t.resources.map((r) => r.id));
+  assert.equal(ids.size, 60);
   for (const d of KEY.decoys) assert.ok(ids.has(d.armId), d.armId);
   for (const f of KEY.flaws) {
     assert.ok(existsSync(join(FIX, ["OE-LOCK-001", "CO-BUD-001", "CO-FIN-001", "OE-ALT-001"].includes(f.check) ? "rest" : "arg", `${f.check}.json`)), f.check);
@@ -68,7 +69,7 @@ test("scorer, incomplete scope: planted flaws found, the invisible subscription 
   }
   assert.equal(statesOf(cwd)[KEY.invisibleSubscription.plantedFlaw.check], "not-verified:scope-incomplete");
   const all = walkFiles(runDir).filter((f) => !f.endsWith("run.json")).map((f) => readFileSync(f, "utf8")).join("\n");
-  assert.ok(!all.includes("sql-contoso-hidden"), "nothing of the invisible subscription is read");
+  for (const r of readJson(join(FIX, "tenant.json")).resources.filter((r) => r.subscriptionId === KEY.invisibleSubscription.id)) assert.ok(!all.includes(r.name), r.name);
 });
 
 test("scorer, complete scope: every decoy is clean and every clean check is pass or not-applicable", () => {

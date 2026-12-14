@@ -476,6 +476,153 @@
       }
     },
     {
+      "id": "/subscriptions/00000000-0000-0000-0000-000000000003/resourceGroups/rg-hidden/providers/Microsoft.Storage/storageAccounts/sthidden1",
+      "name": "sthidden1",
+      "type": "microsoft.storage/storageaccounts",
+      "subscriptionId": "00000000-0000-0000-0000-000000000003",
+      "resourceGroup": "rg-hidden",
+      "location": "brazilsouth",
+      "tags": {
+        "costcenter": "cc-100"
+      },
+      "zones": null,
+      "sku": null,
+      "managedBy": null,
+      "properties": {
+        "allowBlobPublicAccess": true
+      }
+    },
+    {
+      "id": "/subscriptions/00000000-0000-0000-0000-000000000003/resourceGroups/rg-hidden/providers/Microsoft.KeyVault/vaults/kv-hidden-1",
+      "name": "kv-hidden-1",
+      "type": "microsoft.keyvault/vaults",
+      "subscriptionId": "00000000-0000-0000-0000-000000000003",
+      "resourceGroup": "rg-hidden",
+      "location": "brazilsouth",
+      "tags": {
+        "costcenter": "cc-100"
+      },
+      "zones": null,
+      "sku": null,
+      "managedBy": null,
+      "properties": {
+        "enablePurgeProtection": false
+      }
+    },
+    {
+      "id": "/subscriptions/00000000-0000-0000-0000-000000000003/resourceGroups/rg-hidden/providers/Microsoft.Network/publicIPAddresses/pip-hidden-1",
+      "name": "pip-hidden-1",
+      "type": "microsoft.network/publicipaddresses",
+      "subscriptionId": "00000000-0000-0000-0000-000000000003",
+      "resourceGroup": "rg-hidden",
+      "location": "brazilsouth",
+      "tags": {
+        "costcenter": "cc-100"
+      },
+      "zones": null,
+      "sku": null,
+      "managedBy": null,
+      "properties": {}
+    },
+    {
+      "id": "/subscriptions/00000000-0000-0000-0000-000000000003/resourceGroups/rg-hidden/providers/Microsoft.Storage/storageAccounts/sthidden2",
+      "name": "sthidden2",
+      "type": "microsoft.storage/storageaccounts",
+      "subscriptionId": "00000000-0000-0000-0000-000000000003",
+      "resourceGroup": "rg-hidden",
+      "location": "brazilsouth",
+      "tags": {
+        "costcenter": "cc-100"
+      },
+      "zones": null,
+      "sku": null,
+      "managedBy": null,
+      "properties": {
+        "allowBlobPublicAccess": true
+      }
+    },
+    {
+      "id": "/subscriptions/00000000-0000-0000-0000-000000000003/resourceGroups/rg-hidden/providers/Microsoft.KeyVault/vaults/kv-hidden-2",
+      "name": "kv-hidden-2",
+      "type": "microsoft.keyvault/vaults",
+      "subscriptionId": "00000000-0000-0000-0000-000000000003",
+      "resourceGroup": "rg-hidden",
+      "location": "brazilsouth",
+      "tags": {
+        "costcenter": "cc-100"
+      },
+      "zones": null,
+      "sku": null,
+      "managedBy": null,
+      "properties": {
+        "enablePurgeProtection": false
+      }
+    },
+    {
+      "id": "/subscriptions/00000000-0000-0000-0000-000000000003/resourceGroups/rg-hidden/providers/Microsoft.Network/publicIPAddresses/pip-hidden-2",
+      "name": "pip-hidden-2",
+      "type": "microsoft.network/publicipaddresses",
+      "subscriptionId": "00000000-0000-0000-0000-000000000003",
+      "resourceGroup": "rg-hidden",
+      "location": "brazilsouth",
+      "tags": {
+        "costcenter": "cc-100"
+      },
+      "zones": null,
+      "sku": null,
+      "managedBy": null,
+      "properties": {}
+    },
+    {
+      "id": "/subscriptions/00000000-0000-0000-0000-000000000003/resourceGroups/rg-hidden/providers/Microsoft.Storage/storageAccounts/sthidden3",
+      "name": "sthidden3",
+      "type": "microsoft.storage/storageaccounts",
+      "subscriptionId": "00000000-0000-0000-0000-000000000003",
+      "resourceGroup": "rg-hidden",
+      "location": "brazilsouth",
+      "tags": {
+        "costcenter": "cc-100"
+      },
+      "zones": null,
+      "sku": null,
+      "managedBy": null,
+      "properties": {
+        "allowBlobPublicAccess": true
+      }
+    },
+    {
+      "id": "/subscriptions/00000000-0000-0000-0000-000000000003/resourceGroups/rg-hidden/providers/Microsoft.KeyVault/vaults/kv-hidden-3",
+      "name": "kv-hidden-3",
+      "type": "microsoft.keyvault/vaults",
+      "subscriptionId": "00000000-0000-0000-0000-000000000003",
+      "resourceGroup": "rg-hidden",
+      "location": "brazilsouth",
+      "tags": {
+        "costcenter": "cc-100"
+      },
+      "zones": null,
+      "sku": null,
+      "managedBy": null,
+      "properties": {
+        "enablePurgeProtection": false
+      }
+    },
+    {
+      "id": "/subscriptions/00000000-0000-0000-0000-000000000003/resourceGroups/rg-hidden/providers/Microsoft.Network/publicIPAddresses/pip-hidden-3",
+      "name": "pip-hidden-3",
+      "type": "microsoft.network/publicipaddresses",
+      "subscriptionId": "00000000-0000-0000-0000-000000000003",
+      "resourceGroup": "rg-hidden",
+      "location": "brazilsouth",
+      "tags": {
+        "costcenter": "cc-100"
+      },
+      "zones": null,
+      "sku": null,
+      "managedBy": null,
+      "properties": {}
+    },
+    {
       "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-sec/providers/Microsoft.KeyVault/vaults/kv-contoso-prod01",
       "name": "kv-contoso-prod01",
       "type": "microsoft.keyvault/vaults",

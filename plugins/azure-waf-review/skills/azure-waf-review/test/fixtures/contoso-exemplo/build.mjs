@@ -65,6 +65,12 @@ export function tenant() {
   R.push({ id: `${armId(SUB_PROD, "rg-data", "Microsoft.Sql/servers", "sql-contoso-prod")}/databases/sqldb-contoso-prod`, name: "sql-contoso-prod/sqldb-contoso-prod", type: "microsoft.sql/servers/databases", subscriptionId: SUB_PROD, resourceGroup: "rg-data", location: "brazilsouth", tags: { costcenter: "cc-100" }, zones: null, sku: { name: "S1", tier: "Standard" }, managedBy: null, properties: {} });
   add(SUB_NONPROD, "rg-np", "Microsoft.Sql/servers", "sql-contoso-np", { props: { publicNetworkAccess: "Disabled" } });
   add(SUB_HIDDEN, "rg-hidden", "Microsoft.Sql/servers", "sql-contoso-hidden", { props: { publicNetworkAccess: "Enabled" } });
+  // Unreadable resources must stay absent even for types with several catalog checks.
+  for (let i = 1; i <= 3; i++) {
+    add(SUB_HIDDEN, "rg-hidden", "Microsoft.Storage/storageAccounts", `sthidden${i}`, { props: { allowBlobPublicAccess: true } });
+    add(SUB_HIDDEN, "rg-hidden", "Microsoft.KeyVault/vaults", `kv-hidden-${i}`, { props: { enablePurgeProtection: false } });
+    add(SUB_HIDDEN, "rg-hidden", "Microsoft.Network/publicIPAddresses", `pip-hidden-${i}`, { props: {} });
+  }
   // key vaults
   add(SUB_PROD, "rg-sec", "Microsoft.KeyVault/vaults", "kv-contoso-prod01", { props: { enableSoftDelete: true, enablePurgeProtection: true } });
   add(SUB_PROD, "rg-sec", "Microsoft.KeyVault/vaults", "kv-contoso-prod02", { props: { enableSoftDelete: true } });
