@@ -110,15 +110,15 @@ Dicas (pt-BR):
 ### `waf-coverage-gaps`: the coverage and the questionnaire for the practice-heavy pillars
 
 ```text en
-Show the coverage for run <id> and the questionnaire for Reliability and Operational Excellence. Ask one question at a time in the session and wait for my reply.
+Resume Azure WAF Review run <id> without collecting again. Ask only pending questions, one at a time, using the native question UI when available or chat otherwise. Wait for my reply, save it and refresh coverage before asking the next question. Leave skipped items open.
 ```
 
 ```text pt-BR
-Mostre a cobertura da execução <id> e o questionário de Confiabilidade e Excelência operacional. Pergunte um item por vez na sessão e aguarde minha resposta.
+Retome a execução <id> do Azure WAF Review sem repetir a coleta. Faça apenas as perguntas pendentes, uma por vez, na interface de perguntas do Claude, do Codex ou do cliente em uso. Se ela estiver indisponível, pergunte no chat. Aguarde minha resposta, registre-a e atualize a cobertura antes de prosseguir. Deixe em aberto os itens que eu pular.
 ```
 
-What you get: `coverage.md` and a `questionnaire.json` with each question in both languages and the allowed answers. Answers become statements capped at "reported"; unanswered items stay listed with their question.
-O que você recebe: o `coverage.md` e um `questionnaire.json` com cada pergunta nos dois idiomas e as respostas permitidas. As respostas viram declarações limitadas a "relatado"; itens sem resposta continuam listados com a pergunta.
+What you get: the session resumes at the first unanswered question and updates `coverage.md` after each reply.
+O que você recebe: a sessão retoma a primeira pergunta sem resposta e atualiza o arquivo `coverage.md` a cada resposta.
 Derived from the generated file (not command output):
 
 ```text output
@@ -128,13 +128,13 @@ Respostas permitidas: yes, partial, no, unknown, not-applicable
 ```
 
 Tips (en):
-- Answer with the item id and one of the allowed answers; add a note when it helps, and say who you are (the role is recorded).
-- "unknown" is a valid answer and stays visible in the report as not verified.
-- After answering, ask for the coverage again so the counts include your answers.
+- Answer directly in the session. Add a note if helpful.
+- Choose Unknown to record uncertainty or Skip to leave an item open.
+- Resume with the same run ID to keep previous answers.
 Dicas (pt-BR):
-- Responda com o id do item e uma das respostas permitidas; acrescente uma nota se ajudar e diga quem você é (o papel fica registrado).
-- "unknown" é uma resposta válida e continua visível no relatório como não verificado.
-- Depois de responder, peça a cobertura de novo para que as contagens incluam as suas respostas.
+- Responda na própria sessão. Inclua uma observação se quiser.
+- Escolha Não sei para registrar dúvida ou Pular para deixar o item em aberto.
+- Retome a execução com o mesmo ID para preservar as respostas anteriores.
 
 ## Consultancy
 
@@ -282,11 +282,11 @@ Dicas (pt-BR):
 ### `azure-waf-reviewer-coverage-gaps`: the coverage and the questions only you can answer
 
 ```text en
-Use the azure-waf-reviewer subagent to return the coverage of run <id> and the unanswered questionnaire items for Reliability and Operational Excellence. Ask each question in the main session and wait for me.
+Use azure-waf-reviewer to check coverage for run <id>. When the reviewer pauses for input, ask me one pending question at a time in the main session using the native question UI or chat. Wait for each reply and save it. Resume the reviewer once I have answered or explicitly skipped every remaining question.
 ```
 
 ```text pt-BR
-Use o subagente azure-waf-reviewer para devolver a cobertura da execução <id> e os itens do questionário sem resposta de Confiabilidade e Excelência operacional. Faça cada pergunta na sessão principal e aguarde minha resposta.
+Use o subagente azure-waf-reviewer para verificar a cobertura da execução <id>. Quando ele pausar para pedir respostas, faça uma pergunta pendente por vez na sessão principal, pela interface de perguntas ou pelo chat. Aguarde e salve cada resposta. Retome o subagente quando eu tiver respondido ou pulado explicitamente todas as perguntas restantes.
 ```
 
 What you get: one question at a time in the native UI or chat. The agent saves your replies and updates coverage.
