@@ -23,3 +23,7 @@ Prepare first: a dedicated identity with Reader and Security Reader only (tempor
 ## What may be reported, and what may not
 
 May: counts, states, tool names, error classes, durations, "ok" or "not ok", the word of a gate. May not: names, ids, tag values, ARM ids, screenshots without blurring, anything from a resource. Nothing from the tenant is written to this repository.
+
+## Supported shell for the guard
+
+The supported shell is Bash on Linux, including Ubuntu under WSL. The guard tests exercise real Bash under C and UTF-8 locales. PowerShell and cmd are unsupported. Decision 8 disables native Windows production collection. M-10 checks that refusal on a Windows host and does not authorize a tenant query.
