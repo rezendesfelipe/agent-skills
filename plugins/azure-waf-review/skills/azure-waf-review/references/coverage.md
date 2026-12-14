@@ -2,6 +2,8 @@
 
 `waf.mjs coverage --run <id> --lang pt-BR` writes `coverage.md` and `coverage.json`. For each pillar it prints: checks in the catalog, evaluated from sealed data, answered by the MCP only (not sealed), answered by the questionnaire, waiting for the questionnaire, not verified by reason, not run, and the number of WAF recommendation ids of the pillar that have at least one check, out of the pillar's total. After the table it lists every not-verified item with its reason and, for the questionnaire items, the question.
 
+The plan may select a subset of pillars. The annex lists the planned pillars (`plannedPillars` in `coverage.json`, `pillars` in `status --json`) and the pillars with at least one collector entry in the manifest (`collectedPillars` in both). An entry can be unverified. Use the table to see how many checks finished and check `sealChecked` before relying on status.
+
 ## States of a check
 
 | State | Meaning | Counted as |

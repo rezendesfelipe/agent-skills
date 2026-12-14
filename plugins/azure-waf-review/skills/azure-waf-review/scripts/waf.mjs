@@ -22,8 +22,8 @@ import { runRender } from "./lib/renderwrap.mjs";
 import { reverifyCheck } from "./lib/reverify.mjs";
 import { hasTerminal, terminalIo } from "./lib/tty.mjs";
 import { makeAliaser, sanitizeString } from "./lib/redact.mjs";
-import { buildCoverage, buildMap, buildQuestionnaire, buildSummaries, coverageMarkdown, effectiveStates, readAnswers, readManifest } from "./lib/reports.mjs";
-import { runConsentProblems, sealCheck } from "./lib/seal.mjs";
+import { buildCoverage, buildMap, buildQuestionnaire, buildSummaries, collectedPillars, coverageMarkdown, effectiveStates, readAnswers, readManifest } from "./lib/reports.mjs";
+import { runConsentProblems, runPlanProblems, sealCheck } from "./lib/seal.mjs";
 import { createAzTransport, createFixtureTransport } from "./lib/transport.mjs";
 import { UsageError, assertNotLink, checkRunId, runSha, sha256, writeFileAtomic, writeJsonFile } from "./lib/util.mjs";
 
@@ -283,30 +283,32 @@ function saveAliases(run, aliaser) {
 async function cmdCollect(args) {
   const { id: runId, runDir } = runPaths(args);
   assertNotLink(join(runDir, "collected"));
-  let transport;
-  let ctx = null;
-  if (args.fixtures) {
-    if (existsSync(join(runDir, "consent.json"))) throw new Refusal(`${runDir} holds a consent.json, so it is a production run: --fixtures and production never mix`);
-    transport = fixtureTransport(args);
-  } else {
-    if (!existsSync(join(runDir, "consent.json"))) throw new Refusal(`collect refused: ${runDir} has no consent.json. A real tenant needs one produced by the USER (\`waf.mjs consent\`, in their own terminal); without --fixtures nothing runs.`);
-    // run.json against the consent BEFORE anything is asked of Azure (productionContext starts az)
-    const early = runConsentProblems({ run: loadRun(runDir), rc: readConsent(runDir, runId) });
-    if (early.length) throw new Refusal(`run.json no longer matches the consent; nothing was asked of Azure:\n${early.map((m) => `  - ${m}`).join("\n")}\nAsk the user to run consent again and plan a new run.`);
-    ctx = await productionContext(runDir, runId);
-    transport = ctx.transport;
-  }
+  const hasConsent = existsSync(join(runDir, "consent.json"));
+  if (args.fixtures && hasConsent) throw new Refusal(`${runDir} holds a consent.json, so it is a production run: --fixtures and production never mix`);
+  if (!args.fixtures && !hasConsent) throw new Refusal(`collect refused: ${runDir} has no consent.json. A real tenant needs one produced by the USER (\`waf.mjs consent\`, in their own terminal); without --fixtures nothing runs.`);
   const run = loadRun(runDir);
-  if (ctx && run.fixtures !== false) throw new Refusal("this run was planned with --fixtures (synthetic data); it cannot be collected from a tenant");
-  if (!ctx && run.fixtures !== true) throw new Refusal("this is a production run (planned from a consent.json): collect it without --fixtures");
-  if (ctx && run.consent?.sha256 !== ctx.consentSha) throw new Refusal("consent.json changed since plan (its hash is not the one sealed in run.json); ask the user to run consent again and plan a new run");
+  if (!args.fixtures && run.fixtures !== false) throw new Refusal("this run was planned with --fixtures (synthetic data); it cannot be collected from a tenant");
+  if (args.fixtures && run.fixtures !== true) throw new Refusal("this is a production run (planned from a consent.json): collect it without --fixtures");
+  if (args.fixtures) {
+    const problems = runPlanProblems(run);
+    if (problems.length) throw new Refusal(problems.join("\n"));
+  } else {
+    const early = runConsentProblems({ run, rc: readConsent(runDir, runId) });
+    if (early.length) throw new Refusal(`run.json no longer matches the consent; nothing was asked of Azure:\n${early.map((m) => `  - ${m}`).join("\n")}\nAsk the user to run consent again and plan a new run.`);
+  }
   const catalog = loadCatalog();
-  if (catalog.sha256 !== run.catalog.sha256) throw new UsageError("the catalog changed since plan; plan a new run");
+  if (catalog.sha256 !== run.catalog?.sha256) throw new UsageError("the catalog changed since plan; plan a new run");
   let pillars = run.pillars;
   if (args.pillar) {
     if (!PILLARS.includes(args.pillar)) throw new UsageError(`unknown pillar ${args.pillar}. Valid names: ${PILLARS.join(", ")}`);
+    if (!pillars.includes(args.pillar)) throw new UsageError(`pillar ${args.pillar} is outside the plan`);
     pillars = [args.pillar];
   }
+  const check = args.check && catalog.checks.find((c) => c.id === args.check);
+  if (check && !run.pillars.includes(check.pillar)) throw new UsageError(`check ${args.check} is outside the plan`);
+  const ctx = args.fixtures ? null : await productionContext(runDir, runId);
+  if (ctx && run.consent?.sha256 !== ctx.consentSha) throw new Refusal("consent.json changed since plan (its hash is not the one sealed in run.json); ask the user to run consent again and plan a new run");
+  const transport = ctx?.transport ?? fixtureTransport(args);
   const aliaser = aliaserFor(run);
   const lock = join(runDir, ".lock");
   try { writeNew(lock, `${process.pid}\n`, { mode: 0o600 }); } catch (e) { if (e.code !== "EEXIST") throw e; console.error(`Refused: ${lock} exists, so another collect holds this run. Delete the file only if no collect is running.`); process.exitCode = 1; return; }
@@ -390,7 +392,7 @@ function statusJson(s) {
   const checks = Object.fromEntries([...s.states].map(([id, v]) => [id, v.label]));
   const notVerified = {};
   for (const v of s.states.values()) if (v.state === "not-verified") notVerified[v.reason] = (notVerified[v.reason] ?? 0) + 1;
-  const o = { runId: s.run.runId, pillars: s.run.pillars, stage: s.run.stage ?? null, stagesSkipped: s.run.stagesSkipped ?? [], fixtures: s.run.fixtures !== false, engineVersion: ENGINE_VERSION, catalogVersion: s.catalog.version, mcpUsed: false, humanReviewed: false, checks, notVerified, findings: null, confidence: null, severity: null, severityNote: "assessment.json does not exist yet", reportRendered: existsSync(join(s.runDir, "report", "report.md")) };
+  const o = { runId: s.run.runId, pillars: s.run.pillars, collectedPillars: collectedPillars(s.catalog, s.manifest), stage: s.run.stage ?? null, stagesSkipped: s.run.stagesSkipped ?? [], fixtures: s.run.fixtures !== false, engineVersion: ENGINE_VERSION, catalogVersion: s.catalog.version, mcpUsed: false, humanReviewed: false, checks, notVerified, findings: null, confidence: null, severity: null, severityNote: "assessment.json does not exist yet", reportRendered: existsSync(join(s.runDir, "report", "report.md")) };
   const apath = join(s.runDir, "assessment.json");
   if (!existsSync(apath)) return o;
   let buf;

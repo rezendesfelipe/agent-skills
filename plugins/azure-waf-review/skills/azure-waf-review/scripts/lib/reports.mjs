@@ -121,10 +121,15 @@ export function buildSummaries({ runDir, catalog, manifest, pillars }) {
 }
 
 // ---- coverage ------------------------------------------------------------------------------------------------------------
+export function collectedPillars(catalog, manifest) {
+  const ids = new Set(catalog.checks.filter((c) => manifest?.checks?.[c.id]?.source === "collector").map((c) => c.pillar));
+  return PILLARS.filter((id) => ids.has(id));
+}
+
 export function buildCoverage({ catalog, manifest, answers, pillars, runId, lang = "en" }) {
   const states = effectiveStates({ catalog, manifest, answers, pillars });
   const T = TXT[lang];
-  const cov = { runId, lang, stagesSkipped: manifest?.stagesSkipped ?? [], mcp: "not-used", note: "Checks in the catalog are a sample of each pillar's recommendations, not the framework. No numeric rating is given.", pillars: {} };
+  const cov = { runId, lang, plannedPillars: pillars, collectedPillars: collectedPillars(catalog, manifest), stagesSkipped: manifest?.stagesSkipped ?? [], mcp: "not-used", note: "Checks in the catalog are a sample of each pillar's recommendations, not the framework. No numeric rating is given.", pillars: {} };
   for (const p of PILLARS) {
     const cs = catalog.checks.filter((c) => c.pillar === p);
     const c = { checksInCatalog: cs.length, evaluatedSealed: 0, answeredMcpOnly: 0, answeredQuestionnaire: 0, notVerified: {}, needsQuestionnaire: 0, notRun: 0 };
@@ -174,7 +179,9 @@ export function summaryTable(cov, lang) {
 export function coverageMarkdown(cov, lang = cov.lang ?? "en") {
   const T = TXT[lang].coverage;
   const row = (cells) => `| ${cells.join(" | ")} |`;
+  const names = (ids) => ids.map((id) => PILLAR_NAMES[lang][id]).join(", ");
   const L = [T.title(cov.runId), "", T.mcp, "", T.note, "",
+    T.planned(names(cov.plannedPillars)), "", T.collected(names(cov.collectedPillars)), "",
     ...(cov.stagesSkipped?.length ? [T.stages(cov.stagesSkipped.join(", ")), ""] : []),
     row(T.head), row(T.head.map(() => "---"))];
   for (const [p, c] of Object.entries(cov.pillars)) {

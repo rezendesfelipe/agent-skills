@@ -381,3 +381,27 @@ test("collect writes progress on stderr and keeps stdout clean; --json and --mes
   assert.equal(s2.stderr, "");
 });
 
+
+test("coverage and status distinguish planned pillars from the sealed collector results", () => {
+  const { cwd, runDir, collect } = planAndCollect({ extra: ["--pillars", "security,reliability"], collectExtra: ["--pillar", "security"] });
+  assert.equal(collect.code, 0, collect.out);
+  const status = run(["status", "--run", "r1", "--json"], { cwd });
+  assert.equal(status.code, 0, status.out);
+  const j = JSON.parse(status.stdout);
+  assert.equal(j.sealChecked, true);
+  assert.deepEqual(j.pillars, ["security", "reliability"]);
+  assert.deepEqual(j.collectedPillars, ["security"]);
+  for (const lang of ["en", "pt-BR"]) {
+    const result = run(["coverage", "--run", "r1", "--lang", lang], { cwd });
+    assert.equal(result.code, 0, result.out);
+    const cov = readJson(join(runDir, "coverage.json"));
+    assert.deepEqual(cov.plannedPillars, j.pillars);
+    assert.deepEqual(cov.collectedPillars, j.collectedPillars);
+    const md = readText(join(runDir, "coverage.md"));
+    assert.match(md, lang === "en" ? /^Planned pillars: Security, Reliability$/m : /^Pilares planejados: Segurança, Confiabilidade$/m);
+    assert.match(md, lang === "en" ? /^Pillars with collector results: Security$/m : /^Pilares com resultados do coletor: Segurança$/m);
+  }
+  const outside = run(["collect", "--run", "r1", "--fixtures", FIX, "--pillar", "cost"], { cwd });
+  assert.notEqual(outside.code, 0);
+  assert.match(outside.out, /outside the plan/);
+});

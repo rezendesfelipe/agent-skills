@@ -46,6 +46,13 @@ test("p1: collect compares run.json with consent.json before ANY call to az; an 
     (r) => { r.stage = "root-mg"; },
     (r) => { r.redact = "strict"; },
     (r) => { r.scope.complete = false; },
+    (r) => { r.schema = "waf-run/2"; },
+    (r) => { r.consent.textSha256 = "0".repeat(64); },
+    (r) => { delete r.consent.textSha256; },
+    (r) => { r.consent.stage = "prod"; },
+    (r) => { r.pillars = []; },
+    (r) => { r.pillars = ["security", "unknown"]; },
+    (r) => { r.pillars = ["security", "security"]; },
   ];
   for (const edit of edits) {
     const p = await prod();
@@ -231,3 +238,40 @@ test("isnotnull of a string is as wrong as isnull of a string: it is always true
   assert.deepEqual(kqlProblems(q("where isnotnull(properties.allowBlobPublicAccess)")), []);
 });
 void SUB1; void FSUB2; void sub;
+
+test("collect refuses mode and catalog edits before starting az", { skip: skipStub }, async () => {
+  const p = await prod();
+  assert.equal(plan(p).code, 0);
+  const before = p.az.log().length;
+  const file = join(runDirOf(p), "run.json");
+  const original = readJson(file);
+  for (const [patch, message] of [[{ fixtures: true }, /fixtures/i], [{ catalog: { sha256: "0".repeat(64) } }, /catalog/i]]) {
+    writeJson(file, { ...original, ...patch });
+    const out = collect(p);
+    assert.notEqual(out.code, 0);
+    assert.match(out.out, message);
+    assert.equal(p.az.log().length, before);
+  }
+});
+
+test("a valid subset is disclosed and a later consent text hash edit breaks the seal", { skip: skipStub }, async () => {
+  const p = await prod();
+  assert.equal(plan(p).code, 0);
+  const file = join(runDirOf(p), "run.json");
+  const r = readJson(file);
+  r.pillars = ["security"];
+  writeJson(file, r);
+  const invoke = (cmd, ...flags) => run([cmd, "--run", "r1", ...flags], { cwd: p.cwd, env: p.env });
+  const result = invoke("collect", "--check", "SE-STG-001");
+  assert.equal(result.code, 0, result.out);
+  const status = JSON.parse(invoke("status", "--json").stdout);
+  assert.equal(status.sealChecked, true);
+  assert.deepEqual(status.pillars, ["security"]);
+  assert.deepEqual(status.collectedPillars, ["security"]);
+  r.consent.textSha256 = "0".repeat(64);
+  writeJson(file, r);
+  const broken = invoke("seal-check");
+  assert.equal(broken.code, 1, broken.out);
+  assert.match(broken.out, /textSha256/);
+  assert.equal(JSON.parse(invoke("status", "--json").stdout).sealChecked, false);
+});

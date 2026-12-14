@@ -4,6 +4,10 @@ Azure MCP: não usado nesta execução.
 
 As verificações do catálogo são uma amostra das recomendações de cada pilar, não o framework. Nenhuma nota numérica é atribuída.
 
+Pilares planejados: Segurança, Confiabilidade, Otimização de custos, Excelência operacional, Eficiência de desempenho
+
+Pilares com resultados do coletor: Segurança, Confiabilidade, Otimização de custos, Excelência operacional, Eficiência de desempenho
+
 | Pilar | Verificações no catálogo | Avaliadas com dados selados | Respondidas só pelo MCP | Respondidas por questionário | Precisam de questionário | Não verificadas | Não executadas | IDs WAF com verificação |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Segurança | 18 | 17 | 0 | 0 | 1 | 0 | 0 | 6 de 12 |

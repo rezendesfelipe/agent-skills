@@ -167,6 +167,7 @@ function consentBinding({ runDir, run, manifest }) {
   const hasFile = existsSync(join(runDir, "consent.json"));
   if (manifest.fixtures !== run.fixtures) p.push(`the manifest says fixtures=${manifest.fixtures} and run.json says fixtures=${run.fixtures}`);
   if (run.fixtures === true) {
+    p.push(...runPlanProblems(run));
     if (hasFile) p.push("this is a fixtures run but the folder holds a consent.json: fixtures and production never mix");
     if (manifest.consent) p.push("this is a fixtures run but the manifest records a consent");
     if ((manifest.stagesSkipped ?? []).length || (run.stagesSkipped ?? []).length) p.push("a fixtures run has no skipped stages");
@@ -179,15 +180,27 @@ function consentBinding({ runDir, run, manifest }) {
   return p;
 }
 
+export function runPlanProblems(run) {
+  const p = [];
+  if (run.schema !== "waf-run/1") p.push("run.json schema must be waf-run/1");
+  const ids = run.pillars;
+  if (!Array.isArray(ids) || !ids.length || ids.some((id) => !PILLARS.includes(id)) || new Set(ids).size !== ids.length) {
+    p.push("run.json pillars must be a non-empty list of distinct catalog pillars");
+  }
+  return p;
+}
+
 /**
  * run.json against consent.json: the consent is valid and is the one sealed in run.json, and the scope, stage, redaction, budget and skipped
  * stages of run.json are the consent's. collect and reverify call this BEFORE any query, so an edited run.json never reaches Azure.
  * @param {{run: object, rc: {consent: object|null, sha256: string|null, problems: string[]}}} o
  */
 export function runConsentProblems({ run, rc }) {
-  const p = [];
+  const p = runPlanProblems(run);
   for (const m of rc.problems) p.push(`consent.json: ${m}`);
   if (!rc.consent) return p;
+  if (run.consent?.textSha256 !== rc.consent.textSha256) p.push("run.json consent.textSha256 differs from the consent text hash");
+  if (run.consent?.stage !== rc.consent.stage) p.push("run.json consent.stage differs from the consent stage");
   if (run.consent?.sha256 !== rc.sha256) p.push("consent.json differs from the one sealed in run.json (it was edited after plan, or run.json has no consent hash)");
   if (stableStringify(pick(run.scope)) !== stableStringify(pick(rc.consent.scope))) p.push("run.json scope differs from the scope of consent.json: the scope must come from the consent");
   if (run.stage !== rc.consent.stage) p.push(`run.json stage ${JSON.stringify(run.stage)} differs from the consent's ${JSON.stringify(rc.consent.stage)}`);
