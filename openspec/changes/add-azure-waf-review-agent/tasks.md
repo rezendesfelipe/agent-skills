@@ -253,7 +253,7 @@ Red commit first (`f8c24d9`: tests that fail on `963efcf`), then the fixes.
 - [ ] 5.1 The user runs manual tests M-0, M-1, M-2, M-3 (stages 1, 2, 3), M-4, M-5, M-6, M-7 and M-11 and M-12 of `references/manual-test.md` on Ubuntu WSL; M-8 and M-9 only if the MCP is opted into (non-production); M-10 (native Windows) last. Report counts, states, tool names, error classes and durations only. Verify: the pull request records which steps were run, which were not, and nothing from the tenant.
 - [x] 5.2 Recorded each outstanding live verification in the manual evidence register in design.md. All live observations remain open, including conditional MCP checks.
 - [ ] 5.3 If M-2 fails, apply plan B of Decision 1 and update the agent file, the budget and the tests. Verify: the budget check and the agent tests pass.
-- [ ] 5.4 Measure real token use of one full run (M-5) and replace the estimate in `design.md` with the measurement and the method, or keep the estimate labeled. Verify: the number and its method are written next to each other.
+- [x] 5.4 Retained labeled scenario estimates and updated the preloaded context estimate with its method in design.md. M-5 remains the source for future measured usage.
 - [ ] 5.5 The maintainer counts the loaded context officially for the three capabilities (`docs/aep/context-budget.md`). Verify: `official` entries recorded or the task left open with the reason.
 
 ## 6. Out of this change

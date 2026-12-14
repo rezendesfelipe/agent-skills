@@ -448,7 +448,7 @@ What can be done before the MCP is installed: PRs 1, 2, 3 completely and most of
 
 ## Cost and tokens of one run (estimate, not a measurement)
 
-Premises, all explicit: one agent context; a tenant of 10 subscriptions and about 6,000 resources; a catalog of 120 checks (about 24 per pillar); about 90 tool turns; MCP exploration limited to 25 calls of about 1,500 tokens each; engine summaries of about 120 tokens per check; 40 findings of about 450 output tokens; pre-loaded context of about 8,100 tokens by the repository's own byte estimate (agent about 2,500, `azure-waf-review` about 2,200, `assessment-report` 2,060, `architecture-diagram` about 1,500; `estimate:bytes/4`, margin 30 percent not applied); prompt caching works so that the context is read from cache after the first turn.
+Premises, all explicit: one agent context; a tenant of 10 subscriptions and about 6,000 resources; a catalog of 120 checks (about 24 per pillar); about 90 tool turns; MCP exploration limited to 25 calls of about 1,500 tokens each; engine summaries of about 120 tokens per check; 40 findings of about 450 output tokens; pre-loaded agent context of about 8,739 tokens including all three skills (`node scripts/context-budget.mjs`, 2026-12-14, LF-normalized `estimate:bytes/4`, no margin). The individual skill estimates by the same method are 1,670 for Azure WAF, 2,060 for assessment-report and 883 for architecture-diagram. The agent total already includes those inputs. The scenario assumes prompt caching works so that the context is read from cache after the first turn.
 
 | Quantity | Low (3 subs, 800 resources, 60 checks) | Mid (premises above) | High (50 subs, 50,000 resources) |
 |----------|----------------------------------------|----------------------|----------------------------------|
@@ -457,6 +457,8 @@ Premises, all explicit: one agent context; a tenant of 10 subscriptions and abou
 | Average context per turn | about 30k | about 60k | about 90k |
 | Cached input re-read | about 1.2M | about 5.4M | about 11.7M |
 | Output tokens | about 15k | about 30k | about 45k |
+
+Cached input is estimated as tool turns times average context per turn. Fresh input and output are scenario assumptions, not telemetry. M-5 is still open.
 
 With **hypothetical** unit prices (input 3, output 15, cache read 0.1 times input, cache write 1.25 times input, all per million tokens in an arbitrary currency unit; the real prices must be read from the provider's pricing page on the day), the three columns come to about 0.8, 2.5 and 4.8 units. The model's tokenizer can change counts by about 30 percent (see `docs/aep/context-budget.md`). Collector wall time is separate and is not tokens: roughly 120 queries of 1 to 5 seconds plus paging, so minutes, bounded by Resource Graph throttling (not measured). The only claim that matters for design is the shape: **model tokens grow with the number of checks and the offender cap, not with the number of resources**; test M-5 measures it.
 
