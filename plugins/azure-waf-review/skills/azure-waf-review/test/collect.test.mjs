@@ -5,6 +5,8 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { isAllowedMonitorUrl } from "../scripts/lib/azread.mjs";
+import { buildCoverage } from "../scripts/lib/reports.mjs";
 import { loadCatalog } from "../scripts/lib/catalog.mjs";
 import { collectCheck, runCollect } from "../scripts/lib/collect.mjs";
 import { createFixtureTransport } from "../scripts/lib/transport.mjs";
@@ -270,9 +272,29 @@ test("a check without a collector source is not queried: no-api or needs-questio
   assert.deepEqual(readdirSync(join(dir, "collected")).filter((f) => f.startsWith("SE-Q-001") || f.startsWith("CO-RSV-001")), []);
 });
 
+test("coverage exposes only fixed error classes and status codes", () => {
+  const checks = {
+    "RE-SH-001": { state: "not-verified", reason: "error", error: { class: "invalid-query", status: 400 } },
+    "PE-AKS-001": { state: "not-verified", reason: "error", error: { class: "private tenant data", status: 401 } },
+  };
+  const { cov } = buildCoverage({ catalog: CAT, manifest: { checks }, pillars: ["reliability", "performance"], lang: "pt-BR" });
+  assert.match(cov.scopeOut.join(" "), /invalid-query, HTTP 400/);
+  assert.match(cov.scopeOut.join(" "), /HTTP 401/);
+  assert.ok(!JSON.stringify(cov).includes("private tenant data"));
+});
+
 test("monitor-metrics: collects 90-day metrics, enforces queryBudget, and passes seal-check", async () => {
   const dir = tmp("waf-mon-");
-  const r = await runCollect({ runDir: dir, catalog: CAT, transport: createFixtureTransport(FIX), scope: scope({ expected: 2 }), pillars: ["cost", "performance"], only: ["CO-MON-001", "PE-MON-001"], redact: { mode: "default", runId: "r1" }, sleep: async () => {}, now: NOW });
+  const transport = createFixtureTransport(FIX);
+  const get = transport.restGet;
+  const requests = [];
+  transport.restGet = (url, ctx) => { requests.push(url); return get(url, ctx); };
+  const r = await runCollect({ runDir: dir, catalog: CAT, transport, scope: scope({ expected: 2 }), pillars: ["cost", "performance"], only: ["CO-MON-001", "PE-MON-001"], redact: { mode: "default", runId: "r1" }, sleep: async () => {}, now: NOW });
+  assert.ok(requests.length);
+  for (const url of requests) {
+    assert.ok(isAllowedMonitorUrl(url), url);
+    assert.equal(new URL(url).searchParams.get("timespan"), "2026-08-27T12:00:00.000Z/2026-11-25T12:00:00.000Z");
+  }
   assert.equal(stateLabel(r.manifest.checks["CO-MON-001"]), "fail");
   assert.equal(stateLabel(r.manifest.checks["PE-MON-001"]), "fail");
   const coRows = jsonl(join(dir, "collected", "CO-MON-001.001.jsonl"));

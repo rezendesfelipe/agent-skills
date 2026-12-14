@@ -98,9 +98,9 @@ Todo achado tem evidência; nada ficou sem verificação.
 - O que o catálogo não cobre fica como não verificado, com o motivo; o relatório não dá nota numérica e não diz que algo está conforme.
 - Não verificado: SE-Q-001 (Controles de identidade no Microsoft Entra ID): aguarda o questionário
 - Não verificado: RE-Q-001 (Objetivos de recuperação estão definidos): aguarda o questionário
-- Não verificado: CO-RSV-001 (Reservas e planos de economia): sem API
+- Não verificado: CO-RSV-001 (Reservas e planos de economia): coletor sem acesso a dados de cobrança. Validar reservas e planos no Cost Management
 - Não verificado: CO-Q-001 (Orçamentos e alertas de gastos): aguarda o questionário
-- Não verificado: OE-DIAG-001 (Configurações de diagnóstico em cada recurso): sem API
+- Não verificado: OE-DIAG-001 (Configurações de diagnóstico em cada recurso): coleta por recurso indisponível. Validar configurações de diagnóstico no Azure Monitor
 - Não verificado: OE-MIG-001 (Cargas de trabalho externas e cobertura de descoberta no Azure Migrate): aguarda o questionário
 - Não verificado: OE-Q-001 (Processo de incidentes e plantão): aguarda o questionário
 - Não verificado: PE-Q-001 (Metas de desempenho e testes de carga): aguarda o questionário

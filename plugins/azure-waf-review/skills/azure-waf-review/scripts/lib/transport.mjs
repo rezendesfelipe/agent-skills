@@ -19,6 +19,9 @@ export function classifyAzError(stderr, { timedOut = false } = {}) {
   if (/\b429\b|too many requests|TooManyRequests/i.test(t)) return { class: "throttled", status: 429 };
   if (/\b403\b|AuthorizationFailed|Forbidden|does not have authorization/i.test(t)) return { class: "no-permission", status: 403 };
   if (/az login|AADSTS|not logged in|\b401\b|Unauthorized/i.test(t)) return { class: "not-logged-in", status: 401 };
+  if (/\b(InvalidQuery|ParserFailure|InvalidTable|InvalidColumn)\b/i.test(t)) return { class: "invalid-query", status: 400 };
+  if (/\b(BadRequest|Bad Request|400)\b/i.test(t)) return { class: "bad-request", status: 400 };
+  if (/\b(ResourceNotFound|Not Found|404)\b/i.test(t)) return { class: "not-found", status: 404 };
   const m = t.match(/\b(408|50[0-4])\b/);
   if (m) return { class: m[1] === "408" ? "timeout" : "http", status: Number(m[1]) };
   return { class: "error", status: null };

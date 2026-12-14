@@ -63,6 +63,7 @@ test("URL allowlist: management.azure.com over https, nothing else", () => {
 });
 
 test("error class from stderr and exit state, never the body", () => {
+  assert.deepEqual(classifyAzError("InvalidQuery secret-name"), { class: "invalid-query", status: 400 });
   assert.deepEqual(classifyAzError("ERROR: Too Many Requests (429)", {}), { class: "throttled", status: 429 });
   assert.deepEqual(classifyAzError("(AuthorizationFailed) The client does not have authorization 403", {}), { class: "no-permission", status: 403 });
   assert.deepEqual(classifyAzError("Please run 'az login' to setup account.", {}), { class: "not-logged-in", status: 401 });
@@ -164,15 +165,17 @@ test("N-5: only the canonical form of https://management.azure.com/ is accepted 
   ]) assert.equal(isAllowedUrl(u, "GET"), false, u);
 });
 
-test("Monitor metrics URL allowlist: only management.azure.com/.../microsoft.insights/metrics with P90D/PT1D and allowlisted metrics", () => {
-  const ok = `https://management.azure.com/subscriptions/${GUID}/resourceGroups/rg/providers/Microsoft.Compute/virtualMachines/vm1/providers/microsoft.insights/metrics?api-version=2023-10-01&timespan=P90D&interval=PT1D&metricnames=Percentage+CPU&aggregation=Average,Maximum`;
+test("Monitor metrics URL allowlist: only management.azure.com/.../microsoft.insights/metrics with a 90-day UTC window and P1D and allowlisted metrics", () => {
+  const ok = `https://management.azure.com/subscriptions/${GUID}/resourceGroups/rg/providers/Microsoft.Compute/virtualMachines/vm1/providers/microsoft.insights/metrics?api-version=2023-10-01&timespan=2026-01-01T00:00:00.000Z/2026-04-01T00:00:00.000Z&interval=P1D&metricnames=Percentage+CPU&aggregation=Average,Maximum`;
   assert.equal(isAllowedMonitorUrl(ok), true);
   for (const bad of [
     ok.replace("Percentage+CPU", "SecretMetric"),
-    ok.replace("P90D", "P1D"),
-    ok.replace("PT1D", "PT5M"),
+    ok.replace("2026-04-01", "2026-04-02"),
+    ok.replace("interval=P1D", "interval=PT1D"),
+    ok.replace(/timespan=[^&]+/, "timespan=P90D"),
+    ok.replace("P1D", "PT5M"),
     ok.replace("Average,Maximum", "Total"),
-    `https://management.azure.com/subscriptions/${GUID}/resourceGroups/rg/providers/Microsoft.Compute/virtualMachines/vm1?api-version=2023-10-01&timespan=P90D&interval=PT1D&metricnames=Percentage+CPU&aggregation=Average,Maximum`,
+    `https://management.azure.com/subscriptions/${GUID}/resourceGroups/rg/providers/Microsoft.Compute/virtualMachines/vm1?api-version=2023-10-01&timespan=2026-01-01T00:00:00.000Z/2026-04-01T00:00:00.000Z&interval=P1D&metricnames=Percentage+CPU&aggregation=Average,Maximum`,
     ok.replace("management.azure.com", "evil.test"),
   ]) assert.equal(isAllowedMonitorUrl(bad), false, bad);
 });

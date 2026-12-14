@@ -410,8 +410,8 @@
         "collector": {
           "kind": "arg",
           "scope": "tenant",
-          "evaluated": "servicehealthresources | where type =~ 'microsoft.resourcehealth/events' | summarize n=count()",
-          "violations": "servicehealthresources | where type =~ 'microsoft.resourcehealth/events' | where tostring(properties.status) =~ 'Active' | project id, subscriptionId, eventType=tostring(properties.eventType), status=tostring(properties.status), title=tostring(properties.title)"
+          "evaluated": "ServiceHealthResources | where type =~ 'microsoft.resourcehealth/events' | summarize n=count()",
+          "violations": "ServiceHealthResources | where type =~ 'microsoft.resourcehealth/events' | where tostring(properties.status) =~ 'Active' | project id, subscriptionId, eventType=tostring(properties.eventType), status=tostring(properties.status), title=tostring(properties.title)"
         }
       },
       "proves": "Azure Service Health reports an Active event (incident, maintenance, or advisory) affecting the subscription.",

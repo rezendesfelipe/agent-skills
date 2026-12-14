@@ -2,6 +2,7 @@
 // exactly one state. A failure at any page of `evaluated` or `violations` voids the whole check (no partial pass or fail).
 // No `az`, no network here: the transport does that. The wait and the clock are injected, so tests need no real time.
 import { createHash } from "node:crypto";
+import { monitorWindow } from "./azread.mjs";
 import { existsSync, readdirSync } from "node:fs";
 import { assertNotLink, makeDirectory, moveFile, removeEntry, writeNew } from "./run-files.mjs";
 import { join } from "node:path";
@@ -204,19 +205,21 @@ async function runRest(check, scope, transport, st, onProgress = null) {
   return { evaluated: n, rows, pages: { evaluated: pages, violations: pages } };
 }
 
-async function runMonitorMetrics(check, scope, transport, st, onProgress = null) {
+
+async function runMonitorMetrics(check, scope, transport, st, now, onProgress = null) {
   const col = check.sources.collector;
   const ev = await roleQuery(check, "evaluated", scope, transport, st, col.resourceQuery);
   const rows = [];
   let vPages = 0;
   const round2 = (v) => Math.round(v * 100) / 100;
   const targets = ev.rows.filter((r) => col.targets[String(r.resourceType ?? "").toLowerCase()]);
+  const timespan = monitorWindow(Date.parse(now()));
   const subTotal = targets.length;
   for (let i = 0; i < subTotal; i++) {
     const r = targets[i];
     const cfg = col.targets[String(r.resourceType ?? "").toLowerCase()];
     const metricParam = cfg.metric.replace(/ /g, "+");
-    const url = `https://management.azure.com${r.id}/providers/microsoft.insights/metrics?api-version=2023-10-01&timespan=P90D&interval=PT1D&metricnames=${metricParam}&aggregation=Average,Maximum`;
+    const url = `https://management.azure.com${r.id}/providers/microsoft.insights/metrics?api-version=2023-10-01&timespan=${timespan}&interval=P1D&metricnames=${metricParam}&aggregation=Average,Maximum`;
     const res = await call(() => transport.restGet(url, { checkId: check.id, role: "metrics", resourceId: r.id, subscription: r.subscriptionId }), st);
     if (res.timeout) throw new Void("timeout", { class: "timeout", status: null });
     vPages++;
@@ -287,7 +290,7 @@ export async function fetchViolations({ check, transport, scope, sleep, budget, 
   try {
     const kind = check.sources.collector.kind;
     if (kind === "rest-get") return { rows: (await runRest(check, scope, transport, st)).rows };
-    if (kind === "monitor-metrics") return { rows: (await runMonitorMetrics(check, scope, transport, st)).rows };
+    if (kind === "monitor-metrics") return { rows: (await runMonitorMetrics(check, scope, transport, st, now)).rows };
     if (kind === "graph-read") return { rows: (await runGraphRead(check, scope, transport, st, now)).rows };
     const plan = antiJoinPlan(check);
     if (plan) return { rows: (await runAntiJoin(check, plan, scope, transport, st)).rows };
@@ -351,7 +354,7 @@ export async function collectCheck({ check, transport, scope, collectedDir, reda
       const r = await runRest(check, scope, transport, st, onProgress);
       evaluated = r.evaluated; rows = r.rows; entry.pages = r.pages;
     } else if (check.sources.collector.kind === "monitor-metrics") {
-      const r = await runMonitorMetrics(check, scope, transport, st, onProgress);
+      const r = await runMonitorMetrics(check, scope, transport, st, now, onProgress);
       evaluated = r.evaluated; rows = r.rows; entry.pages = r.pages;
     } else if (check.sources.collector.kind === "graph-read") {
       const r = await runGraphRead(check, scope, transport, st, now, onProgress);

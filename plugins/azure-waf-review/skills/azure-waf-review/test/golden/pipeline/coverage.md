@@ -26,10 +26,10 @@ Nada foi coletado para estas verificações. A falta de resultado não é uma ap
   - Pergunta: "A autenticação multifator é exigida de todos os administradores, e o acesso privilegiado tem prazo (por exemplo, PIM)?"
 - RE-Q-001 ("Objetivos de recuperação estão definidos"): aguarda o questionário
   - Pergunta: "Os objetivos de tempo e ponto de recuperação estão definidos para cada carga de trabalho e aprovados pelo responsável?"
-- CO-RSV-001 ("Reservas e planos de economia"): sem API
+- CO-RSV-001 ("Reservas e planos de economia"): coletor sem acesso a dados de cobrança. Validar reservas e planos no Cost Management
 - CO-Q-001 ("Orçamentos e alertas de gastos"): aguarda o questionário
   - Pergunta: "Existem orçamentos com alertas definidos para cada assinatura ou carga de trabalho, e quem recebe os alertas?"
-- OE-DIAG-001 ("Configurações de diagnóstico em cada recurso"): sem API
+- OE-DIAG-001 ("Configurações de diagnóstico em cada recurso"): coleta por recurso indisponível. Validar configurações de diagnóstico no Azure Monitor
 - OE-MIG-001 ("Cargas de trabalho externas e cobertura de descoberta no Azure Migrate"): aguarda o questionário
   - Pergunta: "Cargas de trabalho locais ou externas no escopo de migração estão inventariadas no Azure Migrate (ou em um CMDB) com grupos de movimentação e mapeamento de dependências definidos?"
 - OE-Q-001 ("Processo de incidentes e plantão"): aguarda o questionário

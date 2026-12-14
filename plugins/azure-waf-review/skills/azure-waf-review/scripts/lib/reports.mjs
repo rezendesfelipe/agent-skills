@@ -154,6 +154,14 @@ export function buildCoverage({ catalog, manifest, answers, pillars, runId, lang
     if (s.state !== "not-verified" && s.state !== "needs-questionnaire") continue;
     const reason = s.state === "needs-questionnaire" ? "needs-questionnaire" : s.reason;
     const entry = { check: k.id, pillar: k.pillar, title: checkTexts(k, lang).title, reason, reasonText: REASON_NAMES[lang][reason] ?? reason };
+    if (reason === "error") {
+      const err = manifest.checks[k.id]?.error;
+      const known = ["invalid-query", "bad-request", "not-found", "format", "inconsistent", "refused", "not-logged-in", "network", "throttled", "budget", "http"];
+      const details = [known.includes(err?.class) && err.class, Number.isInteger(err?.status) && err.status >= 100 && err.status < 600 && `HTTP ${err.status}`].filter(Boolean);
+      if (details.length) entry.reasonText += ` (${details.join(", ")})`;
+    }
+    if (reason === "no-api" && k.id === "CO-RSV-001") entry.reasonText = lang === "pt-BR" ? "coletor sem acesso a dados de cobrança. Validar reservas e planos no Cost Management" : "billing data outside collector scope. Review reservations and savings plans in Cost Management";
+    if (reason === "no-api" && k.id === "OE-DIAG-001") entry.reasonText = lang === "pt-BR" ? "coleta por recurso indisponível. Validar configurações de diagnóstico no Azure Monitor" : "per-resource collection unavailable. Review diagnostic settings in Azure Monitor";
     const q = k.sources?.questionnaire;
     if (q && (reason === "needs-questionnaire" || reason === "unanswered")) { entry.questionnaireId = q.id; entry.question = q.text?.[lang] ?? q.text?.en; }
     cov.notVerified.push(entry);
