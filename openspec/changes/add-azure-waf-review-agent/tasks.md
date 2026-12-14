@@ -1,7 +1,7 @@
 ## Remaining validation
 
 - Windows host and WSL checks (1.8), independent Azure counts (1.14), live hook behavior (4.10) and marketplace layout (4.11) need the private smoke. See the manual evidence register in `design.md`.
-- External sharing of default labels (2.11) and relaxing the guard (4.14) require maintainer decisions. Strict labels omit GUID suffixes. Current guard restrictions remain in force.
+- External sharing requires strict redaction (2.11). Current guard restrictions remain in force.
 - Section 5 tracks private setup, manual execution, conditional fallback and official counts. Release approval remains separate.
 
 ## 0. Proposal (this pull request)
@@ -190,7 +190,7 @@ Red commit first (the reviewer's repros as tests), then the fix commit. Fixed: t
 
 - [x] 2.9 Bind Portuguese twins and exported controls to the plan, manifest and catalog digest. Validate the exported set against waf-ids.json. Tests edit each file and reject additional ids.
 - [x] 2.10 Edited labels reject markup and separately flag off-palette font, background and SVG colors in review2.test.mjs.
-- [ ] 2.11 **A label made of the last four hex characters of a GUID.** A resource whose name is a GUID is shown as `<type> ...<last 4>` (and a subscription without a name as "Assinatura ...<last 4>"). Four hex characters are not an identifier, but they help to match a diagram to the portal and are derived from an id. Not decided. Accept when: the maintainer decides whether it is acceptable for a diagram that leaves the team, and strict mode or a flag drops it if not. **Local safeguard.** Strict labels suppress GUID suffixes, including embedded GUIDs. External disclosure in default mode still needs a maintainer decision.
+- [x] 2.11 Maintainer decision on 2026-12-14. External sharing requires strict redaction. Default WAF builds warn that the diagram is internal. Strict labels omit GUID suffixes.
 - [x] 2.12 **`Link` in capitals.** `check` refuses the attributes `link`, `href` and `src` by exact lower-case name; draw.io reads attribute names as written, and a `Link` or `HREF` is not refused. Not done. Accept when: the comparison is case-insensitive over every attribute of the wrapper and the cell, with a test for `Link`, `HREF` and `Src`. **Closed in the second review round of PR 2+3:** `check` compares attribute names case-insensitively (`link`, `href`, `src`, any name with `href` or `xlink`, event handlers `on*`, `placeholders`, namespaced names, a known name in another case such as `Style` or `Tooltip`, and an `html` value other than `1`), on the wrapper and on the inner cell, and refuses markup in every attribute of every element (page names included), a second inner cell or any unexpected child, and a style key written twice (`test/review2.test.mjs`).
 - [x] 2.13 Run the pt-BR report contract in the assessment-report job with docs-generator installed. AZURE_WAF_REQUIRE_CONTRACT=1 makes missing prerequisites fatal.
 

@@ -96,3 +96,14 @@ test("edited labels reject markup and independently flag off-palette inline colo
     await refused(edited, /#123456.*palette/);
   }
 });
+
+test("WAF diagram builds flag default redaction as internal only", () => {
+  const dir = tmp();
+  const file = join(dir, "topology.json");
+  for (const redact of ["default", "strict"]) {
+    writeJson(file, { ...topology(), source: { kind: "azure-waf-review", redact } });
+    const result = run(["build", "--topology", file, "--out", join(dir, redact + ".drawio")], { cwd: dir });
+    assert.equal(result.code, 0, result.out);
+    assert.equal(/Internal use only.*--redact strict/.test(result.out), redact === "default");
+  }
+});

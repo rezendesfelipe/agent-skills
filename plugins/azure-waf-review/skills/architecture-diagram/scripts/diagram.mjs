@@ -147,6 +147,9 @@ async function cmdBuild(args) {
     process.exitCode = 1;
     return;
   }
+  if (topology.source?.kind === "azure-waf-review" && topology.source.redact !== "strict") {
+    console.warn("Internal use only. Sharing a WAF diagram outside the team requires a new run with --redact strict.");
+  }
   const sev = await severitySource(args, topology);
   const r = buildDiagram(topology, { lang: args.lang ?? "en", severity: sev.ok ? { counts: sev.counts, note: sev.note } : false, severityReason: sev.reason, armIds: Boolean(args["arm-ids"]) });
   const bad = checkDiagram(r.xml, { armIds: Boolean(args["arm-ids"]) });
