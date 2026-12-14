@@ -28,7 +28,10 @@ test("the pipeline produces the pt-BR report with the unreviewed stamp, the cove
   const p = pipeline();
   assert.equal(p.render.code, 0, p.render.out);
   const md = p.report("report.md");
-  assert.match(md, /lang: "pt-BR"/);
+  assert.match(p.report("report.source.md"), /lang: "pt-BR"/);
+  assert.match(md, /^# /);
+  assert.match(md, /\n\n\| Pilar .*\n\| --- .*\n\| Segurança /);
+  assert.match(md, /\]\(annex-findings.md\)/);
   assert.match(md, /não foi revisado por uma pessoa/i);
   assert.match(md, /Azure Well-Architected Framework/);
   assert.match(p.report("annex-frameworks.md"), /azure-waf/);
@@ -198,7 +201,7 @@ test("docs-generator check passes on the pt-BR report of this pipeline (skipped 
   if (!existsSync(join(DOCS, "node_modules", "yaml"))) return t.skip("docs-generator dependencies are not installed (run npm ci in plugins/docs-generator/skills/docs-generator)");
   const p = pipeline();
   assert.equal(p.render.code, 0, p.render.out);
-  const r = spawnSync(process.execPath, [join(DOCS, "scripts", "docs.mjs"), "check", join(p.runDir, "report", "report.md"), "--json"], { cwd: DOCS, encoding: "utf8" });
+  const r = spawnSync(process.execPath, [join(DOCS, "scripts", "docs.mjs"), "check", join(p.runDir, "report", "report.source.md"), "--json"], { cwd: DOCS, encoding: "utf8" });
   assert.equal(r.status, 0, `${r.stdout}${r.stderr}`);
   assert.deepEqual(JSON.parse(r.stdout).errors, []);
 });

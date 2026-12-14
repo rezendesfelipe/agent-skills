@@ -44,7 +44,7 @@ test("init to render: review is required, approval is recorded, and the report i
   r = run(["render", "--out", out]);
   assert.equal(r.code, 0, r.out);
   const files = readdirSync(join(out, "report")).sort();
-  assert.deepEqual(files, ["annex-evidence.md", "annex-findings.md", "annex-method.md", "report.json", "report.md"]);
+  assert.deepEqual(files, ["annex-evidence.md", "annex-findings.md", "annex-method.md", "report.json", "report.md", "report.source.md"]);
   const md = readFileSync(join(out, "report", "report.md"), "utf8");
   assert.match(md, /We found 2 findings, 1 Critical\./);
   assert.ok(!md.includes("not human-reviewed"));
@@ -106,7 +106,7 @@ test("Portuguese report through the CLI", () => {
   run(["review", "--approve", "--by", "A", "--date", "2026-11-21", "--out", out]);
   assert.equal(run(["render", "--out", out]).code, 0);
   const md = readFileSync(join(out, "report", "report.md"), "utf8");
-  assert.match(md, /lang: "pt-BR"/);
+  assert.match(md, /^# .*\n[\s\S]*## Resumo executivo/);
   assert.match(md, /# Principais achados/);
   assert.match(md, /\| ID \| Achado \| Severidade \| Confiança \| Esforço \|/);
 });

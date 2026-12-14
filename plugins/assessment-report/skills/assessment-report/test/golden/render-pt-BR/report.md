@@ -1,34 +1,14 @@
----
-title: "Technical assessment"
-subtitle: "Acme platform"
-author: "Ana Souza"
-date: "2026-11-20"
-version: "1.0"
-lang: "pt-BR"
-summary: |2
-  **7 findings are backed by evidence** and 1 of them are Critical.
+# Technical assessment
 
-  1 claim could not be verified and needs evidence before it is acted on.
-sources:
-  - title: "CIS Microsoft Azure Foundations Benchmark (2.0.0)"
-    url: "https://example.com/cis"
-    date: "2023-02-23"
-    accessed: "2026-11-01"
-annexes:
-  - title: "Registro de achados"
-    file: "annex-findings.md"
-  - title: "Índice de evidências e registro de verificação"
-    file: "annex-evidence.md"
-  - title: "Mapeamento de frameworks"
-    file: "annex-frameworks.md"
-  - title: "Método e limites"
-    file: "annex-method.md"
-changes:
-  - version: "1.0"
-    date: "2026-11-20"
-    author: "Ana Souza"
-    description: "Primeira emissão do relatório de avaliação com 7 achado(s) e 1 não verificado(s)."
----
+Acme platform
+
+Ana Souza · 2026-11-20 · v1.0
+
+## Resumo executivo
+
+**7 findings are backed by evidence** and 1 of them are Critical.
+
+1 claim could not be verified and needs evidence before it is acted on.
 
 # Avaliação em resumo
 
@@ -147,3 +127,14 @@ Estas afirmações não têm evidência que um script possa conferir. Não são 
 - The repository is the source of truth.
 
 Um script conferiu que cada trecho citado existe onde o relatório diz que existe. Ele não conferiu se o trecho sustenta a afirmação; esse julgamento é do leitor, e por isso os achados Críticos e Altos mostram as citações.
+
+## Fontes
+
+- CIS Microsoft Azure Foundations Benchmark (2.0.0) — https://example.com/cis
+
+## Anexos
+
+- [Registro de achados](annex-findings.md)
+- [Índice de evidências e registro de verificação](annex-evidence.md)
+- [Mapeamento de frameworks](annex-frameworks.md)
+- [Método e limites](annex-method.md)

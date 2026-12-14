@@ -117,8 +117,8 @@ Approved by Ana Exemplo on 2026-11-25. Next: render
 Real output (command: `node scripts/assess.mjs render --out ./assessment-report`):
 
 ```text output
-Wrote 5 file(s) in .../report: report.md, annex-findings.md, annex-evidence.md, annex-method.md, report.json
-Next: hand report/report.md to the docs-generator skill (it asks which theme to use), then run finish. Without docs-generator, deliver report.md and report.json and say PDF and DOCX need that plugin.
+Wrote 6 file(s) in .../report: report.md, report.source.md, annex-findings.md, annex-evidence.md, annex-method.md, report.json
+Next: hand report/report.source.md to the docs-generator skill (it asks which theme to use), then run finish. Without docs-generator, deliver report.md and report.json and say PDF and DOCX need that plugin.
 ```
 
 Tips (en):

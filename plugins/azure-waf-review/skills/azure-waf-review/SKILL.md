@@ -24,7 +24,7 @@ Reads an Azure tenant with a fixed catalog of checks (`scripts/waf.mjs`), seals 
 4. **Map and assess.** `waf.mjs map --run <id> --lang pt-BR` writes evidence and finding stubs. `assess.mjs init --scope-file references/scope.azure-waf.pt-BR.json --root <run>/collected ...`, `inventory`, then merge the stubs and add impact, likelihood, rationale and recommendation per pillar (`references/pillars.md`). `assess.mjs verify --catalog azure-waf=catalog/azure-waf-controls.json`, `classify`, `check`.
 5. **Topology and diagram.** `waf.mjs topology --run <id> --lang pt-BR` (or `--mode dependencies|iam`), then `architecture-diagram` (`build`, `check`). External sharing requires `--redact strict`.
 6. **Render.** `waf.mjs render --run <id>` (seal-check, cap-check, then the renderer with `--unreviewed`). A Critical finding is refused until the user ran `reverify` for its check: ask them to run it. If they cannot, keep the finding as Critical and declare the limit (the report cannot be rendered until the gate passes, and that is the intended outcome); never change impact or likelihood to get past the gate. Change a rating only when new evidence changes the facts, and say why.
-7. **Return** the paths (`report/report.md`, `coverage.md`, the `.drawio`) and the numbers of `waf.mjs status --run <id> --json`. Say the report is not human reviewed; approval is the user's.
+7. **Return** the paths (`report/report.md`, `coverage.md`, the `.drawio`) and the numbers of `waf.mjs status --run <id> --json`. Say the report is not human reviewed; approval is the user's. Use `report/report.source.md` for docs-generator.
 
 ## Interrupts: stop and ask
 

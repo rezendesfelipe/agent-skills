@@ -1,42 +1,22 @@
----
-title: "Revisão Well-Architected"
-subtitle: "Cliente Exemplo"
-author: "Autor Exemplo"
-date: "2026-11-25"
-version: "1.0"
-lang: "pt-BR"
-summary: |2
-  Revisão técnica com 50 achados.
-
-  | Pilar | Verificações | Avaliadas (dados selados) | Questionário | Aguardando | Não verificadas (motivos) | IDs WAF com verificação |
-  | --- | --- | --- | --- | --- | --- | --- |
-  | Segurança | 18 | 17 | 0 | 1 | 0 | 6 de 12 |
-  | Confiabilidade | 9 | 8 | 0 | 1 | 0 | 4 de 10 |
-  | Otimização de custos | 19 | 17 | 0 | 1 | sem API: 1 | 6 de 14 |
-  | Excelência operacional | 8 | 5 | 0 | 2 | sem API: 1 | 4 de 11 |
-  | Eficiência de desempenho | 6 | 5 | 0 | 1 | 0 | 3 de 12 |
-sources:
-  - title: "Azure Well-Architected Framework (checklists de 2025-10-30 a 2026-06-26 (uma data por pilar, em catalog/waf-ids.json))"
-    url: "https://learn.microsoft.com/azure/well-architected/"
-    date: "2026-11-25"
-    accessed: "2026-11-25"
-annexes:
-  - title: "Registro de achados"
-    file: "annex-findings.md"
-  - title: "Índice de evidências e registro de verificação"
-    file: "annex-evidence.md"
-  - title: "Mapeamento de frameworks"
-    file: "annex-frameworks.md"
-  - title: "Método e limites"
-    file: "annex-method.md"
-changes:
-  - version: "1.0"
-    date: "2026-11-25"
-    author: "Autor Exemplo"
-    description: "Primeira emissão do relatório de avaliação com 50 achado(s) e 0 não verificado(s)."
----
+# Revisão Well-Architected
 
 > **Este relatório não foi revisado por uma pessoa. Foi gerado sem a aprovação de um revisor.**
+
+Cliente Exemplo
+
+Autor Exemplo · 2026-11-25 · v1.0
+
+## Resumo executivo
+
+Revisão técnica com 50 achados.
+
+| Pilar | Verificações | Avaliadas (dados selados) | Questionário | Aguardando | Não verificadas (motivos) | IDs WAF com verificação |
+| --- | --- | --- | --- | --- | --- | --- |
+| Segurança | 18 | 17 | 0 | 1 | 0 | 6 de 12 |
+| Confiabilidade | 9 | 8 | 0 | 1 | 0 | 4 de 10 |
+| Otimização de custos | 19 | 17 | 0 | 1 | sem API: 1 | 6 de 14 |
+| Excelência operacional | 8 | 5 | 0 | 2 | sem API: 1 | 4 de 11 |
+| Eficiência de desempenho | 6 | 5 | 0 | 1 | 0 | 3 de 12 |
 
 # Avaliação em resumo
 
@@ -137,3 +117,14 @@ Todo achado tem evidência; nada ficou sem verificação.
 - Um achado selado prova que uma linha existia em um arquivo produzido pelo coletor naquele momento; um Crítico só sai no relatório depois de o usuário confirmar a consulta com reverify.
 
 Um script conferiu que cada trecho citado existe onde o relatório diz que existe. Ele não conferiu se o trecho sustenta a afirmação; esse julgamento é do leitor, e por isso os achados Críticos e Altos mostram as citações.
+
+## Fontes
+
+- Azure Well-Architected Framework (checklists de 2025-10-30 a 2026-06-26 (uma data por pilar, em catalog/waf-ids.json)) — https://learn.microsoft.com/azure/well-architected/
+
+## Anexos
+
+- [Registro de achados](annex-findings.md)
+- [Índice de evidências e registro de verificação](annex-evidence.md)
+- [Mapeamento de frameworks](annex-frameworks.md)
+- [Método e limites](annex-method.md)

@@ -37,7 +37,7 @@ Not for fixing the assessed system, scanning for vulnerabilities, or scoring mat
 6. **Narrate.** Write `summary` (Markdown, no headings, no HTML; use tokens such as `{{count.critical}}`, `{{count.high}}`, `{{count.unverified}}` and never count yourself) and `decisions` (what the client must decide).
 7. **Review (the user).** `review --out <out>` prints the packet: Critical and High findings with quotes, Not verified, Verify first and the summary. Present it. If the user edits anything, the flow returns to `verify`. After their explicit yes: `review --approve --by "<their name>" --out <out>`. Use `render --unreviewed` only if the user declines review; it stamps the report as not human-reviewed.
 8. **Render.** `render --out <out>` writes `report/report.md`, `annex-*.md` and `report.json`, and refuses if a secret pattern appears.
-9. **Delegate.** Read `references/report-format.md`. Load the `docs-generator` skill and follow its workflow on `<out>/report/report.md`; it asks which theme to use, so do not choose one. Without `docs-generator`, deliver `report.md` and `report.json` and say PDF and DOCX need that plugin.
+9. **Delegate.** Read `references/report-format.md`. Load the `docs-generator` skill and follow its workflow on `<out>/report/report.source.md`; it asks which theme to use, so do not choose one. Without `docs-generator`, deliver `report.md` and `report.json` and say PDF and DOCX need that plugin.
 10. **Finish.** `finish --out <out>` prints the paths and run metadata.
 
 ## Evidence in one minute

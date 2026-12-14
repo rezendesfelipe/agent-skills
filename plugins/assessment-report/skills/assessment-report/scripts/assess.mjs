@@ -495,7 +495,7 @@ async function cmdRender() {
   saveState(out, state);
   print(`Wrote ${Object.keys(files).length} file(s) in ${P.report}: ${Object.keys(files).join(", ")}`);
   if (state.unreviewed) print("The report is stamped as NOT human-reviewed.");
-  print("Next: hand report/report.md to the docs-generator skill (it asks which theme to use), then run finish. Without docs-generator, deliver report.md and report.json and say PDF and DOCX need that plugin.");
+  print("Next: hand report/report.source.md to the docs-generator skill (it asks which theme to use), then run finish. Without docs-generator, deliver report.md and report.json and say PDF and DOCX need that plugin.");
 }
 
 function cmdFinish() {

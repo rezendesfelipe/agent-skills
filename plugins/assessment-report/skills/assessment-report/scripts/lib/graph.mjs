@@ -22,7 +22,7 @@ export const NODES = {
   narrate: { type: "M", does: "write summary (with {{count.*}} tokens) and decisions" },
   review: { type: "H", does: "the user reviews Critical and High findings, Not verified and the summary", command: "review" },
   render: { type: "C", does: "write Markdown, annexes and JSON", command: "render" },
-  delegate: { type: "handoff", does: "hand report/report.md to the docs-generator skill" },
+  delegate: { type: "handoff", does: "hand report/report.source.md to the docs-generator skill" },
   finish: { type: "C+M", does: "paths, run metadata, what was not verified", command: "finish" },
 };
 
@@ -70,7 +70,7 @@ const DO_AT = {
   narrate: "write the summary and decisions in assessment.json, then run `review`",
   review: "show the review packet to the user; after an explicit yes run `review --approve --by <name>`",
   render: "run `render`",
-  delegate: "hand report/report.md to the docs-generator skill, then run `finish`",
+  delegate: "hand report/report.source.md to the docs-generator skill, then run `finish`",
   finish: "the flow is complete",
 };
 
