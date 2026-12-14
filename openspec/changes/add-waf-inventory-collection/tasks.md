@@ -1,6 +1,6 @@
 ## 0. Gate 1
 
-- [ ] 0.1 Maintainer approval naming `add-waf-inventory-collection`.
+- [x] 0.1 The [maintainer’s Gate 1 comment](https://github.com/rezendesfelipe/agent-skills/pull/56#issuecomment-7325020390) explicitly approves only `add-waf-inventory-collection`.
 
 ## 1. Inventory read set
 
@@ -18,4 +18,4 @@
 - [x] 3.1 `test/inventory.test.mjs` and `test/fixtures/inventario` (seal tamper, redaction, ceiling, empty subscription, peering and Private Endpoint edges, compatibility).
 - [x] 3.2 `SKILL.md`, `references/catalog-format.md`, `references/privacy.md`, `CHANGELOG.md`.
 - [x] 3.3 Review round: KQL validator hardening, strict ARM id aliasing, consent line, budget slice, `inventoryExpected`, resume, edge and label fixes, test cleanup of `/tmp`.
-- [ ] 3.4 Independent code and security review; green CI.
+- [x] 3.4 [PR #56](https://github.com/rezendesfelipe/agent-skills/pull/56) records two independent code and security review rounds with no critical or high finding left open. Two macOS jobs were cancelled on the PR. The [validation run on merge commit 3a06f82](https://github.com/rezendesfelipe/agent-skills/actions/runs/46752420573) passed, including macOS on Node 20, 22 and 24.

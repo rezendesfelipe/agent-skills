@@ -11,5 +11,5 @@
 
 ## 2. Review, PR & Gate 2
 
-- [ ] 2.1 Independent read-only code & security review (`Verdict: approved`) and green CI on PR.
+- [x] 2.1 Independent read-only code & security review (`Verdict: approved`) and green CI on PR. [PR #52](https://github.com/rezendesfelipe/agent-skills/pull/52) records the independent verdict as `approved`. All 28 final checks passed.
 - [ ] 2.2 Gate 2: version bump/release only after explicit maintainer OK naming the version.
