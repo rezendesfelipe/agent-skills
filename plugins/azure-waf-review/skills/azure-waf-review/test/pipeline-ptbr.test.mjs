@@ -168,6 +168,17 @@ test("severity badges: after a passing render the topology carries them (from se
   assert.equal(diagram(args, { cwd: p.cwd }).code, 0);
   assert.match(readFileSync(out, "utf8"), /role="severity-badge"/);
   assert.equal(diagram(["check", out], { cwd: p.cwd }).code, 0);
+  const moved = structuredClone(topo);
+  const from = moved.nodes.find((n) => n.badges?.some((b) => b.kind === "severity"));
+  const to = moved.nodes.find((n) => !n.badges && n.kind.startsWith("microsoft."));
+  to.badges = from.badges;
+  delete from.badges;
+  writeJson(join(p.runDir, "topology.json"), moved);
+  const edited = diagram([...args, "--force"], { cwd: p.cwd });
+  assert.equal(edited.code, 0, edited.out);
+  assert.match(edited.out, /differ from the sealed evidence/);
+  assert.ok(!readFileSync(out, "utf8").includes("severity-badge"));
+  writeJson(join(p.runDir, "topology.json"), topo);
   // the assessment changes after cap-check passed: the summary is stale, so no badge (and topology draws none either)
   const a = readJson(join(p.runDir, "assessment.json"));
   a.summary += " ";
