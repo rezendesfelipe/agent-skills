@@ -50,6 +50,7 @@ Change `add-prompt-examples` (OpenSpec; pull request #29) is also in this sectio
 
 ### Fixed
 
+- **Azure WAF review integrity.** Consent escapes invisible characters. The catalog now includes the Portuguese text and exported control IDs, so older runs need a new plan and collection. Diagrams check WAF node badges against cited evidence and omit GUID suffixes in strict labels. The guard checks run subtrees for links before recursive searches.
 - **Azure WAF coverage integrity.** `seal-check` and JSON status flag edited, incomplete or stale coverage files. Rerun `coverage` to rebuild the pair from verified inputs and current answers.
 - **Azure WAF collection.** Collection checks the plan, consent metadata, mode and catalog before starting Azure CLI. Coverage and JSON status distinguish planned pillars from those with collector results.
 - **Azure WAF on Windows.** The production transport now enforces the same native Windows refusal as consent. Use the Linux Azure CLI inside WSL Ubuntu. The transport never starts a shell.
