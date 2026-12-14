@@ -297,3 +297,41 @@ test("a GUID inside a longer resource name is shortened, so the diagram never re
   assert.equal(shortenGuids(`a-${g}-b-${g}`), "a-…d184-b-…d184", "every GUID of the name");
   assert.equal(shortenGuids("12345678-1234-1234-1234-12345678"), "12345678-1234-1234-1234-12345678", "a near-miss is not a GUID");
 });
+
+test("internal-diagram restores names privately without changing the strict topology", { skip: !hasDiagram() }, () => {
+  const { cwd, runDir, env } = collectAll({ fixtures: completeFixture(), strict: true });
+  const before = readFileSync(join(runDir, "topology.json"), "utf8");
+  const dir = join(env.XDG_STATE_HOME, "waf-review", "r1");
+  const args = ["internal-diagram", "--run", "r1"];
+  const result = run(args, { cwd, env });
+  assert.equal(result.code, 0, result.out);
+  const file = join(dir, "dependencies.internal.drawio");
+  const xml = readFileSync(file, "utf8");
+  assert.match(xml, /rg-hub|rg-data/i);
+  assert.match(xml, /nsg-hub|vm-web|stcontoso/i);
+  assert.doesNotMatch(xml, /00000000-0000-0000-0000-000000000/);
+  assert.doesNotMatch(result.out, /rg-hub|rg-data|nsg-hub|vm-web|stcontoso/i);
+  assert.equal(readFileSync(join(runDir, "topology.json"), "utf8"), before);
+  appendFileSync(file, "edited");
+  assert.notEqual(run(args, { cwd, env }).code, 0);
+  assert.ok(readFileSync(file, "utf8").endsWith("edited"));
+});
+
+test("internal labels keep subscription IDs, GUIDs and unsafe values out of the diagram", { skip: !hasDiagram() }, async () => {
+  const { nameNodes } = await import("../scripts/lib/internal-diagram.mjs");
+  const guid = "12345678-abcd-abcd-abcd-123456789abc";
+  const nodes = [
+    { id: "sub:x", kind: "subscription", label: "sub-01" },
+    { id: "rg:x", kind: "resourceGroup", label: "rg-01" },
+    { id: "res:x", label: "res-001" },
+    { id: "res:y", label: "res-002" },
+    { id: "res:z", label: "subnets …abcd", attributes: { armId: "/mock/res-003" } },
+  ];
+  const aliases = {
+    subscription: { [guid]: "sub-01" },
+    resourceGroup: { "rg-app-prod-brs-01": "rg-01" },
+    resource: { ["vm-" + guid]: "res-001", "<unsafe>": "res-002", "network/snet-app": "res-003" },
+  };
+  assert.equal(nameNodes({ nodes }, aliases), 3);
+  assert.deepEqual(nodes.map(n => n.label), ["sub-01", "rg-app-prod-brs-01", "vm-…", "res-002", "snet-app"]);
+});

@@ -31,3 +31,9 @@ A full collect also reads the network (see `catalog-format.md`, "Inventory"): VN
 ## Sharing diagrams outside the team
 
 Only share diagrams from a run consented with `--redact strict`. Default diagrams are internal because labels can reveal names and the last four characters of a GUID. For a default run, obtain a new strict consent and regenerate the diagram from the new collection. Do not share the alias file. Review labels and topology for sensitive information before distribution.
+
+## Named diagrams for internal use
+
+When the user requests actual resource names on a strict run, the main session can run `node <waf-engine> internal-diagram --run <id> --mode dependencies --lang pt-BR`. Use `findings` for the findings view or `iam` for the permissions view. Keep the reviewer guard unchanged. Never open the alias map or the internal file in the conversation. Return only the path and count.
+
+The command verifies the seal and uses the local alias map in memory. It writes a private `<mode>.internal.drawio` beside the map, outside the shared run. Purging the run removes this copy. Resource and group labels use available safe names. Subscription and identity aliases remain protected. GUIDs are masked, long names are shortened, and unresolvable names keep their protected labels. Severity badges are omitted. Never distribute this copy outside the team. For external sharing use the original strict diagram.

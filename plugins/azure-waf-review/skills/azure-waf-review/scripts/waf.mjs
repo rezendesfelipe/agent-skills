@@ -25,7 +25,7 @@ import { makeAliaser, sanitizeString } from "./lib/redact.mjs";
 import { buildCoverage, buildMap, buildQuestionnaire, buildSummaries, collectedPillars, coverageMarkdown, effectiveStates, readAnswers, readManifest } from "./lib/reports.mjs";
 import { runConsentProblems, runPlanProblems, sealCheck } from "./lib/seal.mjs";
 import { createAzTransport, createFixtureTransport } from "./lib/transport.mjs";
-import { UsageError, assertNotLink, checkRunId, runSha, sha256, writeFileAtomic, writeJsonFile } from "./lib/util.mjs";
+import { UsageError, readRegular, assertNotLink, checkRunId, runSha, sha256, writeFileAtomic, writeJsonFile } from "./lib/util.mjs";
 
 const HELP = `waf.mjs ${ENGINE_VERSION}: deterministic collector for the Azure Well-Architected review (read-only)
 
@@ -44,6 +44,7 @@ Commands the agent may run:
   coverage      --run <id> [--lang en|pt-BR] [--json]   per-pillar counts and every not-verified item (writes coverage.json and coverage.md)
   questionnaire --run <id> [--json]   writes questionnaire.json and returns pending questions
   map           --run <id> [--lang en|pt-BR]   evidence entries and finding stubs for assessment-report (writes map.json)
+  internal-diagram --run <id> [--mode dependencies|findings|iam] [--lang en|pt-BR]  private named draw.io copy from strict aliases
   topology      --run <id> [--mode findings|dependencies|iam] [--lang en|pt-BR] [--title <text>] [--levels L0,L1,L2]
                 seal-check, then topology.json (or topology-dependencies.json / topology-iam.json) from the sealed data: tenant, management group,
                 subscriptions, resource groups and the resources/identities, redacted, at most 2,000 nodes, and what it does not cover
@@ -61,6 +62,7 @@ const FLAGS = {
   collect: { value: ["run", "fixtures", "pillar", "check"], bool: ["resume", "json"] },
   "seal-check": { value: ["run"], bool: ["json", "require-assessment"] },
   coverage: { value: ["run", "lang"], bool: ["json"] },
+  "internal-diagram": { value: ["run", "mode", "lang"], bool: [] },
   topology: { value: ["run", "mode", "lang", "title", "levels"], bool: ["json"] },
   questionnaire: { value: ["run"], bool: ["json"] },
   map: { value: ["run", "lang"], bool: ["json"] },
@@ -479,6 +481,29 @@ function cmdMap(args) {
   out(`map.json: ${m.findings.length} finding stub(s), ${m.evidence.length} evidence entr${m.evidence.length === 1 ? "y" : "ies"}. Merge them into assessment.json, then run assess.mjs verify.`);
 }
 
+async function cmdInternalDiagram(args) {
+  const { id, runDir } = runPaths(args);
+  const run = loadRun(runDir);
+  const lang = checkLang(args.lang ?? "pt-BR");
+  const mode = args.mode ?? "dependencies";
+  if (!TOPO_MODES.includes(mode)) throw new UsageError("Invalid diagram mode");
+  if (run.redact !== "strict") throw new Refusal("Use topology directly for a default run.");
+  const catalog = loadCatalog();
+  if (!sealCheck({ runDir, catalog }).ok) throw new Refusal("Internal export refused: seal-check failed.");
+  const target = join(stateBase(), id, mode + ".internal.drawio");
+  const { internalDiagram, untouched } = await import("./lib/internal-diagram.mjs");
+  if (existsSync(target) && !untouched(readRegular(target).toString("utf8"))) throw new Refusal("Move the edited internal diagram before rebuilding.");
+  const topology = buildTopology({ runDir, run, catalog, lang, mode });
+  let result;
+  try {
+    result = internalDiagram(topology, JSON.parse(readRegular(aliasFile(id)).toString("utf8")), lang);
+  } catch {
+    throw new Refusal("Internal export failed. Check the local alias map and diagram validation. No names were printed.");
+  }
+  writeFileAtomic(target, result.xml, 0o600);
+  out(`Internal use only. ${result.count} named nodes. File: ${target}`);
+}
+
 function cmdTopology(args) {
   const { runDir } = runPaths(args);
   const mode = args.mode ?? "findings";
@@ -610,6 +635,7 @@ async function main() {
   if (cmd === "questionnaire") return cmdQuestionnaire(args);
   if (cmd === "map") return cmdMap(args);
   if (cmd === "consent") return cmdConsent(args);
+  if (cmd === "internal-diagram") return cmdInternalDiagram(args);
   if (cmd === "topology") return cmdTopology(args);
   if (cmd === "cap-check") return cmdCapCheck(args);
   if (cmd === "render") return cmdRender(args);
