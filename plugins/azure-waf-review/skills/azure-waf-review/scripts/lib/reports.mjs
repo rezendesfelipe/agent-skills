@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { PILLARS } from "./catalog.mjs";
 import { PILLAR_NAMES, REASON_NAMES, TXT, checkTexts } from "./i18n.mjs";
 import { sanitizeString } from "./redact.mjs";
-import { lf, sha256, writeFileAtomic, writeJsonFile } from "./util.mjs";
+import { lf, readRegular, sha256, writeFileAtomic, writeJsonFile } from "./util.mjs";
 
 export const ANSWERS = ["yes", "partial", "no", "unknown", "not-applicable"];
 export const SUMMARY_MAX_CHARS = 8000;
@@ -32,7 +32,7 @@ export function readAnswers(runDir, catalog) {
   const f = join(runDir, "questionnaire.answers.json");
   if (!existsSync(f)) return { answers: null };
   let j;
-  try { j = JSON.parse(readFileSync(f, "utf8")); } catch (e) { return { error: `questionnaire.answers.json is not valid JSON (${e.message})` }; }
+  try { j = JSON.parse(readRegular(f).toString("utf8")); } catch (e) { return { error: `questionnaire.answers.json is not valid JSON (${e.message})` }; }
   if (!Array.isArray(j?.answers)) return { error: "questionnaire.answers.json needs an answers list" };
   const known = new Set(catalog.checks.map((c) => c.sources?.questionnaire?.id).filter(Boolean));
   const map = new Map();

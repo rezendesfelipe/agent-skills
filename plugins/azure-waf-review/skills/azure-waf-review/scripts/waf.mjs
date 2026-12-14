@@ -366,7 +366,7 @@ function cmdSealCheck(args) {
 function sealGate(cmd, runDir, catalog, outputs) {
   // no manifest is NOT "nothing to check": it is a run that was never collected or whose sealed data was removed, and either way there is
   // nothing trusted to read, so the gate fails closed and removes the old output
-  const r = existsSync(join(runDir, "collected", "manifest.json")) ? sealCheck({ runDir, catalog }) : { ok: false, problems: ["collected/manifest.json is missing: nothing is sealed (run collect first, or the collected folder was removed)"] };
+  const r = existsSync(join(runDir, "collected", "manifest.json")) ? sealCheck({ runDir, catalog, regeneratingCoverage: cmd === "coverage" }) : { ok: false, problems: ["collected/manifest.json is missing: nothing is sealed (run collect first, or the collected folder was removed)"] };
   if (r.ok) return true;
   for (const f of outputs) removeEntry(join(runDir, f), { force: true });
   out(`${cmd} REFUSED: seal-check failed (${r.problems.length}); the collected data is not trusted, so nothing was read from it and no output was written:`);

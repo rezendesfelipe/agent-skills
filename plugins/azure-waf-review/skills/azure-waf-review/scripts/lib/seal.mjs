@@ -5,7 +5,7 @@ import { existsSync, lstatSync, readdirSync, realpathSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { PILLARS, inventoryQuerySha, querySha } from "./catalog.mjs";
 import { readConsent } from "./consent.mjs";
-import { summaryTexts } from "./reports.mjs";
+import { buildCoverage, coverageMarkdown, readAnswers, summaryTexts } from "./reports.mjs";
 import { assertNotLink, readRegular, runSha, sha256, stableStringify } from "./util.mjs";
 
 export const PART_FILE = /^[A-Z]{2}-[A-Z]{1,5}-\d{3}\.\d{3}\.jsonl$/;
@@ -17,12 +17,12 @@ const SCOPE_FIELDS = ["kind", "managementGroup", "subscriptions", "visible", "ex
 const pick = (o) => Object.fromEntries(SCOPE_FIELDS.map((k) => [k, o?.[k]]));
 
 /**
- * @param {{runDir: string, catalog: object, requireAssessment?: boolean, assessmentText?: string|Buffer}} o
+ * @param {{runDir: string, catalog: object, requireAssessment?: boolean, assessmentText?: string|Buffer, regeneratingCoverage?: boolean}} o
  *   requireAssessment: a missing assessment.json is a failure (the render wrapper sets it); assessmentText: the snapshot the caller gates,
  *   used instead of re-reading the file (so the gate and the renderer see the same bytes).
  * @returns {{ok: boolean, problems: string[], notes: string[]}}
  */
-export function sealCheck({ runDir, catalog, requireAssessment = false, assessmentText }) {
+export function sealCheck({ runDir, catalog, requireAssessment = false, assessmentText, regeneratingCoverage = false }) {
   const problems = [];
   const notes = [];
   const collected = join(runDir, "collected");
@@ -96,6 +96,7 @@ export function sealCheck({ runDir, catalog, requireAssessment = false, assessme
     }
   }
   if (manifest) problems.push(...summaryProblems({ runDir, catalog, manifest }));
+  if (!regeneratingCoverage && !problems.length) problems.push(...coverageProblems({ runDir, catalog, manifest, run }));
   // the assessed root: the model writes scope.root in assessment.json, so it is compared by real path
   const apath = join(runDir, "assessment.json");
   if (assessmentText === undefined && !existsSync(apath) && requireAssessment) problems.push("assessment.json does not exist: render and the final seal need the assessment the model wrote");
@@ -229,4 +230,29 @@ function summaryProblems({ runDir, catalog, manifest }) {
     } catch (e) { p.push(`summary/${pillar}.md cannot be regenerated from the sealed data (${e.message})`); }
   }
   return p;
+}
+
+// Coverage is optional until generated. Compare both outputs against the same
+// snapshot without changing the read-only collection or trusting reported counts.
+function coverageProblems({ runDir, catalog, manifest, run }) {
+  const json = join(runDir, "coverage.json");
+  const md = join(runDir, "coverage.md");
+  try {
+    const files = [json, md].map((path) => lstatSync(path, { throwIfNoEntry: false }));
+    if (!files.some(Boolean)) return [];
+    if (!files[0]?.isFile()) return ["coverage.json is missing or not a regular file"];
+    if (!files[1]?.isFile()) return ["coverage.md is missing or not a regular file"];
+    const bytes = readRegular(json);
+    const lang = JSON.parse(bytes.toString("utf8"))?.lang;
+    if (lang !== "en" && lang !== "pt-BR") return ["coverage.json has an invalid language"];
+    const { answers, error } = readAnswers(runDir, catalog);
+    if (error) return [error];
+    const { cov } = buildCoverage({ catalog, manifest, answers, pillars: run.pillars, runId: run.runId, lang });
+    const problems = [];
+    if (!bytes.equals(Buffer.from(`${JSON.stringify(cov, null, 2)}\n`))) problems.push("coverage.json differs from regenerated coverage");
+    if (!readRegular(md).equals(Buffer.from(coverageMarkdown(cov, lang)))) problems.push("coverage.md differs from regenerated coverage");
+    return problems;
+  } catch (e) {
+    return [`cannot verify coverage.json and coverage.md (${e.message})`];
+  }
 }

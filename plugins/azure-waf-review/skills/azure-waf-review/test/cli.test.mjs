@@ -2,7 +2,7 @@
 // (tasks 1.4, 1.6, 1.7, 1.8; specs "Plan flags", "Fixed catalog", "Summaries for the model", "Sealing, parts and resume",
 // "Alias file outside the run folder", "User-only commands" (self-ignoring folder), "Fixtures mode", "Collector engine").
 import assert from "node:assert/strict";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { test } from "node:test";
@@ -404,4 +404,33 @@ test("coverage and status distinguish planned pillars from the sealed collector 
   const outside = run(["collect", "--run", "r1", "--fixtures", FIX, "--pillar", "cost"], { cwd });
   assert.notEqual(outside.code, 0);
   assert.match(outside.out, /outside the plan/);
+});
+
+test("seal-check and status detect coverage edits, and coverage can repair its own outputs", () => {
+  const { cwd, runDir } = planAndCollect();
+  const invoke = (cmd, ...flags) => run([cmd, "--run", "r1", ...flags], { cwd });
+  assert.equal(invoke("seal-check").code, 0);
+  for (const [lang, name] of [["en", "coverage.md"], ["pt-BR", "coverage.json"]]) {
+    assert.equal(invoke("coverage", "--lang", lang).code, 0);
+    assert.equal(invoke("seal-check").code, 0);
+    const path = join(runDir, name);
+    writeFileSync(path, readText(path) + " ");
+    const broken = invoke("seal-check");
+    assert.equal(broken.code, 1, broken.out);
+    assert.ok(broken.out.includes(name));
+    const status = invoke("status", "--json");
+    assert.equal(status.code, 1);
+    const j = JSON.parse(status.stdout);
+    assert.equal(j.sealChecked, false);
+    assert.ok(j.sealFailures > 0);
+  }
+  assert.equal(invoke("coverage").code, 0);
+  assert.equal(invoke("seal-check").code, 0);
+  renameSync(join(runDir, "coverage.md"), join(runDir, "previous.md"));
+  assert.equal(invoke("seal-check").code, 1);
+  assert.equal(invoke("coverage").code, 0);
+  writeJson(join(runDir, "questionnaire.answers.json"), { answers: [{ id: "Q-SE-Q-001", answer: "partial" }] });
+  assert.equal(invoke("seal-check").code, 1);
+  assert.equal(invoke("coverage").code, 0);
+  assert.equal(invoke("seal-check").code, 0);
 });

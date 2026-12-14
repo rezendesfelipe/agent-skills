@@ -4,6 +4,8 @@
 
 The plan may select a subset of pillars. The annex lists the planned pillars (`plannedPillars` in `coverage.json`, `pillars` in `status --json`) and the pillars with at least one collector entry in the manifest (`collectedPillars` in both). An entry can be unverified. Use the table to see how many checks finished and check `sealChecked` before relying on status.
 
+When either coverage file exists, `seal-check` requires both and compares their bytes with coverage regenerated from the validated plan, manifest and current questionnaire answers. Before the first generation, both files may be absent. Removing both is indistinguishable from that initial state. After new answers or a fresh collection, run `coverage` again. It checks the source data before replacing both outputs.
+
 ## States of a check
 
 | State | Meaning | Counted as |
