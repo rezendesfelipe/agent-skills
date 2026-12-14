@@ -496,6 +496,23 @@ With **hypothetical** unit prices (input 3, output 15, cache read 0.1 times inpu
 - **Sub-subagents per pillar.** Unverified capability; files as state are enough.
 - **Putting findings text from Microsoft pages into the repository.** Licence not verified; IDs and paraphrased titles only.
 
+## Manual evidence register, 2026-12-14
+
+The cloud checkout runs Linux without Azure CLI or Claude Code. No tenant, account, private files or provider calls were used. The private smoke remains open. Record only aggregate results using the fields in `references/manual-test.md`.
+
+| Step | State | Evidence still needed |
+| --- | --- | --- |
+| M-0 | Open | WSL interop, automount, isolated CLI profile and dedicated reader roles |
+| M-1, M-11 | Open | Actual subagent name, tool matchers and input fields, blocked actions, failure recovery and latency |
+| M-2 | Open | Installed sibling location and cross-plugin preload. Apply plan B only after a failed preload |
+| M-3 | Open | Stage counts, throttling, inventory and independent left, right and unmatched counts for all three joins |
+| M-4 | Open | Desktop and browser draw.io rendering, icons and fonts |
+| M-5 | Open | Tool turns, elapsed time, token usage, service volume and throttling |
+| M-6, M-7 | Open | Live reverify outcome and agreement of five findings with portal evidence |
+| M-8, M-9 | Conditional, open | Only after opt-in, verify read-only behavior, exposed tools, wildcard matching and authentication restrictions |
+| M-10 | Open | Native refusal on Windows. Two simulated platform tests passed on Linux only |
+| M-12 | Open | Operator confirmation of cleanup after private testing |
+
 ## Not verified (list for the maintainer)
 
 1. Only if the user opts into the MCP: `--read-only`, the exact `--tool` list, the real tool names and that `tools list` accepts the server flags, in the pinned stable release (3.0.0 versus the betas); that elicitation stays on (M-8, M-9). The current documentation does document `--read-only`, `--namespace`, `--mode` and `--tool`.

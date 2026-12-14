@@ -1,8 +1,8 @@
-## Remaining work after inventory integration (3a06f82)
+## Remaining validation
 
-- **Data integrity.** Prioritize 1.14 (join completeness), 1.23 (isolated tests), 2.9 (catalog integrity) and 2.14 (badge attribution).
-- **Output and test coverage.** See 1.12 for fixture scope, 1.15 and 2.10 for text handling, and 2.13 for the report contract in CI. PR #55 addressed embedded GUIDs. The separate disclosure decision in 2.11 remains open.
-- **Platform and manual validation.** Native Windows production remains disabled under 1.19. Track remaining platform checks under 1.8 and 4.12. Keep 4.10–4.14 and section 5 separate from local implementation counts. M-3 must also cover the expanded catalog and inventory queries. The release approvals belong to the individual changes.
+- Windows host and WSL checks (1.8), independent Azure counts (1.14), live hook behavior (4.10) and marketplace layout (4.11) need the private smoke. See the manual evidence register in `design.md`.
+- External sharing of default labels (2.11) and relaxing the guard (4.14) require maintainer decisions. Strict labels omit GUID suffixes. Current guard restrictions remain in force.
+- Section 5 tracks private setup, manual execution, conditional fallback and official counts. Release approval remains separate.
 
 ## 0. Proposal (this pull request)
 
@@ -251,7 +251,7 @@ Red commit first (`f8c24d9`: tests that fail on `963efcf`), then the fixes.
 
 - [ ] 5.0 The user prepares (design, "Delivery plan"): a dedicated Reader and Security Reader identity (temporary or PIM, separate from the daily account), a separate WSL Ubuntu audit distro with `wsl.conf` interop and automount off and the Azure CLI inside (check the documentation for `wsl --export`, `wsl --import` and the install method), an isolated `AZURE_CONFIG_DIR`, a non-production subscription, and for stages 2 and 3 the retention and terms check, the recorded security acceptance and a role assigner at the scope. Verify: the user confirms each item; nothing about the tenant is written to the repository.
 - [ ] 5.1 The user runs manual tests M-0, M-1, M-2, M-3 (stages 1, 2, 3), M-4, M-5, M-6, M-7 and M-11 and M-12 of `references/manual-test.md` on Ubuntu WSL; M-8 and M-9 only if the MCP is opted into (non-production); M-10 (native Windows) last. Report counts, states, tool names, error classes and durations only. Verify: the pull request records which steps were run, which were not, and nothing from the tenant.
-- [ ] 5.2 Record the results of the "not verified" list of `design.md`: `--read-only` and tool names (M-8, M-9, only if the MCP is opted into), wildcard in `tools` (M-9), cross-plugin pre-loading (M-2), live guard behavior, Resource Graph volume and throttling (M-3, M-5), the WSL profile and interop settings (M-0), native Windows `az` spawn (M-10), draw.io open and fonts (M-4). Verify: each item is marked verified, failed with the fix, or still open.
+- [x] 5.2 Recorded each outstanding live verification in the manual evidence register in design.md. All live observations remain open, including conditional MCP checks.
 - [ ] 5.3 If M-2 fails, apply plan B of Decision 1 and update the agent file, the budget and the tests. Verify: the budget check and the agent tests pass.
 - [ ] 5.4 Measure real token use of one full run (M-5) and replace the estimate in `design.md` with the measurement and the method, or keep the estimate labeled. Verify: the number and its method are written next to each other.
 - [ ] 5.5 The maintainer counts the loaded context officially for the three capabilities (`docs/aep/context-budget.md`). Verify: `official` entries recorded or the task left open with the reason.
