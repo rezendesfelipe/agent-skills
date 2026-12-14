@@ -11,6 +11,8 @@ const ENGINE = join(dirname(fileURLToPath(import.meta.url)), "..");
 const L = (f) => join("scripts", "lib", f);
 /** [id, file, from, to, test files, second rule when it is expected to survive] */
 export const MUTANTS = [
+  ["C16 missing group confirmation", L("consent.mjs"), "if (k.groupBlind !== true)", "if (false)", ["consent.test.mjs"]],
+  ["C17 hidden skipped stages", L("seal.mjs"), "if (rc.consent && stableStringify(manifest.stagesSkipped", "if (false && stableStringify(manifest.stagesSkipped", ["consent.test.mjs"]],
   ["C01 screen: no escaping of ESC and bidi", L("consent.mjs"), "return t.replace(CTRL,", "return t; //", ["consent.test.mjs"]],
   ["C02 typed count accepts spaces", L("consent.mjs"), "/^[1-9][0-9]{0,3}$/.test(s)", "/^\\s*[1-9][0-9]{0,3}\\s*$/.test(s)", ["consent.test.mjs"]],
   ["C03 profile not isolated is accepted", L("consent.mjs"), "if (profile) return refuse(", "if (false) return refuse(", ["consent.test.mjs"]],

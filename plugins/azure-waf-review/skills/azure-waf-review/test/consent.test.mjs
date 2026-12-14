@@ -368,14 +368,14 @@ async function collectPrevious(ctx, runId) {
   const { consent, sha256: consentSha256 } = (await lib()).readConsent(runDir, runId);
   const { scope, stage, redact, queryBudget } = consent;
   const catalog = loadCatalog();
-  const plan = { schema: "waf-run/1", pillars: ["security"], runId, scope, stage, redact, queryBudget, fixtures: false, catalog: { sha256: catalog.sha256 },
+  const plan = { stagesSkipped: consent.acks.previousStage?.stagesSkipped ?? [], schema: "waf-run/1", pillars: ["security"], runId, scope, stage, redact, queryBudget, fixtures: false, catalog: { sha256: catalog.sha256 },
     consent: { sha256: consentSha256, textSha256: consent.textSha256, stage } };
   writeJson(join(runDir, "run.json"), plan);
   const transport = { async resourceGraph(req, { role }) {
     return { status: 200, body: { data: role === "evaluated" ? [{ n: 1 }] : [] } };
   } };
   await runCollect({ runDir, catalog, scope, only: ["SE-STG-001"], transport, consentSha256,
-    runSha256: runSha(plan), redact: { mode: redact, runId }, now: ctx.now });
+    stagesSkipped: plan.stagesSkipped, runSha256: runSha(plan), redact: { mode: redact, runId }, now: ctx.now });
   return join(runDir, "collected", "SE-STG-001.001.jsonl");
 }
 
@@ -555,4 +555,32 @@ test("invisible subscription characters are escaped on screen and in stored cons
     assert.ok(text.includes(JSON.stringify(expected)));
     for (const c of hidden) if (c !== "x") assert.ok(!text.includes(c));
   }
+});
+
+test("a recomputed consent cannot omit the group visibility confirmation", async () => {
+  const { consentProblems, storedTextOf } = await lib();
+  const { file } = await go();
+  const c = readConsentFile(file);
+  c.acks.groupBlind = false;
+  c.storedText = storedTextOf(c);
+  c.textSha256 = c.storedTextSha256 = sha256(c.storedText);
+  writeJson(file, c);
+  assert.deepEqual(consentProblems(readConsentFile(file), { runId: "r1" }), ["the typed confirmation that group and inherited role assignments are not seen is missing"]);
+});
+
+test("only the manifest hides a skipped stage", async () => {
+  const { sealCheck } = await import("../scripts/lib/seal.mjs");
+  const { ctx, r } = await go({ args: baseArgs({ stage: "prod", expectedSubs: "1", subscriptions: SUB1 }),
+    transport: consentTransport({ accounts: [sub(SUB1, "prod")] }),
+    answers: [PHRASES.retention, PHRASES.acceptance, PHRASES.skip, PHRASES.yes] });
+  assert.ok(r.ok, r.message);
+  await collectPrevious(ctx, "r1");
+  const runDir = join(ctx.cwd, "waf-review", "r1");
+  const check = () => sealCheck({ runDir, catalog: loadCatalog() }).problems;
+  assert.deepEqual(check(), []);
+  const file = join(runDir, "collected", "manifest.json");
+  const manifest = JSON.parse(readFileSync(file, "utf8"));
+  assert.deepEqual(manifest.stagesSkipped, ["nonprod"]);
+  writeJson(file, { ...manifest, stagesSkipped: [] });
+  assert.deepEqual(check(), ["the manifest's skipped stages differ from the consent's"]);
 });
