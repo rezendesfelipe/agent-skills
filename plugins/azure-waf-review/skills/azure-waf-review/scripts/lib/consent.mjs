@@ -10,6 +10,7 @@ import { makeDirectory, setPermissions } from "./run-files.mjs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { isAllowedAzVector } from "./azread.mjs";
+import { sealCheck } from "./seal.mjs";
 import { loadCatalog } from "./catalog.mjs";
 import { kqlProblems } from "./kql.mjs";
 import { classifyAzPath, isolatedProfileProblem, runBaseProblem } from "./platform.mjs";
@@ -263,33 +264,40 @@ export function readConsent(runDir, runId) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------- the previous stage
-/** A run of the previous stage in this working folder: a VALID consent.json of that stage and a collected manifest. Most recent first. */
-export function findPreviousStage({ base, stage, exclude }) {
-  const want = PREVIOUS_STAGE[stage];
-  return want ? findStageRun({ base, want, exclude }) : null;
-}
-/** The stages before `stage` (ascending) for which no valid run was found in this working folder. */
-export function skippedStages({ base, stage, exclude }) {
+/** Use the same verified candidates for the review prompt and the skipped-stage list. */
+function stageHistory({ base, stage, exclude }) {
   const earlier = STAGES.slice(0, STAGES.indexOf(stage));
-  return earlier.filter((w) => !findStageRun({ base, want: w, exclude }));
-}
-function findStageRun({ base, want, exclude }) {
-  if (!existsSync(base)) return null;
-  const found = [];
-  for (const name of readdirSync(base)) {
-    if (name === exclude) continue;
-    const dir = join(base, name);
-    let st;
-    try { st = lstatSync(dir); } catch { continue; }
-    if (st.isSymbolicLink() || !st.isDirectory()) continue;
-    const { consent, problems } = readConsent(dir, name);
-    if (!consent || problems.length || consent.stage !== want) continue;
-    if (!existsSync(join(dir, "collected", "manifest.json"))) continue;
-    found.push({ runId: name, createdAt: consent.createdAt });
+  const candidates = [];
+  if (earlier.length && existsSync(base)) {
+    for (const entry of readdirSync(base, { withFileTypes: true })) {
+      if (!entry.isDirectory() || entry.name === exclude) continue;
+      const runDir = join(base, entry.name);
+      try {
+        const { consent, problems } = readConsent(runDir, entry.name);
+        if (problems.length || !earlier.includes(consent?.stage)) continue;
+        const time = Date.parse(consent.createdAt);
+        if (Number.isFinite(time)) candidates.push({ runDir, time, stage: consent.stage, runId: entry.name });
+      } catch { /* A malformed prior consent cannot establish a reviewed stage. */ }
+    }
   }
-  found.sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
-  return found[0]?.runId ?? null;
+  candidates.sort((a, b) => b.time - a.time || a.runId.localeCompare(b.runId));
+  const verified = new Map();
+  const catalog = candidates.length ? loadCatalog() : null;
+  for (const { runDir, stage: priorStage, runId } of candidates) {
+    if (verified.has(priorStage)) continue;
+    try {
+      if (sealCheck({ runDir, catalog }).ok) verified.set(priorStage, runId);
+    } catch { /* An unreadable or malformed run must not hide an older valid run. */ }
+    if (verified.size === earlier.length) break;
+  }
+  return {
+    previousRun: verified.get(PREVIOUS_STAGE[stage]) ?? null,
+    missing: earlier.filter((name) => !verified.has(name)),
+  };
 }
+
+export function findPreviousStage(options) { return stageHistory(options).previousRun; }
+export function skippedStages(options) { return stageHistory(options).missing; }
 
 // ---------------------------------------------------------------------------------------------------------------- the flow
 const refuse = (code, reason, message) => ({ ok: false, code, reason, message });
@@ -407,9 +415,7 @@ export async function runConsent({ args, transport, io, cwd, env = process.env, 
   // the screen shows what the acknowledgments are for, so the text is built with the acknowledgments as they will be recorded
   const planned = structuredClone(fields);
   planned.acks = { groupBlind: true, retention: required.retention, acceptance: required.acceptance, previousStage: required.previousStage ? { reviewed: false, run: null, skipped: false } : null, identityUnverifiable: required.identityUnverifiable, unclassifiedRoles: required.unclassifiedRoles, outputFolder: required.outputFolder };
-  let previousRun = null;
-  let missing = [];
-  if (required.previousStage) { previousRun = findPreviousStage({ base, stage: a.stage, exclude: runId }); missing = skippedStages({ base, stage: a.stage, exclude: runId }); }
+  const { previousRun, missing } = stageHistory({ base, stage: a.stage, exclude: runId });
   const preview = buildConsentText({ ...planned, acks: { ...planned.acks, previousStage: required.previousStage ? { reviewed: Boolean(previousRun), run: previousRun, skipped: !previousRun, stagesSkipped: missing } : null } }, realNames);
   io.print(preview);
 
@@ -440,7 +446,7 @@ export async function runConsent({ args, transport, io, cwd, env = process.env, 
       if (!(await typed(PHRASES.previous, `The previous stage (${PREVIOUS_STAGE[a.stage]}) ran in run ${previousRun}. Did you review its report?`))) return abort("previous stage");
       previousStage = { reviewed: true, run: previousRun, skipped: false, stagesSkipped: missing };
     } else {
-      if (!(await typed(PHRASES.skip, `No run of the previous stage (${PREVIOUS_STAGE[a.stage]}) was found with a collected manifest. Stages skipped are recorded and the report says so.`))) return abort("previous stage");
+      if (!(await typed(PHRASES.skip, `No run of the previous stage (${PREVIOUS_STAGE[a.stage]}) passed seal-check. Stages skipped are recorded and the report says so.`))) return abort("previous stage");
       previousStage = { reviewed: false, run: null, skipped: true, stagesSkipped: missing };
     }
   }

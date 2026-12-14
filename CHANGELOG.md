@@ -50,6 +50,7 @@ Change `add-prompt-examples` (OpenSpec; pull request #29) is also in this sectio
 
 ### Fixed
 
+- **Azure WAF consent.** Previous stages now require a valid evidence seal. If the newest run fails verification, consent looks for an older valid run of that stage before requesting a skip confirmation.
 - **Azure WAF evidence files.** The engine checks parent directories for symbolic links before writing. Collection and seal verification reject hard-linked evidence parts, even if the stored hash matches. Keep the run directory private to avoid concurrent path changes.
 - **Azure WAF review.** `SE-GOV-001`, `RE-BKP-001` and `PE-ASP-001` now page both inputs independently and compare them locally during collection and reverification. Detected truncation on either side invalidates the check. The catalog hash changed, so start a new run for this version. Live comparison against independent Azure counts remains pending (M-3).
 - **Azure WAF network diagrams.** Crowded L2 groups now prioritize both ends of a peering when they fit. Remaining slots follow severity and label order. Page and group limits stay unchanged.

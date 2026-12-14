@@ -32,10 +32,16 @@ export function sealCheck({ runDir, catalog, requireAssessment = false, assessme
   let manifest = null;
   if (!existsSync(mpath)) problems.push("collected/manifest.json is missing: nothing is sealed");
   else {
-    try { manifest = JSON.parse(readRegular(mpath).toString("utf8")); } catch (e) { problems.push(e.code === "ELOOP" || e.code === "ENOTREG" ? "manifest.json must be a regular file" : `collected/manifest.json is not valid JSON (${e.message})`); }
+    try {
+      manifest = JSON.parse(readRegular(mpath).toString("utf8"));
+      if (!manifest || typeof manifest !== "object" || Array.isArray(manifest)) problems.push("manifest.json must contain an object");
+    } catch (e) { problems.push(e.code === "ELOOP" || e.code === "ENOTREG" ? "manifest.json must be a regular file" : `collected/manifest.json is not valid JSON (${e.message})`); }
   }
   let run = null;
-  try { run = JSON.parse(readRegular(join(runDir, "run.json")).toString("utf8")); } catch { problems.push("run.json is missing or not valid JSON: the scope of the run is not sealed"); }
+  try {
+    run = JSON.parse(readRegular(join(runDir, "run.json")).toString("utf8"));
+    if (!run || typeof run !== "object" || Array.isArray(run)) problems.push("run.json must contain an object");
+  } catch { problems.push("run.json is missing or not valid JSON: the scope of the run is not sealed"); }
 
   if (manifest) {
     if (manifest.catalog?.sha256 !== catalog.sha256) problems.push(`catalog hash differs: the manifest says ${String(manifest.catalog?.sha256).slice(0, 12)}, the shipped catalog is ${catalog.sha256.slice(0, 12)}`);
