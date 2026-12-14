@@ -217,3 +217,10 @@ test("references/rules-catalog.md documents every check in the shipped catalog",
   const doc = readFileSync(join(CATALOG_DIR, "..", "references", "rules-catalog.md"), "utf8");
   for (const c of loadCatalog().checks) assert.ok(doc.includes(`\`${c.id}\``), `missing ${c.id} in rules-catalog.md`);
 });
+
+test("anti-join plans reject unexpected key expressions instead of falling back to a server join", () => {
+  const catalog = loadCatalog();
+  const c = structuredClone(catalog.checks.find((item) => item.id === "RE-BKP-001"));
+  c.sources.collector.violations = c.sources.collector.violations.replace("properties.sourceResourceId", "properties.targetResourceUri");
+  assert.ok(validateCheck(c, { wafIds: new Set(catalog.wafIds.keys()) }).includes("invalid anti-join plan"));
+});

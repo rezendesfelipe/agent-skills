@@ -71,6 +71,7 @@ test("the join caveat and the incomplete-scope caveat are in Portuguese too", ()
   const { runDir } = collectAll({});
   const map = readJson(join(runDir, "map.json"));
   const gov = map.findings.find((f) => f.id === map.checks["SE-GOV-001"].finding);
+  assert.match(gov.statement, /paginou os dois lados/);
   assert.match(gov.statement, /lado direito/);
   assert.match(gov.statement, /M-3/);
   const stg = map.findings.find((f) => f.id === map.checks["SE-STG-001"].finding);

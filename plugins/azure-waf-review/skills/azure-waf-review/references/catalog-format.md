@@ -6,7 +6,15 @@ A check has: `id` (`SE-STG-001`: pillar prefix, area, number), `pillar`, `title`
 
 Collector kinds: `arg` (Resource Graph; an `evaluated` query ending in a count and a `violations` query), `rest-get` (a fixed URL template, GET only) and `az-read` (an exact argument vector from the closed list). Anything else is refused. The queries pass a KQL allowlist: no `take`, `limit` or `sample`, no `externaldata`, no `evaluate`, no batches, no comments, only reviewed scalar paths in the output, joins only with a documented kind. Never-projected types (settings, secrets, connection strings, definitions) are refused.
 
-The 26 checks of this version are a sample: 18 `arg`, 1 `rest-get`, 2 with no API and 5 practice-only questionnaire items. Their queries are valid by documentation and were not run against Resource Graph (manual test M-3). Every check says what it does not prove; copy that sentence, never soften it.
+The 60 checks sample the five pillars. Manual test M-3 covers validation against Resource Graph. Preserve the limits stated by each check.
+
+## Local anti-joins
+
+For `SE-GOV-001`, `RE-BKP-001` and `PE-ASP-001`, the catalog's KQL defines which rows should match. The collector and `reverify` use two separate Resource Graph reads. The left query returns the candidate resources and the right query returns source IDs and comparison keys. Both use ID order and independent pagination. The collector compares subscription IDs, VM IDs or plan IDs case-insensitively across the entire scope, including after a timeout split. It writes only unmatched left rows through the usual projection and redaction step.
+
+The catalog hash includes both generated queries and the key names. In the manifest, `querySha256.evaluated` identifies the left query and `querySha256.violations` identifies the complete comparison plan. The corresponding page counts refer to left and right reads. Compare `evaluated`, `antiJoin.rightRows` (before deduplication of keys) and `violations` with independent counts in M-3. No right-side rows are stored.
+
+Each side must fit the check limits. An incomplete page without a continuation token, inconsistent totals, duplicate source IDs or a ceiling overrun voids the result as `not-verified:truncated`. Invalid comparison keys cause a format error. Even complete reads may see different points in time. The independent Azure comparison remains pending.
 
 ## Inventory
 

@@ -66,7 +66,7 @@ export function effectiveStates({ catalog, manifest, answers, pillars }) {
 
 // ---- summaries ----------------------------------------------------------------------------------------------------------
 function checkBlock({ check, entry, runDir, offenders }) {
-  const L = [`### ${check.id}${entry.joinRisk ? " [join: right side unverified]" : ""}: ${q(check.title)}`, `- state: ${entry.state === "not-verified" ? `not-verified (${entry.reason})` : entry.state}`];
+  const L = [`### ${check.id}${entry.antiJoin ? " [local anti-join: independent count pending M-3]" : entry.joinRisk ? " [join: right side unverified]" : ""}: ${q(check.title)}`, `- state: ${entry.state === "not-verified" ? `not-verified (${entry.reason})` : entry.state}`];
   if (entry.evaluated !== undefined) L.push(`- evaluated: ${entry.evaluated}, failing: ${entry.violations ?? 0}`);
   if (check.waf.length) L.push(`- WAF: ${check.waf.map((w) => `${w.id}${w.relation === "related" ? " (related)" : ""}`).join(", ")}`);
   if (entry.error) L.push(`- error: ${entry.error.class}${entry.error.status ? ` (HTTP ${entry.error.status})` : ""}`);
@@ -226,7 +226,7 @@ export function buildMap({ runDir, catalog, manifest, runId, lang = "en" }) {
       const t = checkTexts(c, lang);
       findings.push({
         id: fid, title: t.title,
-        statement: TXT[lang].finding({ id: c.id, violations: e.violations, evaluated: e.evaluated, qh, finished: e.finishedAt, parts: cited.map((x) => x.name).join(", "), proves: t.proves, doesNotProve: t.doesNotProve, join: Boolean(e.joinRisk), incomplete: e.scopeComplete === false }),
+        statement: TXT[lang].finding({ id: c.id, violations: e.violations, evaluated: e.evaluated, qh, finished: e.finishedAt, parts: cited.map((x) => x.name).join(", "), proves: t.proves, doesNotProve: t.doesNotProve, join: Boolean(e.joinRisk), antiJoin: Boolean(e.antiJoin), incomplete: e.scopeComplete === false }),
         evidence: ids,
         controls: c.waf.map((w) => ({ framework: "azure-waf", controlId: w.id })),
       });

@@ -330,3 +330,67 @@ test("onProgress: fires with monotonically increasing index/total and subDone/su
   assert.ok(!serialized.includes("stcontoso"));
 });
 
+
+test("anti-join reads both sides to completion, including the last of 5,000 keys", async () => {
+  const id = "RE-BKP-001";
+  const s = setup();
+  const left = Array.from({ length: 5002 }, (_, i) => row(i));
+  const right = left.slice(1, -1).map((r, i) => ({ id: "/backup/" + i, vmKey: r.id.toUpperCase() }));
+  const transport = {
+    async resourceGraph(req, { role }) {
+      assert.doesNotMatch(req.query, /\bjoin\b/i);
+      assert.match(req.query, /order by id asc$/);
+      const all = role === "left" ? left : right;
+      const start = Number(req.options.$skipToken ?? 0);
+      const data = all.slice(start, start + 1000);
+      const more = start + data.length < all.length;
+      return { status: 200, body: { data, totalRecords: all.length, resultTruncated: more,
+        ...(more ? { $skipToken: String(start + data.length) } : {}) } };
+    },
+  };
+  const result = await go(id, transport, s);
+  assert.equal(result.state, "fail");
+  assert.equal(result.evaluated, 5002);
+  assert.equal(result.antiJoin.rightRows, 5000);
+  assert.deepEqual(result.pages, { evaluated: 6, violations: 5 });
+  const saved = jsonl(join(s.collectedDir, result.parts[0].name));
+  assert.deepEqual(saved.map((r) => r.id), [left[0].id, left.at(-1).id]);
+  assert.ok(saved.every((r) => !("vmKey" in r)));
+});
+
+test("partial anti-joins discard stale evidence on either side and never publish a partial result", async () => {
+  const id = "RE-BKP-001";
+  const s = setup();
+  const item = { id: "/backup/1", vmKey: row(1).id };
+  for (const [side, broken] of [
+    ["right", { data: [item], resultTruncated: "true" }],
+    ["left", { data: [row(1)], resultTruncated: true }],
+    ["right", { data: [item], totalRecords: 2 }],
+    ["right", { data: [item, item] }],
+  ]) {
+    const transport = { async resourceGraph(req, { role }) {
+      return { status: 200, body: role === side ? broken : { data: role === "left" ? [row(1), row(2)] : [item] } };
+    } };
+    assert.equal((await go(id, createFixtureTransport(FIX), s)).state, "fail");
+    assert.equal(stateLabel(await go(id, transport, s)), "not-verified:truncated");
+    assert.deepEqual(filesOf(s, id), []);
+  }
+});
+
+test("anti-join permits repeated match keys with distinct source IDs and refuses invalid keys or exhausted budgets", async () => {
+  const id = "PE-ASP-001";
+  const s = setup();
+  const right = [1, 2].map((n) => ({ id: "/settings/" + n, planKey: row(1).id }));
+  const transport = { async resourceGraph(req, { role }) {
+    return { status: 200, body: { data: role === "left" ? [row(1)] : right } };
+  } };
+  assert.equal((await go(id, transport, s)).state, "pass");
+  const stopped = await go(id, transport, s, { budget: { remaining: 1 } });
+  assert.equal(stopped.budgetStop, true);
+  assert.deepEqual(filesOf(s, id), []);
+  delete right[0].planKey;
+  const invalid = await go(id, transport, s);
+  assert.equal(invalid.state, "not-verified");
+  assert.equal(invalid.error.class, "format");
+  assert.deepEqual(filesOf(s, id), []);
+});

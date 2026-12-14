@@ -4,7 +4,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { PILLARS, inventoryQuerySha, querySha } from "./catalog.mjs";
+import { antiJoinPlan, PILLARS, inventoryQuerySha, querySha } from "./catalog.mjs";
 import { lex } from "./kql.mjs";
 import { projectRow } from "./redact.mjs";
 import { GUID_RE, UsageError, sha256, writeJsonFile } from "./util.mjs";
@@ -83,6 +83,8 @@ async function argQuery(check, role, scopeParts, transport, st, query = check.so
     const req = { query, ...scopeParts, options: { $top: PAGE_SIZE, ...(cursor ? { $skipToken: cursor } : {}), resultFormat: "objectArray" } };
     const r = await call(() => transport.resourceGraph(req, { checkId: check.id, role, page: pages + 1 }), st);
     if (r.timeout) return { timeout: true };
+  const side = role === "left" || role === "right";
+  let expected;
     const data = r.body?.data;
     if (!Array.isArray(data)) throw new Void("error", { class: "format", status: 200 });
     pages++;
@@ -97,6 +99,15 @@ async function argQuery(check, role, scopeParts, transport, st, query = check.so
     cursor = next;
   }
 }
+    if (side) {
+      const { count, totalRecords } = r.body;
+      if (count !== undefined && count !== data.length) return stop();
+      if (totalRecords !== undefined) {
+        expected ??= totalRecords;
+        if (totalRecords !== expected) return stop();
+      }
+      if (!next && expected !== undefined && rows.length !== expected) return stop();
+    }
 
 /** Runs one role, splitting the scope per subscription once if the first attempt times out. */
 async function roleQuery(check, role, scope, transport, st, query = check.sources.collector[role]) {
@@ -118,6 +129,7 @@ async function roleQuery(check, role, scope, transport, st, query = check.source
       if (!check.limits.soft) throw new Void("truncated");
       truncated = true;
       if (check.rank) rows.sort(check.rank).length = check.limits.maxRows;
+    if ((role === "left" || role === "right") && pages > check.limits.maxPages) throw new Void("truncated");
       else { rows.length = check.limits.maxRows; break; }
     }
   }
@@ -277,6 +289,8 @@ export async function fetchViolations({ check, transport, scope, sleep, budget, 
     return { error: e.error ?? { class: e.reason, status: null }, reason: e.reason };
   }
 }
+    const plan = antiJoinPlan(check);
+    if (plan) return { rows: (await runAntiJoin(check, plan, scope, transport, st)).rows };
 
 /** True when the violations query joins another table: the size of the right side is not documented (risk R, manual test M-3). */
 export const usesJoin = (check) => check.sources.collector?.kind === "arg" && /\bjoin\b/i.test(lex(check.sources.collector.violations).blank);
@@ -284,6 +298,32 @@ export const usesJoin = (check) => check.sources.collector?.kind === "arg" && /\
 /**
  * Runs one collector check and returns its manifest entry. Parts are written under `collectedDir`; a voided check leaves none.
  * @returns {Promise<object>}
+// A missing match is evidence only after both reads finish. Repeated page rows
+    const plan = antiJoinPlan(check);
+// can mask a missing row even if the reported total matches.
+async function runAntiJoin(check, plan, scope, transport, st) {
+  const left = await roleQuery(check, "left", scope, transport, st, plan.left);
+  const right = await roleQuery(check, "right", scope, transport, st, plan.right);
+  function keys(rows, field) {
+    const seen = new Set();
+    return rows.map((row) => {
+      if (typeof row?.id !== "string" || !row.id.trim() || typeof row[field] !== "string" || !row[field].trim())
+        throw new Void("error", { class: "format", status: 200 });
+      const id = row.id.toLowerCase();
+      if (seen.has(id)) throw new Void("truncated");
+      seen.add(id);
+      return row[field].toLowerCase();
+    });
+  }
+  const matches = new Set(keys(right.rows, plan.rightKey));
+  const candidates = keys(left.rows, plan.leftKey);
+  return {
+    evaluated: left.rows.length, rightRows: right.rows.length,
+    pages: { evaluated: left.pages, violations: right.pages },
+    rows: left.rows.filter((_, i) => !matches.has(candidates[i])),
+  };
+}
+
  */
 export async function collectCheck({ check, transport, scope, collectedDir, redact, sleep, now, budget, aliaser = null, onProgress = null }) {
   const st = { budget, sleep, retries: [], waited: 0 };
@@ -316,6 +356,12 @@ export async function collectCheck({ check, transport, scope, collectedDir, reda
       // the evaluated query counts; after a per-subscription split the counts are summed
       evaluated = ev.split ? (ev.rows.every((r) => num([r]) !== null) && ev.rows.length ? ev.rows.reduce((a, r) => a + num([r]), 0) : null) : num(ev.rows);
       if (evaluated === null) throw new Void("error", { class: "format", status: 200 });
+    } else if (plan) {
+      const result = await runAntiJoin(check, plan, scope, transport, st);
+      entry.pages = result.pages;
+      entry.antiJoin = { rightRows: result.rightRows };
+      evaluated = result.evaluated;
+      rows = result.rows;
       const vi = await roleQuery(check, "violations", scope, transport, st);
       entry.pages.violations = vi.pages;
       rows = vi.rows;

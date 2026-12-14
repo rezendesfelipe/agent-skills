@@ -23,6 +23,35 @@ const BUILTIN_GUIDS = new Set([
 ]);
 const isStr = (v) => typeof v === "string" && v.trim() !== "";
 
+// Only these reviewed anti-joins may be split. Keep the original KQL as the
+// specification of the comparison and reject changes to its shape at load time.
+const ANTI_JOINS = new Map([
+  ["SE-GOV-001", ["subscriptionId", null]],
+  ["RE-BKP-001", ["vmKey", "sourceResourceId"]],
+  ["PE-ASP-001", ["planKey", "targetResourceUri"]],
+]);
+
+export function antiJoinPlan(check) {
+  const spec = ANTI_JOINS.get(check.id);
+  if (!spec) return null;
+  const [key, property] = spec;
+  const col = check.sources.collector;
+  const base = col.evaluated.replace(/ \| summarize n=count\(\)$/, "");
+  const left = base + (property ? ` | extend ${key}=tolower(id)` : "");
+  const prefix = left + " | join kind=leftouter (";
+  const target = property ? `${key}=tolower(tostring(properties.${property}))` : key;
+  const marker = ` | extend ${property ? target + ', ' : ''}hitR='y' | project ${key}, hitR) on ${key} | where isempty(hitR) | project `;
+  const [before, fields, extra] = col.violations.split(marker);
+  if (!before.startsWith(prefix) || !fields || extra !== undefined) throw new Error("unexpected anti-join shape");
+  const source = before.slice(prefix.length);
+  if (!/^\w+ \| where type =~ '[a-z./]+'$/.test(source)) throw new Error("unexpected anti-join source");
+  return {
+    left: `${base} | project ${fields} | order by id asc`,
+    right: `${source} | project id, ${target} | order by id asc`,
+    leftKey: property ? "id" : key, rightKey: key,
+  };
+}
+
 /** @returns {string[]} problems of one check (empty when valid) */
 export function validateCheck(check, { wafIds = new Set() } = {}) {
   const p = [];
@@ -73,6 +102,13 @@ export function validateCheck(check, { wafIds = new Set() } = {}) {
     if (!["arg", "rest-get", "az-read", "monitor-metrics", "graph-read"].includes(col.kind)) at(`sources.collector.kind "${col.kind}" is not arg, rest-get, az-read, monitor-metrics or graph-read`);
     if (col.kind === "arg") {
       if (col.scope !== "tenant") at("an arg check has scope tenant");
+      if (ANTI_JOINS.has(c.id)) {
+        try {
+          const plan = antiJoinPlan(c);
+          for (const side of ["left", "right"]) for (const m of kqlProblems(plan[side])) at(`${side}: ${m}`);
+          for (const m of projectionProblems(plan.left, c.outputFields)) at(`left: ${m}`);
+        } catch { at("invalid anti-join plan"); }
+      }
       for (const role of ["evaluated", "violations"]) {
         for (const m of kqlProblems(col[role])) at(`${role}: ${m}`);
         for (const g of String(col[role] ?? "").match(GUID) ?? []) if (!/^00000000-0000-0000-0000-\d{12}$/.test(g) && !BUILTIN_GUIDS.has(g.toLowerCase())) at(`${role}: a GUID literal (${g}) is not allowed`);
@@ -236,7 +272,7 @@ export function loadCatalog(dir = CATALOG_DIR) {
   for (const m of validateInventory(inventory)) problems.push(`inventory.json: ${m}`);
   for (const m of consentCatalogProblems(consent)) problems.push(`consent.json: ${m}`);
   if (problems.length) throw new Error(`catalog is invalid (${problems.length} problem(s)):\n${problems.map((m) => `  - ${m}`).join("\n")}`);
-  const sha = sha256(stableStringify({ version: index.catalogVersion, checks, wafIds: ids, azRead, scalarPaths: SCALAR, consent, inventory }));
+  const sha = sha256(stableStringify({ version: index.catalogVersion, checks, antiJoins: checks.map(antiJoinPlan).filter(Boolean), wafIds: ids, azRead, scalarPaths: SCALAR, consent, inventory }));
   return { version: index.catalogVersion, sha256: sha, checks, wafIds, azRead: azRead.vectors, consent, inventory };
 }
 
@@ -246,6 +282,8 @@ export const inventoryQuerySha = (q) => sha256(q.query);
 /** Sha-256 of a check's query text (used in the manifest and recomputed by seal-check). */
 export const querySha = (check) => {
   const c = check.sources?.collector;
+  const plan = antiJoinPlan(check);
+  if (plan) return { evaluated: sha256(plan.left), violations: sha256(stableStringify(plan)) };
   if (c?.kind === "arg") return { evaluated: sha256(c.evaluated), violations: sha256(c.violations) };
   if (c?.kind === "rest-get") return { evaluated: sha256(c.url), violations: sha256(`${c.url}\0${c.violationWhen}`) };
   if (c?.kind === "monitor-metrics") return { evaluated: sha256(c.resourceQuery), violations: sha256(stableStringify({ resourceQuery: c.resourceQuery, targets: c.targets, mode: c.mode, avgThreshold: c.avgThreshold, maxThreshold: c.maxThreshold })) };

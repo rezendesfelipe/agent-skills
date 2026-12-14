@@ -97,8 +97,10 @@ export function createFixtureTransport(dir) {
       const page = pages[i];
       if (!page) return { status: 400, errorClass: "http" };
       const subs = req.subscriptions;
-      const rows = page.rows.filter((r) => !subs || !r.subscriptionId || subs.includes(r.subscriptionId));
-      return { status: 200, body: { data: rows, count: rows.length, totalRecords: rows.length, resultTruncated: page.resultTruncated ?? "false", ...(page.$skipToken ? { $skipToken: page.$skipToken } : {}) } };
+      const inScope = (r) => !subs || !r.subscriptionId || subs.includes(r.subscriptionId);
+      const rows = page.rows.filter(inScope);
+      const totalRecords = pages.reduce((n, p) => n + p.rows.filter(inScope).length, 0);
+      return { status: 200, body: { data: rows, count: rows.length, totalRecords, resultTruncated: page.resultTruncated ?? "false", ...(page.$skipToken ? { $skipToken: page.$skipToken } : {}) } };
     },
     async restGet(url, ctx = {}) {
       if (ctx.role === "metrics") {

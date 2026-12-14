@@ -39,7 +39,7 @@ What goes where: the first table of `coverage.md` (also `summaryTable` of `cover
 
 ## 6. Limits you must state
 
-Resource Graph volume and throttling, the three join checks (the size of the join's right side is not documented), the WSL profile and interop settings, native Windows, opening the diagram in draw.io and the usefulness of the report to the client are not verified until the user's manual tests (`manual-test.md`).
+Resource Graph volume and throttling, the three local anti-joins (independent comparison of both reads and their results), the WSL profile and interop settings, native Windows, opening the diagram in draw.io and the usefulness of the report to the client are not verified until the user's manual tests (`manual-test.md`).
 
 ## 7. Complementary assessment (re-run on the same consent)
 
