@@ -1,7 +1,7 @@
 ## Remaining validation
 
 - Windows host and WSL checks (1.8), independent Azure counts (1.14), live hook behavior (4.10) and marketplace layout (4.11) need the private smoke. See the manual evidence register in `design.md`.
-- External sharing requires strict redaction (2.11). Current guard restrictions remain in force.
+- External sharing requires strict redaction (2.11). The maintainer retained the current guard restrictions (4.14).
 - Section 5 tracks private setup, manual execution, conditional fallback and official counts. Release approval remains separate.
 
 ## 0. Proposal (this pull request)
@@ -213,7 +213,7 @@ Red commit first (the reviewer's repros as tests), then the fix commit. Fixed: t
 - [ ] 4.11 **Where the engine of `assessment-report` is in an installed marketplace.** The guard trusts `assess.mjs` in the user's skills folders and in the sibling plugin folder of the repository layout (`plugins/assessment-report/...`); the installed layout (a plugin cache with one folder per plugin and version) was not verified, and the agent cannot write a path with `..`. If the sibling is not where the guard looks, the agent stops and tells the user to install `assessment-report` at user scope. Accept when: M-2 shows where Claude Code puts the sibling plugin, and the guard and the agent file name that place.
 - [x] 4.12 Bash is the supported shell. The real Bash oracle passed in C and UTF-8 locales. PowerShell and cmd are unsupported. Decision 8 defines M-10 as a refusal check. Actual Windows host evidence remains open under 1.8.
 - [x] 4.13 Walk the requested run subtree before Grep or Glob and refuse links, special files and unreadable paths. The guard test adds an inner symlink. A concurrent swap after the hook remains possible.
-- [ ] 4.14 **Smaller limits of the guard, decided in PR 4 (a reviewer can reverse any).** `waf.mjs topology --title`, `assess.mjs inventory --max-size`, `diagram.mjs build --export|--arm-ids|--force` and `check --arm-ids` are denied; the free-text options of `assess.mjs init` (`--client`, `--title`, `--author`, `--version`) take one plain word because the guard allows no quote, so a title with spaces cannot be passed; the number of retries and MCP calls per pillar is an instruction, not a counter (`waf.mjs note-mcp` of the design does not exist). Accept when: the maintainer wants any of them relaxed, with a test.
+- [x] 4.14 Maintainer decision on 2026-12-14. Retain the flag restrictions, single-word init values and existing retry and MCP guidance. The guard suite checks the denied flags and values. No new permissions or counters.
 
 ### Notes on PR 4 (decisions where the spec or the brief was silent or in conflict; a reviewer can reverse any of them)
 
