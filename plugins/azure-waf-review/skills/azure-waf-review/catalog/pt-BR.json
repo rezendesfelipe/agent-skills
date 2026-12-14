@@ -1,5 +1,5 @@
 {
-  "note": "Portuguese (Brazil) twins of the title, proves and doesNotProve of every check, for the finding texts of `map --lang pt-BR` and the coverage annex. They live apart from the catalog on purpose: the catalog and its hash are not changed. A test fails when a check has no twin, when a twin is not Portuguese text different from the English one, and when a caveat of the three join checks is lost. Technical terms of Azure (Owner, Defender, Resource Graph, Resource Health, Advisor) stay in English.",
+  "note": "Portuguese (Brazil) twins of the title, proves and doesNotProve of every check, for the finding texts of `map --lang pt-BR` and the coverage annex. Their digest is included in the catalog hash. A test fails when a check has no twin, when a twin is not Portuguese text different from the English one, and when a caveat of the three join checks is lost. Technical terms of Azure (Owner, Defender, Resource Graph, Resource Health, Advisor) stay in English.",
   "checks": {
     "SE-STG-001": {
       "title": "Contas de armazenamento permitem acesso público a blobs",

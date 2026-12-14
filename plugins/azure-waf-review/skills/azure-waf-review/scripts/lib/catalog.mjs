@@ -251,6 +251,9 @@ const readJsonFile = (f) => JSON.parse(readFileSync(f, "utf8").replace(/^\uFEFF/
 export function loadCatalog(dir = CATALOG_DIR) {
   const index = readJsonFile(join(dir, "index.json"));
   const ids = readJsonFile(join(dir, "waf-ids.json"));
+  const twins = readJsonFile(join(dir, "pt-BR.json"));
+  const controls = readJsonFile(join(dir, "azure-waf-controls.json"));
+  const files = { twinsSha256: sha256(stableStringify(twins)), controlsSha256: sha256(stableStringify(controls)) };
   const azRead = readJsonFile(join(dir, "az-read.json"));
   const consent = readJsonFile(join(dir, "consent.json"));
   const inventory = readJsonFile(join(dir, "inventory.json"));
@@ -272,8 +275,11 @@ export function loadCatalog(dir = CATALOG_DIR) {
   for (const m of validateInventory(inventory)) problems.push(`inventory.json: ${m}`);
   for (const m of consentCatalogProblems(consent)) problems.push(`consent.json: ${m}`);
   if (problems.length) throw new Error(`catalog is invalid (${problems.length} problem(s)):\n${problems.map((m) => `  - ${m}`).join("\n")}`);
-  const sha = sha256(stableStringify({ version: index.catalogVersion, checks, antiJoins: checks.map(antiJoinPlan).filter(Boolean), wafIds: ids, azRead, scalarPaths: SCALAR, consent, inventory }));
-  return { version: index.catalogVersion, sha256: sha, checks, wafIds, azRead: azRead.vectors, consent, inventory };
+  if (!Array.isArray(controls) || controls.length !== wafIds.size || new Set(controls).size !== wafIds.size || controls.some((id) => !wafIds.has(id))) {
+    throw new Error("azure-waf-controls.json must contain every waf-ids.json ID exactly once");
+  }
+  const sha = sha256(stableStringify({ files, version: index.catalogVersion, checks, antiJoins: checks.map(antiJoinPlan).filter(Boolean), wafIds: ids, azRead, scalarPaths: SCALAR, consent, inventory }));
+  return { files, version: index.catalogVersion, sha256: sha, checks, wafIds, azRead: azRead.vectors, consent, inventory };
 }
 
 /** Sha-256 of an inventory query (recorded in the manifest, recomputed by seal-check). */

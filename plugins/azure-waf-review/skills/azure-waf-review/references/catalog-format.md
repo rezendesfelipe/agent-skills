@@ -1,6 +1,6 @@
 # Catalog format
 
-`catalog/<pillar>.json` holds the checks; `catalog/check.schema.json` and the validator in `scripts/lib/catalog.mjs` enforce the format; `catalog/index.json` has the catalog version. The catalog hash covers the checks, the WAF ids, the closed `az` list, the reviewed scalar paths and the consent reads, and is written to `run.json` and the manifest. The Portuguese twins of the texts (`catalog/pt-BR.json`) are outside the hash.
+`catalog/<pillar>.json` holds the checks; `catalog/check.schema.json` and the validator in `scripts/lib/catalog.mjs` enforce the format; `catalog/index.json` has the catalog version. The catalog hash covers the checks, the WAF ids, the closed `az` list, the reviewed scalar paths and the consent reads, and is written to `run.json` and the manifest. The Portuguese twins of the texts (`catalog/pt-BR.json`) and the exported control ids (`catalog/azure-waf-controls.json`) each have a digest in both files and contribute to the catalog hash. Older runs need a new plan and collection.
 
 A check has: `id` (`SE-STG-001`: pillar prefix, area, number), `pillar`, `title`, `waf` (recommendation ids with `docDate`, `url`, `relation` primary or related and a `why`, or `[]` with `wafReason`), `chain` (ordered sources from `collector`, `mcp`, `questionnaire`, ending in "not verified"; `mcp` only after `collector`), `sources`, `proves`, `doesNotProve`, `outputFields` (a closed list of typed scalars: string, bool, number, enum), `redact`, `limits`, `requires`, `severityHint` (an input to the model, not a severity).
 

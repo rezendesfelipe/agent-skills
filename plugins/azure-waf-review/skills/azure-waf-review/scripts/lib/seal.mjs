@@ -44,6 +44,9 @@ export function sealCheck({ runDir, catalog, requireAssessment = false, assessme
   } catch { problems.push("run.json is missing or not valid JSON: the scope of the run is not sealed"); }
 
   if (manifest) {
+    for (const [key, hash] of Object.entries(catalog.files)) {
+      if (manifest.catalog?.files?.[key] !== hash || run?.catalog?.files?.[key] !== hash) problems.push(`catalog ${key} differs from the shipped files`);
+    }
     if (manifest.catalog?.sha256 !== catalog.sha256) problems.push(`catalog hash differs: the manifest says ${String(manifest.catalog?.sha256).slice(0, 12)}, the shipped catalog is ${catalog.sha256.slice(0, 12)}`);
     if (run) {
       if (manifest.run?.sha256 !== runSha(run)) problems.push("run.json differs from the one sealed in the manifest (it was edited after collect, or the manifest has no run hash): the scope, pillars, redaction and budget of the run are not trusted");

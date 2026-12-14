@@ -368,7 +368,7 @@ async function collectPrevious(ctx, runId) {
   const { consent, sha256: consentSha256 } = (await lib()).readConsent(runDir, runId);
   const { scope, stage, redact, queryBudget } = consent;
   const catalog = loadCatalog();
-  const plan = { stagesSkipped: consent.acks.previousStage?.stagesSkipped ?? [], schema: "waf-run/1", pillars: ["security"], runId, scope, stage, redact, queryBudget, fixtures: false, catalog: { sha256: catalog.sha256 },
+  const plan = { stagesSkipped: consent.acks.previousStage?.stagesSkipped ?? [], schema: "waf-run/1", pillars: ["security"], runId, scope, stage, redact, queryBudget, fixtures: false, catalog: { sha256: catalog.sha256, files: catalog.files },
     consent: { sha256: consentSha256, textSha256: consent.textSha256, stage } };
   writeJson(join(runDir, "run.json"), plan);
   const transport = { async resourceGraph(req, { role }) {

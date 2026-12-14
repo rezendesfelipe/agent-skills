@@ -477,7 +477,7 @@ export async function runCollect({ runDir, catalog, transport, scope, pillars = 
     if (manifest.redact !== redact.mode) throw new Error(`the manifest was written with redact=${manifest.redact} and this run says redact=${redact.mode}; refusing to reuse it`);
     if (runSha256 && manifest.run?.sha256 !== runSha256) throw new Error("run.json changed since the manifest was written (the run hash differs); refusing to reuse the sealed checks. Plan a new run.");
   }
-  manifest ??= { schema: "waf-manifest/1", runId: redact.runId, run: { sha256: runSha256 }, consent: consentSha256 ? { sha256: consentSha256 } : null, stagesSkipped, engineVersion: ENGINE_VERSION, azVersion, redact: redact.mode, fixtures, catalog: { version: catalog.version, sha256: catalog.sha256 }, checks: {} };
+  manifest ??= { schema: "waf-manifest/1", runId: redact.runId, run: { sha256: runSha256 }, consent: consentSha256 ? { sha256: consentSha256 } : null, stagesSkipped, engineVersion: ENGINE_VERSION, azVersion, redact: redact.mode, fixtures, catalog: { version: catalog.version, sha256: catalog.sha256, files: catalog.files }, checks: {} };
   manifest.generatedAt = now();
   // the budget is the run's, not the invocation's: what earlier collects spent (manifest.queries) is already gone
   const spent = manifest.queries ?? 0;

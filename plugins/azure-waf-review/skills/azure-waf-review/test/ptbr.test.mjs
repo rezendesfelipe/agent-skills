@@ -1,5 +1,5 @@
 // The pt-BR side of the skill: the Portuguese twin of every check text, `map --lang pt-BR`, `coverage --lang pt-BR`.
-// Written before the implementation (red first). The catalog and its hash are NOT changed: the twins live in catalog/pt-BR.json.
+// Portuguese twins live in catalog/pt-BR.json and participate in the catalog hash.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";

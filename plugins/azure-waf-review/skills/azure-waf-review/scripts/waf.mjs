@@ -246,7 +246,7 @@ async function cmdPlan(args) {
   const run = {
     schema: "waf-run/1", runId: id, createdAt: new Date().toISOString(), engineVersion: ENGINE_VERSION, fixtures: !ctx,
     ...(ctx ? { stage: ctx.consent.stage, stagesSkipped: ctx.consent.acks.previousStage?.stagesSkipped ?? [], consent: { sha256: ctx.consentSha, textSha256: ctx.consent.textSha256, stage: ctx.consent.stage } } : {}),
-    catalog: { version: catalog.version, sha256: catalog.sha256 }, inventoryExpected: Boolean(catalog.inventory), pillars, redact, queryBudget: ctx ? ctx.consent.queryBudget : 6000,
+    catalog: { version: catalog.version, sha256: catalog.sha256, files: catalog.files }, inventoryExpected: Boolean(catalog.inventory), pillars, redact, queryBudget: ctx ? ctx.consent.queryBudget : 6000,
     scope: { kind: ctx ? ctx.consent.scope.kind : "subscriptions", managementGroup, ...scope },
   };
   writeJsonFile(join(runDir, "run.json"), run);
@@ -297,7 +297,7 @@ async function cmdCollect(args) {
     if (early.length) throw new Refusal(`run.json no longer matches the consent; nothing was asked of Azure:\n${early.map((m) => `  - ${m}`).join("\n")}\nAsk the user to run consent again and plan a new run.`);
   }
   const catalog = loadCatalog();
-  if (catalog.sha256 !== run.catalog?.sha256) throw new UsageError("the catalog changed since plan; plan a new run");
+  if (catalog.sha256 !== run.catalog?.sha256 || Object.entries(catalog.files).some(([key, hash]) => run.catalog.files?.[key] !== hash)) throw new UsageError("the catalog changed since plan; plan a new run");
   let pillars = run.pillars;
   if (args.pillar) {
     if (!PILLARS.includes(args.pillar)) throw new UsageError(`unknown pillar ${args.pillar}. Valid names: ${PILLARS.join(", ")}`);

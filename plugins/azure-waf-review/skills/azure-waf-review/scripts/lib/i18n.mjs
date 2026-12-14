@@ -1,5 +1,4 @@
-// The Portuguese (Brazil) side of the engine's own texts: the twins of the check texts (catalog/pt-BR.json, kept apart from the catalog so
-// its hash does not change), pillar and reason names, and the sentences of the finding stubs, the coverage annex and the topology.
+// Portuguese check texts are sealed with the catalog. This module also supplies localized labels and report wording.
 // Every text is a function of data the engine already derived from sealed files; nothing here reads the tenant.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
