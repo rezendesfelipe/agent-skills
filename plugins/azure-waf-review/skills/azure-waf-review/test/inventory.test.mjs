@@ -340,19 +340,36 @@ test("C2/C3: the NIC to VM edge is drawn, a subscription total is real or absent
   assert.ok(none.topo().nodes.some((n) => /inventário não coletado/.test(n.label)) || none.topo().nodes.every((n) => n.kind !== "subscription" || !/0 recursos/.test(n.label)));
 });
 
-test("C4: the overlay is linear in resources and edges (20000 NICs)", () => {
+function nicOverlay(count) {
   const sub = Z(1);
   const arm = (t, n) => `/subscriptions/${sub}/resourceGroups/rg-big/providers/Microsoft.Network/${t}/${n}`;
   const rows = { "IV-NET-001": [{ id: arm("virtualNetworks", "vnet"), name: "vnet" }], "IV-NET-002": [{ id: arm("virtualNetworks", "vnet"), subnetId: `${arm("virtualNetworks", "vnet")}/subnets/s`, nsgId: "" }],
-    "IV-NET-006": Array.from({ length: 20000 }, (_, i) => ({ id: arm("networkInterfaces", `nic${i}`), rtype: "microsoft.network/networkinterfaces", subnetId: `${arm("virtualNetworks", "vnet")}/subnets/s`, vmId: "" })) };
+    "IV-NET-006": Array.from({ length: count }, (_, i) => ({ id: arm("networkInterfaces", `nic${i}`), rtype: "microsoft.network/networkinterfaces", subnetId: `${arm("virtualNetworks", "vnet")}/subnets/s`, vmId: "" })) };
   const res = new Map(); const groups = new Map(); const subs = new Map([[sub, { seg: sub }]]);
   const addRes = (p) => { const gk = `${p.sub}|${p.rg}`.toLowerCase(); if (!groups.has(gk)) groups.set(gk, { sub: p.sub, rg: p.rg }); if (!res.has(p.key)) res.set(p.key, { kind: p.kind, name: null, tail: p.name, armId: p.armId, sub: p.sub, rg: p.rg, checks: new Set() }); return res.get(p.key); };
-  const t0 = Date.now();
-  const ov = inventoryOverlay({ inv: { rows, totals: null, resources: null, limits: {}, bad: [], cut: [] }, mode: "dependencies", res, groups, subs, getSub: (g) => subs.set(g.toLowerCase(), {}), parseArmId, addRes, h8: (x) => createHash("sha256").update(x).digest("hex").slice(0, 8), T: TXT.en.topo, fit: (x) => x, connectedIds: new Set() });
-  assert.ok(Date.now() - t0 < 4000, `took ${Date.now() - t0} ms`);
-  assert.ok(ov.stats.folded > 19000);
+  let parses = 0, hashes = 0;
+  const start = process.cpuUsage();
+  const ov = inventoryOverlay({ inv: { rows, totals: null, resources: null, limits: {}, bad: [], cut: [] }, mode: "dependencies", res, groups, subs, getSub: (g) => subs.set(g.toLowerCase(), {}), parseArmId: (id) => { parses++; return parseArmId(id); }, addRes,
+    h8: (x) => { hashes++; return createHash("sha256").update(x).digest("hex").slice(0, 8); }, T: TXT.en.topo, fit: (x) => x, connectedIds: new Set() });
+  const { user, system } = process.cpuUsage(start);
+  assert.equal(ov.allEdges.length, count + 1);
+  assert.equal(res.size, count + 2);
+  assert.ok(parses <= count + 3, `${parses} ARM parses for ${count} NICs`);
+  assert.equal(hashes, res.size + subs.size, "hash each resource and subscription once");
+  assert.ok(ov.stats.folded > count - PAGE_BUDGET);
   assert.ok(ov.kept.size + 1 <= PAGE_BUDGET);
-  assert.equal(ov.extra.get([...res.keys()].find((k) => k.endsWith("/subnets/s")))?.nics, "20000", "the NIC count of the subnet is real even though the NICs are folded");
+  assert.equal(ov.extra.get([...res.keys()].find((k) => k.endsWith("/subnets/s")))?.nics, String(count), "the NIC count of the subnet is real even though the NICs are folded");
+  return user + system;
+}
+
+test("C4: inventory overlay scaling with 20000 NICs", (t) => {
+  // Compare CPU work on this host. Four times the input permits sorting and
+  // GC overhead, but a quadratic scan would take roughly sixteen times the work.
+  nicOverlay(1000);
+  const small = Math.min(nicOverlay(5000), nicOverlay(5000));
+  const large = Math.min(nicOverlay(20000), nicOverlay(20000));
+  t.diagnostic(`overlay CPU time (µs): 5000 NICs ${small}, 20000 NICs ${large}`);
+  assert.ok(large < 10 * small, "excessive CPU growth for 4x the NICs");
 });
 
 test("M4: a resource name that is not a plain ARM name is drawn as the type and four characters of a hash", () => {
