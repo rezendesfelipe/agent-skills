@@ -27,6 +27,7 @@ Commands:
 Options:
   --tool <ids>           Comma-separated tools: ${TOOL_IDS.join(", ")}
   --scope <scope>        user (default, home folder) or project (current folder)
+  --adopt <skill>        update: replace a named unmarked skill with a managed copy and backup
   --force                add: replace a skill folder or agent file that already exists (an agent
                          file agent-skills did not write is copied to <file>.bak first)
                          update: replace locally edited managed files with backups
@@ -67,6 +68,7 @@ export async function main(argv, io = {}) {
       options: {
         tool: { type: "string" },
         scope: { type: "string" },
+        adopt: { type: "string", multiple: true, default: [] },
         force: { type: "boolean", default: false },
         "allow-broader-access": { type: "boolean", default: false },
         yes: { type: "boolean", short: "y", default: false },
@@ -97,6 +99,7 @@ export async function main(argv, io = {}) {
   const byName = new Map(catalog.map((i) => [i.name, i]));
 
   try {
+    if (opts.adopt.length && command !== "update") throw new UsageError("--adopt requires update");
     if (command === "list") {
       if (json) stdout.write(JSON.stringify(catalog.map(({ kind, name, plugin, description }) => ({ kind, name, plugin, description }))) + "\n");
       else if (!catalog.length) stdout.write("No skills or agents available yet.\n");
@@ -195,9 +198,13 @@ export async function main(argv, io = {}) {
         ? planAdd({ items, tools, scope, env, catalog, version, allowBroader: opts["allow-broader-access"], force: updating || opts.force })
         : planRemove({ items, tools, scope, env });
 
+    for (const name of opts.adopt)
+      if (!plan.some(e => e.kind === "skill" && e.name === name))
+        throw new UsageError("--adopt requires a skill in the update plan: " + name);
+
     if (interactive && !opts.yes && !dryRun) {
       if (updating) {
-        const preview = runUpdate(plan, { force: opts.force, dryRun: true, version });
+        const preview = runUpdate(plan, { adopt: opts.adopt, force: opts.force, dryRun: true, version });
         for (const entry of preview) {
           stderr.write(`${entry.status} ${entry.path} ${entry.message ?? ""}\n`);
           for (const note of entry.notes ?? []) stderr.write(note + "\n");
@@ -220,7 +227,7 @@ export async function main(argv, io = {}) {
       if (!ok) return cancelled(stderr, null);
     }
 
-    const results = updating ? runUpdate(plan, { force: opts.force, dryRun, version }) :
+    const results = updating ? runUpdate(plan, { adopt: opts.adopt, force: opts.force, dryRun, version }) :
       command === "add" ? runAdd(plan, { force: opts.force, dryRun, version }) : runRemove(plan, { force: opts.force, dryRun });
     const ok = results.every((r) => OK_STATUSES.has(r.status));
 

@@ -65,6 +65,16 @@ Restart Claude Code and repeat the preview. Expect `current` for the reviewer, `
 - A refusal blocks the whole plan. Review detected local changes before using `--force`. Unmanaged targets remain protected. Older skill markers lack a checksum, so local edits in those copies cannot be distinguished from upstream differences.
 - Each replacement keeps the original at the printed backup path outside the discovery folder. To restore, move the updated copy aside and move the backup to the original path. Reinstall runtime dependencies if needed. Existing `node_modules` stays with the backup.
 
+#### Migrate an unmanaged skill
+
+If the preview reports `unmanaged skill` for a manual copy of `azure-waf-review`, preview its replacement explicitly.
+
+```sh
+node bin/agent-skills.mjs update azure-waf-reviewer --tool claude --scope user --adopt azure-waf-review --dry-run
+```
+
+Check the catalog warning above before removing `--dry-run`. Adoption moves the entire original folder to the printed backup path and installs a fresh managed copy. Local customizations remain in the backup. The folder must have no install marker and its regular `SKILL.md` must declare the requested name. Invalid markers and symbolic links remain blocked. Repeat `--adopt` for each additional unmanaged skill you intend to migrate. Subsequent updates need no adoption flag.
+
 ### Agents
 
 An agent is one Markdown file written once in Claude Code's subagent format (`plugins/<plugin>/agents/<name>.md`). Claude Code's plugin marketplace loads it as is; for the other tools the CLI converts it to that tool's format (Codex uses TOML, the others Markdown with different fields), carries the name, description and prompt unchanged, and reports every field it dropped (`model` and Claude-only fields such as `color` or `maxTurns` are written only for Claude Code).

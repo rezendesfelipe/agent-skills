@@ -1,11 +1,12 @@
 // Update CLI-managed installations as a set, including declared skill dependencies.
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { parseFrontmatter } from "./frontmatter.mjs";
 import { inspect, markerFormat } from "./agents/marker.mjs";
 import { targetKind } from "./agents/files.mjs";
 import { install, readMarker, skillDigest, MARKER } from "./install.mjs";
 
-function inspectEntry(e, force) {
+function inspectEntry(e, force, adopt) {
   const result = { kind: e.kind, name: e.name, tools: e.tools, path: e.path, dependency: !!e.dependency };
   const refuse = message => ({ ...result, status: "refused", message });
   if (e.refused) return refuse(e.refused);
@@ -16,19 +17,26 @@ function inspectEntry(e, force) {
   if (kind === "symlink") return refuse("symbolic link");
   let edited, legacy = false;
   if (e.kind === "skill") {
-    if (!lstatSync(e.path).isDirectory() || targetKind(join(e.path, MARKER)) !== "file") return refuse("unmanaged skill");
-    const marker = readMarker(e.path);
-    if (marker?.skill !== e.name) return refuse("missing or mismatched install marker");
+    if (!lstatSync(e.path).isDirectory()) return refuse("expected a skill directory");
+    const markerKind = targetKind(join(e.path, MARKER));
+    const marker = markerKind === "file" ? readMarker(e.path) : null;
+    if (markerKind === "absent") {
+      if (!adopt.includes(e.name)) return refuse("unmanaged skill. Preview migration with --adopt " + e.name + " --dry-run");
+      const file = join(e.path, "SKILL.md");
+      if (targetKind(file) !== "file" || parseFrontmatter(readFileSync(file, "utf8"))?.name !== e.name)
+        return refuse("SKILL.md must declare the matching skill name");
+      result.notes = ["Adopting unmanaged skill. The entire directory will be backed up and replaced."];
+    } else if (marker?.skill !== e.name) return refuse("invalid or mismatched install marker");
     const current = skillDigest(e.path);
-    if (current === skillDigest(e.item.dir)) return { ...result, status: "current" };
+    if (marker && current === skillDigest(e.item.dir)) return { ...result, status: "current" };
     if (e.name === "azure-waf-review") {
       const dir = join(e.path, "catalog");
       if (!existsSync(dir) || skillDigest(dir) !== skillDigest(join(e.item.dir, "catalog")))
-        result.notes = ["WAF catalog changed. Existing sealed runs may require the previous installation. Do not recollect or reset an active run."];
+        (result.notes ??= []).push("WAF catalog changed. Existing sealed runs may require the previous installation. Do not recollect or reset an active run.");
     }
     if (existsSync(join(e.path, "node_modules"))) (result.notes ??= []).push("Reinstall runtime dependencies in the updated skill. Existing node_modules stays in the backup.");
-    legacy = !marker.sha256;
-    edited = !legacy && current !== marker.sha256;
+    legacy = !!marker && !marker.sha256;
+    edited = !!marker && !legacy && current !== marker.sha256;
   } else {
     if (kind !== "file") return refuse("not a regular file");
     const text = readFileSync(e.path, "utf8");
@@ -44,9 +52,9 @@ function inspectEntry(e, force) {
   return { ...result, status: "would-replace", message: note + "previous copy will be backed up" };
 }
 
-export function runUpdate(entries, { force, dryRun, version }) {
+export function runUpdate(entries, { adopt = [], force, dryRun, version }) {
   const results = entries.map(e => {
-    try { return inspectEntry(e, force); }
+    try { return inspectEntry(e, force, adopt); }
     catch (err) { return { kind: e.kind, name: e.name, path: e.path, tools: e.tools, status: "refused", message: err.message }; }
   });
   if (results.some(r => r.status === "refused")) {
@@ -75,7 +83,7 @@ export function runUpdate(entries, { force, dryRun, version }) {
     }
     for (const item of staged) {
       const { e, r, next, backup } = item;
-      if (inspectEntry(e, force).status !== r.status) throw new Error("installation changed during update");
+      if (inspectEntry(e, force, adopt).status !== r.status) throw new Error("installation changed during update");
       if (r.status === "would-replace") {
         renameSync(e.path, backup);
         r.backup = backup;

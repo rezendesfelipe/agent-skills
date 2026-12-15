@@ -492,4 +492,23 @@ describe("Managed updates", () => {
     assert.equal(json("update", ...args).data.results[0].status, "installed");
     assert.ok(existsSync(f));
   });
+  test("adoption is explicit, validates the name and backs up even identical unmarked skills", () => {
+    assert.equal(run("add", ...args).code, 0);
+    const marker = join(skill(), ".agent-skills.json");
+    const file = join(skill(), "SKILL.md");
+    const original = readFileSync(file, "utf8");
+    const migrate = ["update", ...args, "--adopt", "alpha"];
+    writeFileSync(marker, "{}");
+    assert.equal(run(...migrate).code, 1);
+    rmSync(marker);
+    writeFileSync(file, original.replace("name: alpha", "name: other"));
+    assert.equal(run(...migrate).code, 1);
+    writeFileSync(file, original);
+    assert.equal(json(...migrate, "--dry-run").data.results[0].status, "would-replace");
+    assert.ok(!existsSync(marker));
+    const result = json(...migrate).data.results[0];
+    assert.equal(readFileSync(join(result.backup, "SKILL.md"), "utf8"), original);
+    assert.ok(existsSync(marker));
+    assert.equal(json("update", ...args).data.results[0].status, "current");
+  });
 });
