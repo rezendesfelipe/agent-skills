@@ -43,6 +43,7 @@ Commands the agent may run:
   seal-check    --run <id> [--require-assessment]   the manifest, parts, summaries, consent, catalog hash and the real path of scope.root
   coverage      --run <id> [--lang en|pt-BR] [--json]   per-pillar counts and every not-verified item (writes coverage.json and coverage.md)
   questionnaire --run <id> [--json]   writes questionnaire.json and returns pending questions
+  prepare-assessment --run <id>     populate an empty assessment after inventory from sealed evidence
   map           --run <id> [--lang en|pt-BR]   evidence entries and finding stubs for assessment-report (writes map.json)
   internal-diagram --run <id> [--mode dependencies|findings|iam] [--lang en|pt-BR]  private named draw.io copy from strict aliases
   topology      --run <id> [--mode findings|dependencies|iam] [--lang en|pt-BR] [--title <text>] [--levels L0,L1,L2]
@@ -65,6 +66,7 @@ const FLAGS = {
   "internal-diagram": { value: ["run", "mode", "lang"], bool: [] },
   topology: { value: ["run", "mode", "lang", "title", "levels"], bool: ["json"] },
   questionnaire: { value: ["run"], bool: ["json"] },
+  "prepare-assessment": { value: ["run"], bool: [] },
   map: { value: ["run", "lang"], bool: ["json"] },
   status: { value: ["run"], bool: ["json", "message"] },
   "cap-check": { value: ["run"], bool: ["json"] },
@@ -474,6 +476,37 @@ function cmdQuestionnaire(args) {
   }
 }
 
+// Main session only. Never infer ratings, answers or approval from a collector result.
+function cmdPrepareAssessment(args) {
+  const s = statusOf(args, { cmd: "prepare-assessment", outputs: [] });
+  if (!s) return;
+  const { runDir, catalog, manifest, run, answers } = s;
+  const read = name => JSON.parse(readRegular(join(runDir, name)).toString("utf8"));
+  const file = join(runDir, "assessment.json");
+  const snapshot = readRegular(file);
+  const a = JSON.parse(snapshot.toString("utf8"));
+  if (read(".state/run.json").current !== "investigate" || !a.meta?.revision || read("inventory.json").revision !== a.meta.revision)
+    throw new Refusal("Expected a completed assessment inventory at the investigate step.");
+  if (![a.evidence, a.findings, a.actions].every(list => Array.isArray(list) && !list.length) ||
+      a.meta.review || a.verification || a.summary || !Array.isArray(a.scope?.out) || (a.decisions ?? []).length)
+    throw new Refusal("Assessment already contains work. Resume it without overwriting.");
+  const lang = checkLang(a.meta.lang);
+  const map = buildMap({ runDir, catalog, manifest, runId: run.runId, lang });
+  if (JSON.stringify(read("map.json")) !== JSON.stringify(map))
+    throw new Refusal("map.json differs from sealed data. Check the run and map language.");
+  const { cov } = buildCoverage({ catalog, manifest, answers, pillars: run.pillars, runId: run.runId, lang });
+  if (cov.notVerified.some(item => item.reason === "needs-questionnaire"))
+    throw new Refusal("QUESTIONNAIRE_INPUT_REQUIRED: ask the user in the main session before preparing the assessment.");
+  const used = new Set(map.findings.flatMap(f => f.evidence));
+  a.evidence = map.evidence.filter(e => used.has(e.id));
+  a.findings = map.findings;
+  a.scope.out = [...new Set([...a.scope.out, ...cov.scopeOut])];
+  a.decisions = cov.decisions.map(text => ({ text }));
+  if (!readRegular(file).equals(snapshot)) throw new Refusal("Assessment changed during preparation.");
+  writeJsonFile(file, a);
+  out(`Draft saved: ${a.findings.length} candidates, ${a.evidence.length} cited evidence entries. Complete ratings by pillar before verify. No classification or approval was performed.`);
+}
+
 function cmdMap(args) {
   const { runDir } = runPaths(args);
   const run = loadRun(runDir);
@@ -638,6 +671,7 @@ async function main() {
   if (cmd === "coverage") return cmdCoverage(args);
   if (cmd === "questionnaire") return cmdQuestionnaire(args);
   if (cmd === "map") return cmdMap(args);
+  if (cmd === "prepare-assessment") return cmdPrepareAssessment(args);
   if (cmd === "consent") return cmdConsent(args);
   if (cmd === "internal-diagram") return cmdInternalDiagram(args);
   if (cmd === "topology") return cmdTopology(args);

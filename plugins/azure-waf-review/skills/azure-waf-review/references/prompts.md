@@ -130,11 +130,11 @@ Respostas permitidas: yes, partial, no, unknown, not-applicable
 Tips (en):
 - Answer directly in the session. Add a note if helpful.
 - Choose Unknown to record uncertainty or Skip to leave an item open.
-- Resume with the same run ID to keep previous answers.
+- If inventory is complete and the assessment is empty, ask the main session to run `prepare-assessment` after the questionnaire and resume the reviewer by pillar.
 Dicas (pt-BR):
 - Responda na própria sessão. Inclua uma observação se quiser.
 - Escolha Não sei para registrar dúvida ou Pular para deixar o item em aberto.
-- Retome a execução com o mesmo ID para preservar as respostas anteriores.
+- Se o inventário estiver pronto e a avaliação vazia, peça à sessão principal para executar `prepare-assessment` após o questionário e retomar o revisor por pilar.
 
 ## Consultancy
 
