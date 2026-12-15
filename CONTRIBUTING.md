@@ -142,7 +142,10 @@ The folders the `agent-skills` CLI installs into are defined in one place: `src/
 A release is a batch behind human gate 2. It needs the maintainer's **explicit OK that names the version**; no agent bumps the version, creates a tag or publishes without it.
 
 1. Bump `version` in `package.json` and commit (in a release change, never in a feature or fix change).
-2. Push a tag `v<version>`. The `publish` workflow validates, tests and publishes to npm with provenance.
+2. Update the changelog and the manifests of changed marketplace plugins. Keep the review and assessment plugins on matching versions for Claude cache discovery. The five engine packages are private.
+3. Run `npm run validate`, `npm test`, `npm pack --dry-run` and `npm publish --dry-run`. Verify that the CLI lists the expected skills and agents from the packed archive.
+4. Push a tag `v<version>` at the validated release commit. The [prod workflow](.github/workflows/prod.yml) runs security and coverage jobs, checks the tag against the package version, attaches a tarball to the GitHub release and publishes to npm with provenance.
+5. Verify the GitHub release and the npm registry independently. The release upload precedes the npm publish step, so a visible release alone cannot confirm publication.
 
 The recommended protection of `main` and of the tags is a checklist for the maintainer in `docs/aep/repository-protection.md`.
 
