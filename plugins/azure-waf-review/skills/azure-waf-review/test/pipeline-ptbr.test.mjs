@@ -199,20 +199,11 @@ test("docs-generator check passes on the pt-BR report of this pipeline (skipped 
   const DOCS = join(root, "plugins", "docs-generator", "skills", "docs-generator");
   if (requireContract) assert.ok(existsSync(join(DOCS, "node_modules", "yaml")), "docs-generator dependencies are required");
   if (!existsSync(join(DOCS, "node_modules", "yaml"))) return t.skip("docs-generator dependencies are not installed (run npm ci in plugins/docs-generator/skills/docs-generator)");
-  try {
-    const p = pipeline();
-    assert.equal(p.render.code, 0, p.render.out);
-    const r = spawnSync(process.execPath, [join(DOCS, "scripts", "docs.mjs"), "check", join(p.runDir, "report", "report.source.md"), "--json"], { cwd: DOCS, encoding: "utf8" });
-    assert.equal(r.status, 0, `${r.stdout}${r.stderr}`);
-    assert.deepEqual(JSON.parse(r.stdout).errors, []);
-  } catch (error) {
-    // Surface a bounded diagnostic from this synthetic contract in the Actions check summary.
-    if (process.env.GITHUB_ACTIONS === "true") {
-      const detail = String(error.message).slice(0, 900).replace(/[\r\n%]/g, " ").replaceAll("##[", "");
-      console.error("##[error]Portuguese report contract failed. " + detail);
-    }
-    throw error;
-  }
+  const p = pipeline();
+  assert.equal(p.render.code, 0, p.render.out);
+  const r = spawnSync(process.execPath, [join(DOCS, "scripts", "docs.mjs"), "check", join(p.runDir, "report", "report.source.md"), "--json"], { cwd: DOCS, encoding: "utf8" });
+  assert.equal(r.status, 0, `${r.stdout}${r.stderr}`);
+  assert.deepEqual(JSON.parse(r.stdout).errors, []);
 });
 
 test("an untouched run folder is not changed by topology, coverage or the diagram beyond their own files (the collected data stays sealed)", { skip }, () => {

@@ -123,7 +123,14 @@ jobs:
         working-directory: plugins/azure-waf-review/skills/azure-waf-review
         env:
           AZURE_WAF_REQUIRE_CONTRACT: "1"
-        run: node --test --test-name-pattern="docs-generator check passes" test/pipeline-ptbr.test.mjs
+        shell: bash
+        run: |
+          set -o pipefail
+          log="$RUNNER_TEMP/ptbr-contract.txt"
+          if ! node --test --test-name-pattern="docs-generator check passes" test/pipeline-ptbr.test.mjs 2>&1 | tee "$log"; then
+            node -e 'const log = require("node:fs").readFileSync(process.argv[1], "utf8"); const start = Math.max(0, log.indexOf("not ok")); console.log("::error::" + log.slice(start, start+1500).replace(/[%\r\n]/g, " "))' "$log"
+            exit 1
+          fi
 
   # Engine tests of the azure-waf-review skill (OpenSpec change add-azure-waf-review-agent), on Linux and Windows.
   # The engine lives in plugins/azure-waf-review/skills/azure-waf-review/ (it moved from incubating/ in PR 2+3). No install, no network, no credential.
