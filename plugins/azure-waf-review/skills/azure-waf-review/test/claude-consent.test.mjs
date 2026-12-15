@@ -30,6 +30,26 @@ test("Claude forms isolate the active tenant and retain production acknowledgeme
   assert.ok(!JSON.stringify(rc.consent).includes("TEST a"));
 });
 
+test("comma-separated terms use OR, count overlapping matches once and exclude other tenants", async () => {
+  const list = [sub(SUB1, "North hub"), sub(SUB2, "South"), sub(SUB3, "North", "Enabled", SUB3)];
+  const ctx = consentCtx({ transport: consentTransport({ accounts: list, containers: list.slice(0, 2) }) });
+  const queue = [{ ...scope, filter: " NORTH, hub , south, north " }, { expected: "2" },
+    ...[PHRASES.groups, PHRASES.retention, PHRASES.acceptance, PHRASES.skip, PHRASES.yes].map(answer => ({ answer }))];
+  const messages = [];
+  const result = await consentDialog(ctx, async message => { messages.push(message); return queue.shift(); });
+  assert.match(messages[1], /OU.*north,hub,south.*Encontradas 2 assinaturas/);
+  assert.equal(result.otherTenants, 1);
+  assert.deepEqual(readConsent(join(ctx.cwd, "waf-review", scope.runId), scope.runId).consent.scope.subscriptions, [SUB1, SUB2]);
+});
+
+test("empty OR terms cannot match all subscriptions", async () => {
+  for (const filter of [",", "north,", ",south", "north,  ,south"]) {
+    const ctx = consentCtx({ transport: consentTransport({ accounts }) });
+    await assert.rejects(consentDialog(ctx, async () => ({ ...scope, filter })), /scope/);
+    assert.equal(ctx.transport.calls.length, 0);
+  }
+});
+
 test("a count mismatch, disabled subscription, tenant switch or cancellation cannot authorize a run", async () => {
   for (const reason of ["count", "disabled", "changed", "cancelled", "empty"]) {
     const list = structuredClone(accounts);

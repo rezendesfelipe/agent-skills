@@ -60,11 +60,11 @@ Real output (command: `node scripts/waf.mjs plan --run-id demo --fixtures test/f
 ```
 
 Tips (en):
-- Export `AZURE_CONFIG_DIR` to an audit-only folder, sign in with `az login`, run `waf.mjs consent` yourself (with the stage and expected subscriptions), and start Claude Code from that same shell; the agent cannot answer for you.
+- For in-session consent, ask Claude Code to open the `waf-consent` form before this prompt. Enter `North, South` to match either name fragment in the active tenant. Confirm the unique subscription count.
 - Say the language of the report and where the run folder should live (inside the Linux filesystem of the audit distro).
 - Two subscriptions readable against three expected is the `scope-incomplete` case: the review says so and never treats the missing one as clean.
 Dicas (pt-BR):
-- Exporte `AZURE_CONFIG_DIR` para uma pasta exclusiva da auditoria, faça `az login`, rode o `waf.mjs consent` você mesmo (com a etapa e as assinaturas esperadas) e inicie o Claude Code no mesmo terminal; o agente não responde por você.
+- Para consentir na sessão, peça ao Claude Code que abra o formulário `waf-consent` antes deste prompt. Use `Norte, Sul` para selecionar nomes com Norte OU Sul no tenant ativo. Confira o total de assinaturas únicas.
 - Diga o idioma do relatório e onde a pasta da execução deve ficar (dentro do sistema de arquivos Linux da distro de auditoria).
 - Duas assinaturas lidas contra três esperadas é o caso `scope-incomplete`: a revisão avisa e nunca trata a que falta como limpa.
 
