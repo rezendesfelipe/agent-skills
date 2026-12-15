@@ -444,3 +444,52 @@ describe("The published stacks-auditor agent through the CLI", () => {
     assert.deepEqual(doc.keys, ["name", "description", "tools", "skills"]);
   });
 });
+
+describe("Managed updates", () => {
+  const args = ["skilled-agent", "--tool", "claude"];
+  const skill = () => home(".claude/skills/alpha");
+  const agent = () => home(".claude/agents/skilled-agent.md");
+  test("same version, changed source: previews, backs up, refreshes agent and dependency, then no-op", () => {
+    assert.equal(run("add", ...args).code, 0);
+    const root = join(box.cwd, "source");
+    cpSync(FIXTURE_ROOT, root, { recursive: true });
+    for (const path of ["skills/alpha/SKILL.md", "agents/skilled-agent.md"]) {
+      const f = join(root, "plugins/demo", path);
+      writeFileSync(f, readFileSync(f, "utf8") + "\nUpdated text.\n");
+    }
+    const update = (...flags) => JSON.parse(runBin(["update", ...args, "--json", ...flags], { ...box, root }).stdout);
+    const original = readFileSync(agent(), "utf8");
+    assert.deepEqual(update("--dry-run").results.map(r => r.status), ["would-replace", "would-replace"]);
+    assert.equal(readFileSync(agent(), "utf8"), original);
+    const [dep, reviewer] = update().results;
+    assert.equal(readFileSync(reviewer.backup, "utf8"), original);
+    assert.ok(existsSync(join(dep.backup, "SKILL.md")));
+    assert.match(readFileSync(join(skill(), "SKILL.md"), "utf8"), /Updated text/);
+    assert.match(readFileSync(agent(), "utf8"), /Updated text/);
+    assert.deepEqual(update().results.map(r => r.status), ["current", "current"]);
+  });
+  test("local changes block the whole plan, force backs up edits and never adopts unmanaged skills", () => {
+    assert.equal(run("add", ...args).code, 0);
+    const f = join(skill(), "SKILL.md");
+    writeFileSync(f, "my version");
+    assert.equal(run("update", ...args).code, 1);
+    assert.equal(readFileSync(f, "utf8"), "my version");
+    const { data } = json("update", ...args, "--force");
+    assert.equal(readFileSync(join(data.results[0].backup, "SKILL.md"), "utf8"), "my version");
+    rmSync(join(skill(), ".agent-skills.json"));
+    assert.equal(run("update", ...args, "--force").code, 1);
+  });
+  test("legacy markers retain a backup and a missing dependency is restored", () => {
+    assert.equal(run("add", ...args).code, 0);
+    const f = join(skill(), ".agent-skills.json");
+    const marker = JSON.parse(readFileSync(f));
+    delete marker.sha256;
+    writeFileSync(f, JSON.stringify(marker));
+    writeFileSync(join(skill(), "old-file"), "old");
+    const { data } = json("update", ...args);
+    assert.ok(existsSync(join(data.results[0].backup, "old-file")));
+    rmSync(skill(), { recursive: true });
+    assert.equal(json("update", ...args).data.results[0].status, "installed");
+    assert.ok(existsSync(f));
+  });
+});

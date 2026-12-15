@@ -1,11 +1,33 @@
 // Plans and performs skill installs and removals in tools' skills folders.
-import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { readdirSync, cpSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { skillsDir } from "./tools.mjs";
 
 export const PACKAGE_NAME = "@frcloudsolutions/agent-skills";
 export const MARKER = ".agent-skills.json";
 const SKIP = new Set(["node_modules", MARKER]);
+
+// Hash relative paths and bytes, independent of mtimes and package version.
+export function skillDigest(dir) {
+  const hash = createHash("sha256");
+  function visit(path) {
+    for (const entry of readdirSync(path, { withFileTypes: true }).sort((a, b) => a.name < b.name ? -1 : 1)) {
+      if (SKIP.has(entry.name)) continue;
+      const file = join(path, entry.name);
+      hash.update(JSON.stringify(entry.name));
+      if (entry.isDirectory()) {
+        hash.update("{");
+        visit(file);
+        hash.update("}");
+      } else if (entry.isFile()) {
+        hash.update(createHash("sha256").update(readFileSync(file)).digest());
+      } else throw new Error("Unsupported link or special file: " + file);
+    }
+  }
+  visit(dir);
+  return hash.digest("hex");
+}
 
 /**
  * One target per (skill, folder). Tools that resolve to the same folder share a target.
@@ -42,7 +64,7 @@ export function install(target, { force = false, dryRun = false, version, now = 
     recursive: true,
     filter: (src) => !SKIP.has(basename(src)),
   });
-  const marker = { package: PACKAGE_NAME, version, skill: target.skill.name, installedAt: now.toISOString() };
+  const marker = { package: PACKAGE_NAME, version, skill: target.skill.name, sha256: skillDigest(target.path), installedAt: now.toISOString() };
   writeFileSync(join(target.path, MARKER), JSON.stringify(marker, null, 2) + "\n");
   return { status: exists ? "replaced" : "installed" };
 }
@@ -58,7 +80,7 @@ export function remove(target, { dryRun = false }) {
 
 // "not-found" counts as success: removal is idempotent, the requested end state already holds.
 // "present" is a skill an agent depends on that was already installed: it is left as it is and is not a failure.
-export const OK_STATUSES = new Set(["installed", "replaced", "would-install", "would-replace", "removed", "would-remove", "not-found", "present"]);
+export const OK_STATUSES = new Set(["current", "installed", "replaced", "would-install", "would-replace", "removed", "would-remove", "not-found", "present"]);
 
 /** Skills from the catalog that this CLI installed for at least one of the tools. */
 export function installedSkills(catalog, tools, scope, env) {

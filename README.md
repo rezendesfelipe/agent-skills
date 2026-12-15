@@ -43,6 +43,28 @@ Notes:
 - Gemini CLI may need Agent Skills enabled in its settings ([docs](https://geminicli.com/docs/cli/skills/)).
 - Cursor also reads `.claude/skills/`, and Copilot also reads `.claude/skills/` and `.agents/skills/`. If you install the same skill for Claude Code and one of these, that agent may list it twice. Installing for just one of them is enough.
 
+### Update an installed agent and its skills
+
+Pulling a checkout leaves installed copies unchanged. From the checkout you want to use, preview the differences first. For example, for Claude Code at user scope run
+
+```sh
+node bin/agent-skills.mjs update azure-waf-reviewer --tool claude --scope user --dry-run
+```
+
+Review the paths and warnings. **If the WAF catalog changed, finish active sealed runs with their original compatible installation before updating.** Keep the run and its seal intact. The CLI checks only its own copies. Check Claude Code's plugin and MCP configuration separately with `/plugin` and `/mcp`, including the active guard hooks.
+
+To apply the preview, run
+
+```sh
+node bin/agent-skills.mjs update azure-waf-reviewer --tool claude --scope user
+```
+
+Restart Claude Code and repeat the preview. Expect `current` for the reviewer, `azure-waf-review`, `architecture-diagram` and `assessment-report`. You can also name individual installed skills. Use `--json` for machine-readable results.
+
+- The CLI compares file contents even when versions match and restores missing dependencies. Use `add` for a new installation.
+- A refusal blocks the whole plan. Review detected local changes before using `--force`. Unmanaged targets remain protected. Older skill markers lack a checksum, so local edits in those copies cannot be distinguished from upstream differences.
+- Each replacement keeps the original at the printed backup path outside the discovery folder. To restore, move the updated copy aside and move the backup to the original path. Reinstall runtime dependencies if needed. Existing `node_modules` stays with the backup.
+
 ### Agents
 
 An agent is one Markdown file written once in Claude Code's subagent format (`plugins/<plugin>/agents/<name>.md`). Claude Code's plugin marketplace loads it as is; for the other tools the CLI converts it to that tool's format (Codex uses TOML, the others Markdown with different fields), carries the name, description and prompt unchanged, and reports every field it dropped (`model` and Claude-only fields such as `color` or `maxTurns` are written only for Claude Code).

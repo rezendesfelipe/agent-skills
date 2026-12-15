@@ -7,6 +7,7 @@ import { TOOLS, TOOL_IDS, SCOPES, detectTools, overlaps } from "../lib/tools.mjs
 import { findCatalog } from "../lib/catalog.mjs";
 import { OK_STATUSES, PACKAGE_NAME } from "../lib/install.mjs";
 import { agentOverlapNotes, installedItems, planAdd, planRemove, runAdd, runRemove } from "../lib/operations.mjs";
+import { runUpdate } from "../lib/update.mjs";
 import * as prompts from "./prompt.mjs";
 
 const PACKAGE_ROOT = fileURLToPath(new URL("../..", import.meta.url));
@@ -20,6 +21,7 @@ const HELP = `Usage: npx ${PACKAGE_NAME} <command> [options]
 Commands:
   list                   Show every skill and agent available in this repository
   add [<name>...]        Install skills (folders) and agents (converted files) for tools
+  update [<name>...]     Refresh managed agents and skills, including dependencies, with backups
   remove [<name>...]     Remove skills and agents that agent-skills installed
 
 Options:
@@ -27,6 +29,7 @@ Options:
   --scope <scope>        user (default, home folder) or project (current folder)
   --force                add: replace a skill folder or agent file that already exists (an agent
                          file agent-skills did not write is copied to <file>.bak first)
+                         update: replace locally edited managed files with backups
                          remove: also delete an agent file that was edited after installation
   --allow-broader-access add: install an agent for a tool that cannot restrict its tools the way the
                          source asks (Codex always), without that restriction. Never implied by --yes
@@ -104,7 +107,8 @@ export async function main(argv, io = {}) {
       }
       return EXIT.OK;
     }
-    if (command !== "add" && command !== "remove") throw new UsageError(`Unknown command "${command}". Run with --help for usage.`);
+    const updating = command === "update";
+    if (!updating && command !== "add" && command !== "remove") throw new UsageError(`Unknown command "${command}". Run with --help for usage.`);
 
     const unknown = names.filter((n) => !byName.has(n));
     if (unknown.length)
@@ -129,7 +133,7 @@ export async function main(argv, io = {}) {
         );
       return prompts.checkbox({
         ...ask,
-        message: command === "add" ? "Install for which tools?" : "Remove from which tools?",
+        message: updating ? "Update for which tools?" : command === "add" ? "Install for which tools?" : "Remove from which tools?",
         choices: TOOL_IDS.map((id) => ({ value: id, label: TOOLS[id].label, hint: id, checked: detected.includes(id) })),
       });
     };
@@ -156,7 +160,7 @@ export async function main(argv, io = {}) {
       if (!choices.length) return say(emptyMessage), [];
       const picked = await prompts.checkbox({
         ...ask,
-        message: command === "add" ? "Which skills or agents do you want to install?" : "Which skills or agents do you want to remove?",
+        message: updating ? "Which skills or agents do you want to update?" : command === "add" ? "Which skills or agents do you want to install?" : "Which skills or agents do you want to remove?",
         choices: choices.map((i) => ({ value: i.name, label: `[${i.kind}] ${i.name}`, hint: i.description })),
       });
       return picked === null ? null : picked.map((n) => byName.get(n));
@@ -187,12 +191,20 @@ export async function main(argv, io = {}) {
 
     const dryRun = opts["dry-run"];
     const plan =
-      command === "add"
-        ? planAdd({ items, tools, scope, env, catalog, version, allowBroader: opts["allow-broader-access"], force: opts.force })
+      command === "add" || updating
+        ? planAdd({ items, tools, scope, env, catalog, version, allowBroader: opts["allow-broader-access"], force: updating || opts.force })
         : planRemove({ items, tools, scope, env });
 
     if (interactive && !opts.yes && !dryRun) {
-      const verb = command === "add" ? "Install" : "Remove";
+      if (updating) {
+        const preview = runUpdate(plan, { force: opts.force, dryRun: true, version });
+        for (const entry of preview) {
+          stderr.write(`${entry.status} ${entry.path} ${entry.message ?? ""}\n`);
+          for (const note of entry.notes ?? []) stderr.write(note + "\n");
+        }
+        if (preview.some(entry => entry.status === "refused")) return EXIT.FAILED;
+      }
+      const verb = updating ? "Update" : command === "add" ? "Install" : "Remove";
       stderr.write(`\n${verb} ${items.length} item(s) for ${tools.join(", ")} at ${scope} scope:\n`);
       for (const e of plan) {
         if (e.refused) stderr.write(`  refused  ${e.path}  (${e.refused})\n`);
@@ -208,12 +220,14 @@ export async function main(argv, io = {}) {
       if (!ok) return cancelled(stderr, null);
     }
 
-    const results =
+    const results = updating ? runUpdate(plan, { force: opts.force, dryRun, version }) :
       command === "add" ? runAdd(plan, { force: opts.force, dryRun, version }) : runRemove(plan, { force: opts.force, dryRun });
     const ok = results.every((r) => OK_STATUSES.has(r.status));
 
     const notes = [];
-    if (command === "add") {
+    if (updating && results.some(r => r.name === "azure-waf-review" || r.name === "azure-waf-reviewer"))
+      notes.push("Only CLI copies are checked. Claude plugins and guard hooks are separate. Check /plugin and /mcp, then restart Claude Code.");
+    if (command === "add" || updating) {
       const wrote = (kind) => results.some((r) => r.kind === kind && OK_STATUSES.has(r.status));
       if (wrote("skill")) {
         for (const o of overlaps(tools, scope))
