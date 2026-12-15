@@ -309,15 +309,15 @@ Dicas (pt-BR):
 ### `azure-waf-reviewer-diagram-levels`: the landscape and network diagrams from the collected data
 
 ```text en
-Use the azure-waf-reviewer subagent to build the topology and the draw.io diagram of run <id> with the project design system, at most 80 nodes per page. Say what the diagram does not cover and whether severity badges were drawn.
+From the audit root, ask azure-waf-reviewer to build and check separate findings, dependencies and IAM diagrams for run <id>. Use topology --mode dependencies and topology --mode iam separately. Report coverage limits and severity badges.
 ```
 
 ```text pt-BR
-Use o subagente azure-waf-reviewer para gerar a topologia e o diagrama draw.io da execução <id> com o design system do projeto, no máximo 80 nós por página. Diga o que o diagrama não cobre e se os selos de severidade foram desenhados.
+Na raiz da auditoria, peça ao azure-waf-reviewer para gerar e validar os diagramas de achados, dependências e IAM da execução <id>. Use topology --mode dependencies e topology --mode iam em chamadas separadas. Informe os limites e os selos de severidade.
 ```
 
-What you get: `topology.json`, a `.drawio` file with the pages L0, L1 per subscription and L2 network, the result of its check, and the "Limits" page: only resources that failed a check are drawn and relations between resources are not collected. The path of each `.drawio` file is a field of the final message.
-O que você recebe: o `topology.json`, um arquivo `.drawio` com as páginas L0, L1 por assinatura e L2 rede, o resultado do check dele e a página "Limites": só os recursos que falharam em alguma verificação são desenhados e as relações entre recursos não são coletadas. O caminho de cada arquivo `.drawio` é um campo da mensagem final.
+What you get: checked draw.io files for each available view and their paths. The findings view can have zero edges even when the dependency view has connections.
+O que você recebe: os caminhos dos arquivos draw.io verificados para cada visão disponível. A visão de achados pode ter zero arestas mesmo quando há conexões na visão de dependências.
 Derived from the generated file (not command output):
 
 ```text output

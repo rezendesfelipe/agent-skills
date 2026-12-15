@@ -6,22 +6,44 @@
 // and of the manifest equal to the snapshot's) and only then are the report and the new assess state moved into the run folder.
 // A change in the window is refused and nothing is installed. A change that is undone before the second check cannot affect the report
 // (it came from the snapshot) and is not detected; that is by design.
-import { existsSync, lstatSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
 import { copyReport, makeDirectory, makeTempDirectory, moveFile, moveReportEntry, removeEntry, setPermissions, writeNew } from "./run-files.mjs";
 import { spawnSync } from "node:child_process";
-import { tmpdir } from "node:os";
-import { dirname, join, sep } from "node:path";
+import { tmpdir, userInfo } from "node:os";
+import { basename, dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { capCheckAndWrite } from "./capcheck.mjs";
 import { sealCheck } from "./seal.mjs";
 import { sha256, writeFileAtomic } from "./util.mjs";
 
-/**
- * The renderer of assessment-report, found only by walking up from THIS file (never from the working folder, the run folder or an
- * environment variable, which an agent could point at a forged script). Both layouts are tried: the repository (plugins/assessment-report/
- * skills/assessment-report) and a sibling plugin folder of an installed marketplace. Not verified: the installed layout (PR 3 and 4).
- */
+// Same user skill roots as the guard. Resolve the OS account, never HOME or
+// a renderer override supplied in the process environment. Reject redirected paths.
+export function userRenderer(home, cwd) {
+  const root = realpathSync(home);
+  const work = realpathSync(cwd);
+  for (const tool of [".claude", ".agents", ".gemini", ".cursor", ".copilot"]) {
+    const candidate = join(root, tool, "skills", "assessment-report", "scripts", "assess.mjs");
+    if (candidate.startsWith(work + sep)) continue;
+    try {
+      const st = lstatSync(candidate);
+      if (st.isFile() && st.nlink === 1 && realpathSync(candidate) === candidate) return candidate;
+    } catch { /* missing or inaccessible installation */ }
+  }
+  return null;
+}
+
+// Prefer the sibling plugin, then the user's installed skills.
 export function locateAssess(from = dirname(fileURLToPath(import.meta.url))) {
+  // Claude stores each plugin under its own version directory. Only pair
+  // matching versions in the same marketplace, never choose a random version.
+  const plugin = join(from, "../../../..");
+  const marketplace = dirname(dirname(plugin));
+  const version = basename(plugin);
+  if (basename(dirname(plugin)) === "azure-waf-review" && basename(dirname(marketplace)) === "cache" &&
+      /^\d+\.\d+\.\d+$/.test(version)) {
+    const f = join(marketplace, "assessment-report", version, "skills", "assessment-report", "scripts", "assess.mjs");
+    if (existsSync(f) && lstatSync(f).isFile() && realpathSync(f) === f) return f;
+  }
   let d = from;
   for (let i = 0; i < 10; i++) {
     for (const rel of [["plugins", "assessment-report", "skills", "assessment-report", "scripts", "assess.mjs"], ["assessment-report", "skills", "assessment-report", "scripts", "assess.mjs"]]) {
@@ -32,7 +54,7 @@ export function locateAssess(from = dirname(fileURLToPath(import.meta.url))) {
     if (up === d) break;
     d = up;
   }
-  return null;
+  try { return userRenderer(userInfo().homedir, process.cwd()); } catch { return null; }
 }
 
 const keep = (env, names) => Object.fromEntries(names.filter((n) => env[n] !== undefined).map((n) => [n, env[n]]));
@@ -48,7 +70,7 @@ export async function runRender({ runDir, catalog, hooks = {}, now = () => new D
   const apath = join(runDir, "assessment.json");
   if (!existsSync(apath)) return fail("assessment.json is required: render needs the assessment the model wrote and the assess.mjs flow up to the summary. Nothing was rendered.");
   const assess = locateAssess();
-  if (!assess) return fail("the renderer of assessment-report was not found next to this skill (plugins/assessment-report); install that plugin");
+  if (!assess) return fail("assessment-report not found in the sibling plugin or trusted user skills. Install assessment-report at user scope and retry waf.mjs render from the audit root.");
   const statePath = join(runDir, ".state", "run.json");
   for (const [f, want] of [[join(runDir, ".state"), "dir"], [statePath, "file"], [join(runDir, "inventory.json"), "file"], [apath, "file"]]) {
     const k = kind(f);
@@ -134,4 +156,3 @@ export async function runRender({ runDir, catalog, hooks = {}, now = () => new D
     removeEntry(staging, { recursive: true, force: true });
   }
 }
-void sep;

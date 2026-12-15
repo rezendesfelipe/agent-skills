@@ -7,6 +7,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { locateAssess, userRenderer } from "../scripts/lib/renderwrap.mjs";
 import { loadCatalog } from "../scripts/lib/catalog.mjs";
 import { sha256 } from "../scripts/lib/util.mjs";
 import { assessedRun, doReverify } from "./prod-helpers.mjs";
@@ -327,3 +328,31 @@ for (const scenario of ["previous report", "first render", "restore failure"]) {
     assert.deepEqual(readdirSync(join(runDir, ".state")).filter((n) => n.startsWith("run.json.tmp-")), []);
   });
 }
+
+test("user renderer discovery accepts installed skills but never an audit-local copy or redirected script", { skip: process.platform === "win32" }, () => {
+  const home = tmp("waf-home-");
+  const work = join(home, "audit");
+  mkdirSync(work);
+  const path = (root, tool) => join(root, tool, "skills", "assessment-report", "scripts");
+  for (const d of [path(work, ".claude"), path(home, ".claude"), path(home, ".agents")]) mkdirSync(d, { recursive: true });
+  const fake = join(path(work, ".claude"), "assess.mjs");
+  writeFileSync(fake, "untrusted");
+  symlinkSync(fake, join(path(home, ".claude"), "assess.mjs"));
+  assert.equal(userRenderer(home, work), null);
+  const trusted = join(path(home, ".agents"), "assess.mjs");
+  writeFileSync(trusted, "installed");
+  assert.equal(userRenderer(home, work), fs.realpathSync(trusted));
+  assert.equal(userRenderer(home, home), null);
+});
+
+test("Claude cache pairs the same marketplace and plugin version", () => {
+  const market = fs.realpathSync(tmp("market-"));
+  const root = join(market, "cache", "example");
+  const from = join(root, "azure-waf-review", "0.1.0", "skills", "azure-waf-review", "scripts", "lib");
+  for (const version of ["0.1.0", "9.9.9"]) {
+    const dir = join(root, "assessment-report", version, "skills", "assessment-report", "scripts");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "assess.mjs"), "test");
+  }
+  assert.equal(locateAssess(from), join(root, "assessment-report", "0.1.0", "skills", "assessment-report", "scripts", "assess.mjs"));
+});

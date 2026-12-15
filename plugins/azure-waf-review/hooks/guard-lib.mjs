@@ -232,6 +232,8 @@ export function currentRun(cwd, now = Date.now()) {
   if (typeof cwd !== "string" || !cwd || !isAbsolute(cwd)) return { problem: "the working directory is not an absolute path (Claude Code sends one), so the guard cannot find the current run" };
   const cwdReal = realOf(cwd);
   if (!cwdReal) return { problem: "the working directory does not exist, so the guard cannot find the current run" };
+  if (basename(dirname(cwdReal)) === "waf-review")
+    return { problem: "The working directory is inside a run. Stop and ask the main session to restart the reviewer at the audit root (the parent of waf-review). Do not repeat consent." };
   const base = join(cwdReal, "waf-review");
   let st;
   try { st = lstatSync(base); } catch { return { problem: `there is no waf-review folder in ${cwdReal}: the user has not run consent here, so there is no current run` }; }

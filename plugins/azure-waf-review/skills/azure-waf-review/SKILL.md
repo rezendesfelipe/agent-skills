@@ -18,6 +18,8 @@ Reads an Azure tenant with a fixed catalog of checks (`scripts/waf.mjs`), seals 
 
 ## Steps
 
+Keep the main session and reviewer in the parent of `waf-review/` throughout. Never change into a run folder.
+
 1. **Consent (the user).** If missing or on CONSENT_REQUIRED, the main Claude session requests consent via `waf-consent` forms before delegation. CLI fallback: `waf.mjs consent` by the user. Only after success use the returned ID for `plan --run-id <id>`. See `references/procedure.md` and `references/privacy.md`.
 2. **Collect.** `waf.mjs collect --run <id>` in full (no `--pillar`: only a full collect seals the inventory; `--pillar <p>` re-runs one pillar), then `waf.mjs seal-check --run <id>`; only if it passes read `collected/summary/<pillar>.md`, never the raw lines, except a line you cite. `coverage`, `map`, `questionnaire`, `status` and `topology` run the same check and refuse when it fails. Never read `collected/IV-*.jsonl`. Format of checks and inventory: `references/catalog-format.md`.
 3. **Coverage and questions.** Run `waf.mjs coverage --run <id> --lang pt-BR` then `waf.mjs questionnaire --run <id> --json`. Follow `references/questionnaire.md`. On `QUESTIONNAIRE_INPUT_REQUIRED` rerun the JSON command in the main session. On `ask_user` ask one question via native UI or chat, wait, save only explicit replies and refresh coverage. Never infer an answer. Include updated `summaryTable` in the final summary. See `references/coverage.md`.

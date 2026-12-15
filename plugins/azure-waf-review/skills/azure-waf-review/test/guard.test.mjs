@@ -330,6 +330,7 @@ test("the current run is the one with the newest consent.json written by the use
   writeConsent(join(w, "waf-review"), "a1");
   utimesSync(join(w, "waf-review", "a1", "consent.json"), 1_700_000_000, 1_700_000_000);
   assert.equal(currentRun(w).id, "a1");
+  assert.match(currentRun(join(w, "waf-review", "a1")).problem, /audit root/);
   writeConsent(join(w, "waf-review"), "b2");
   utimesSync(join(w, "waf-review", "b2", "consent.json"), 1_700_000_500, 1_700_000_500);
   assert.equal(currentRun(w).id, "b2", "the newest consent wins");

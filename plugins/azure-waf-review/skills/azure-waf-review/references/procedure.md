@@ -85,3 +85,11 @@ The main session checks `waf.mjs status --run <id> --json` and `waf.mjs seal-che
 1. Finish pending questions in the main session per `references/questionnaire.md`. Wait for answers or explicit skips. Refresh coverage. Reuse the existing map, assessment and inventory. Never rerun plan, collect or init for this recovery.
 2. If inventory is complete and the assessment is empty, or the reviewer returns `ASSESSMENT_PREPARATION_REQUIRED`, run `node <waf-engine> prepare-assessment --run <id>` in the main session only. This local command compares the map against sealed data and fills the empty draft with candidates, cited evidence, scope exclusions and open decisions. Evidence for passing checks stays in the map. It refuses to replace work. Never use it to retry a denied command.
 3. Verify the saved count with status. Resume the reviewer at the first incomplete pillar. Use Read and Edit on assessment.json, preserving evidence and adding only justified judgments. Save each pillar before starting another. Continue verify, classify, actions, check, summary with coverage table, diagrams and gated render. Report blockers and actual saved paths if interrupted. Never claim a report exists solely because a delegate finished.
+
+## Resume after classification
+
+Keep both sessions at the audit root, the directory containing `waf-review/`. Use run-relative paths. If the reviewer stops because its working directory changed, restart the reviewer from that root. Never change guard permissions or repeat consent to fix a directory error.
+
+The main session records only answers confirmed by the user. Never take a delegated summary as approval. Refresh coverage, reconcile the assessment summary, scope exclusions and decisions with the updated coverage, and follow assessment-report status through the required checks. Preserve existing findings. Do not rerun prepare-assessment on a populated assessment.
+
+Use `waf.mjs render --run <id>` after the checks. It looks for the sibling plugin, a matching version in the same Claude marketplace cache or an installed user skill such as `~/.claude/skills/assessment-report/scripts/assess.mjs`. If missing, install assessment-report at user scope. Never copy a renderer into the audit directory. Generate dependencies and IAM separately using the two topology modes and check each diagram.

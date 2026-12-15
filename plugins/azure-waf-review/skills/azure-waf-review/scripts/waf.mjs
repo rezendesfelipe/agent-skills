@@ -8,7 +8,7 @@ import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { makeDirectory, removeEntry, setPermissions, writeNew } from "./lib/run-files.mjs";
 import { resolve as resolvePath } from "node:path";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { PILLARS, loadCatalog } from "./lib/catalog.mjs";
 import { checkLang } from "./lib/i18n.mjs";
 import { LEVEL_NAMES, TOPO_FILES, TOPO_MODES, buildTopology } from "./lib/topology.mjs";
@@ -130,6 +130,8 @@ const aliasFile = (runId) => join(stateBase(), runId, "aliases.json");
 function runPaths(args, { create = false } = {}) {
   let id = create ? args["run-id"] ?? `run-${new Date().toISOString().replace(/[-:]/g, "").replace(/\..*/, "Z").replace("T", "-")}` : args.run;
   checkRunId(id, create ? "--run-id" : "--run");
+  if (basename(dirname(process.cwd())) === "waf-review")
+    throw new UsageError("Start from the audit root (the parent of waf-review), not inside the run folder.");
   const base = join(process.cwd(), "waf-review");
   if (existsSync(base)) {
     const matches = readdirSync(base).filter(name => name.toLowerCase() === id.toLowerCase());
