@@ -1,8 +1,8 @@
 // Central filesystem boundary for the collector, its state and staging folders.
 // Check existing components before each operation, including dangling links.
 // Node's path-based APIs cannot prevent a concurrent ancestor swap after lstat.
-import { chmodSync, cpSync, lstatSync, mkdirSync, mkdtempSync, readlinkSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { chmodSync, constants, copyFileSync, readdirSync, lstatSync, mkdirSync, mkdtempSync, readlinkSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 
 export function assertNotLink(path) {
   const file = resolve(path);
@@ -58,11 +58,12 @@ export function moveReportEntry(from, to) {
 export function copyReport(from, to) {
   assertNotLink(from);
   assertNotLink(to);
-  cpSync(from, to, { recursive: true, force: false, errorOnExist: true, filter(src, dest) {
-    assertNotLink(src);
-    assertNotLink(dest);
-    return true;
-  } });
+  // Keep full paths throughout, including the Windows drive root on Node 20.
+  const entry = lstatSync(from);
+  if (entry.isFile()) return copyFileSync(from, to, constants.COPYFILE_EXCL);
+  if (!entry.isDirectory()) throw new Error("Unsupported report entry");
+  makeDirectory(to, { mode: 0o700 });
+  for (const name of readdirSync(from)) copyReport(join(from, name), join(to, name));
 }
 
 // Unlinking a leaf (including a stale link) does not follow it. Check its parents.

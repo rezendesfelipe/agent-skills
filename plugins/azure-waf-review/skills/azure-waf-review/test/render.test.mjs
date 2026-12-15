@@ -356,3 +356,17 @@ test("Claude cache pairs the same marketplace and plugin version", () => {
   }
   assert.equal(locateAssess(from), join(root, "assessment-report", "0.1.0", "skills", "assessment-report", "scripts", "assess.mjs"));
 });
+
+test("staging a nested report preserves existing destinations", async () => {
+  const { copyReport } = await import("../scripts/lib/run-files.mjs");
+  const root = tmp("report-copy-");
+  const src = join(root, "source"), dst = join(root, "destination");
+  mkdirSync(join(src, "nested"), { recursive: true });
+  const file = join(src, "nested", "report.md");
+  writeFileSync(file, "first");
+  copyReport(src, dst);
+  writeFileSync(file, "second");
+  const copy = join(dst, "nested", "report.md");
+  assert.throws(() => copyReport(file, copy), { code: "EEXIST" });
+  assert.equal(readFileSync(copy, "utf8"), "first");
+});
