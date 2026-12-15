@@ -1,34 +1,14 @@
----
-title: "Technical assessment"
-subtitle: "Acme platform"
-author: "Ana Souza"
-date: "2026-11-20"
-version: "1.0"
-lang: "en"
-summary: |2
-  **7 findings are backed by evidence** and 1 of them are Critical.
+# Technical assessment
 
-  1 claim could not be verified and needs evidence before it is acted on.
-sources:
-  - title: "CIS Microsoft Azure Foundations Benchmark (2.0.0)"
-    url: "https://example.com/cis"
-    date: "2023-02-23"
-    accessed: "2026-11-01"
-annexes:
-  - title: "Finding register"
-    file: "annex-findings.md"
-  - title: "Evidence index and verification log"
-    file: "annex-evidence.md"
-  - title: "Framework mapping"
-    file: "annex-frameworks.md"
-  - title: "Method and limits"
-    file: "annex-method.md"
-changes:
-  - version: "1.0"
-    date: "2026-11-20"
-    author: "Ana Souza"
-    description: "First issue of the assessment report with 7 finding(s) and 1 not verified."
----
+Acme platform
+
+Ana Souza · 2026-11-20 · v1.0
+
+## Executive summary
+
+**7 findings are backed by evidence** and 1 of them are Critical.
+
+1 claim could not be verified and needs evidence before it is acted on.
 
 # Headline assessment
 
@@ -147,3 +127,14 @@ These claims have no evidence that a script could check. They are not findings: 
 - The repository is the source of truth.
 
 A script checked that each cited excerpt exists where the report says it does. It did not check that the excerpt supports the claim; that judgement is for the reader, and Critical and High findings show their quotes for that reason.
+
+## Sources
+
+- CIS Microsoft Azure Foundations Benchmark (2.0.0) — https://example.com/cis
+
+## Annexes
+
+- [Finding register](annex-findings.md)
+- [Evidence index and verification log](annex-evidence.md)
+- [Framework mapping](annex-frameworks.md)
+- [Method and limits](annex-method.md)

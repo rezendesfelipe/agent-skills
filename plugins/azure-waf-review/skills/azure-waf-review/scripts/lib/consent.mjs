@@ -5,13 +5,15 @@
 // consent.json is TAMPER-EVIDENT, not tamper-proof: it holds a hash and fields from which the text can be derived again, so an edit of one
 // field is seen, but whoever can rewrite the whole file consistently can forge it; the manifest seals its hash after `collect`, and the
 // guard of PR 4 keeps the model from writing it. Residual risk when the hook is inactive.
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync } from "node:fs";
+import { makeDirectory, setPermissions } from "./run-files.mjs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { isAllowedAzVector } from "./azread.mjs";
+import { sealCheck } from "./seal.mjs";
 import { loadCatalog } from "./catalog.mjs";
 import { kqlProblems } from "./kql.mjs";
-import { classifyAzPath, isolatedProfileProblem, runBaseProblem } from "./platform.mjs";
+import { WINDOWS_REFUSAL, classifyAzPath, isolatedProfileProblem, runBaseProblem } from "./platform.mjs";
 import { GUID_RE, UsageError, canonicalSha, checkRunId, readRegular, sha256, writeFileAtomic, writeJsonFile } from "./util.mjs";
 
 export const STAGES = ["nonprod", "prod", "root-mg"];
@@ -31,12 +33,12 @@ export const PHRASES = {
 const TOP_KEYS = new Set(["schema", "runId", "createdAt", "stage", "redact", "queryBudget", "expectedSubs", "readSubs", "tenant", "identity", "az", "profile", "outputFolder", "scope", "accounts", "independent", "acks", "mcp", "textSha256", "storedText", "storedTextSha256"]);
 
 // ---------------------------------------------------------------------------------------------------------------- screen safety
-const CTRL = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g;
+const CTRL = /[\p{Default_Ignorable_Code_Point}\p{Cc}\p{Cf}\p{Cs}\u2028\u2029\u2800]/gu;
 /** Every string the screen shows comes from whoever administers the tenant: control, ESC and bidi characters are SHOWN as text (\u001b), never emitted. */
 export function screenSafe(s, cap = 120) {
   let t = String(s ?? "");
   if (t.length > cap) t = `${t.slice(0, cap)}...`;
-  return t.replace(CTRL, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
+  return t.replace(CTRL, (c) => c.length === 2 ? `\\u{${c.codePointAt(0).toString(16)}}` : `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
 }
 
 // ---------------------------------------------------------------------------------------------------------------- arguments
@@ -262,33 +264,40 @@ export function readConsent(runDir, runId) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------- the previous stage
-/** A run of the previous stage in this working folder: a VALID consent.json of that stage and a collected manifest. Most recent first. */
-export function findPreviousStage({ base, stage, exclude }) {
-  const want = PREVIOUS_STAGE[stage];
-  return want ? findStageRun({ base, want, exclude }) : null;
-}
-/** The stages before `stage` (ascending) for which no valid run was found in this working folder. */
-export function skippedStages({ base, stage, exclude }) {
+/** Use the same verified candidates for the review prompt and the skipped-stage list. */
+function stageHistory({ base, stage, exclude }) {
   const earlier = STAGES.slice(0, STAGES.indexOf(stage));
-  return earlier.filter((w) => !findStageRun({ base, want: w, exclude }));
-}
-function findStageRun({ base, want, exclude }) {
-  if (!existsSync(base)) return null;
-  const found = [];
-  for (const name of readdirSync(base)) {
-    if (name === exclude) continue;
-    const dir = join(base, name);
-    let st;
-    try { st = lstatSync(dir); } catch { continue; }
-    if (st.isSymbolicLink() || !st.isDirectory()) continue;
-    const { consent, problems } = readConsent(dir, name);
-    if (!consent || problems.length || consent.stage !== want) continue;
-    if (!existsSync(join(dir, "collected", "manifest.json"))) continue;
-    found.push({ runId: name, createdAt: consent.createdAt });
+  const candidates = [];
+  if (earlier.length && existsSync(base)) {
+    for (const entry of readdirSync(base, { withFileTypes: true })) {
+      if (!entry.isDirectory() || entry.name === exclude) continue;
+      const runDir = join(base, entry.name);
+      try {
+        const { consent, problems } = readConsent(runDir, entry.name);
+        if (problems.length || !earlier.includes(consent?.stage)) continue;
+        const time = Date.parse(consent.createdAt);
+        if (Number.isFinite(time)) candidates.push({ runDir, time, stage: consent.stage, runId: entry.name });
+      } catch { /* A malformed prior consent cannot establish a reviewed stage. */ }
+    }
   }
-  found.sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
-  return found[0]?.runId ?? null;
+  candidates.sort((a, b) => b.time - a.time || a.runId.localeCompare(b.runId));
+  const verified = new Map();
+  const catalog = candidates.length ? loadCatalog() : null;
+  for (const { runDir, stage: priorStage, runId } of candidates) {
+    if (verified.has(priorStage)) continue;
+    try {
+      if (sealCheck({ runDir, catalog }).ok) verified.set(priorStage, runId);
+    } catch { /* An unreadable or malformed run must not hide an older valid run. */ }
+    if (verified.size === earlier.length) break;
+  }
+  return {
+    previousRun: verified.get(PREVIOUS_STAGE[stage]) ?? null,
+    missing: earlier.filter((name) => !verified.has(name)),
+  };
 }
+
+export function findPreviousStage(options) { return stageHistory(options).previousRun; }
+export function skippedStages(options) { return stageHistory(options).missing; }
 
 // ---------------------------------------------------------------------------------------------------------------- the flow
 const refuse = (code, reason, message) => ({ ok: false, code, reason, message });
@@ -311,14 +320,16 @@ async function readGraph(transport, checkId, query, scopeFields) {
 export async function runConsent({ args, transport, io, cwd, env = process.env, platform = process.platform, wsl = false, azPath, now = () => new Date().toISOString(), cwdReal = null }) {
   let a;
   try { a = parseConsentArgs(args); } catch (e) { if (e instanceof UsageError) return refuse(2, "usage", e.message); throw e; }
-  const runId = args.runId;
+  const runId = args.runId.toLowerCase();
   const base = join(cwd, "waf-review");
   const runDir = join(base, runId);
   for (const d of [base, runDir]) { try { if (lstatSync(d).isSymbolicLink()) return refuse(1, "symlink", `${d} is a symbolic link: nothing is written through one`); } catch { /* absent */ } }
+  if (existsSync(base) && readdirSync(base).some(name => name !== runId && name.toLowerCase() === runId))
+    return refuse(1, "exists", "A run with this ID already exists under different capitalization. Choose a new run ID.");
   if (existsSync(join(runDir, "consent.json")) || existsSync(join(runDir, "run.json"))) return refuse(1, "exists", `${runDir} already has a consent.json or run.json; consent never overwrites. Choose another --run-id.`);
 
   // the platform, before any read
-  if (platform === "win32") return refuse(1, "platform-windows", "native Windows is not supported by the production transport in this build (it fails closed); run the audit inside WSL Ubuntu with the Azure CLI installed there (manual test M-10 covers native Windows)");
+  if (platform === "win32") return refuse(1, "platform-windows", WINDOWS_REFUSAL);
   if (typeof azPath !== "string" || !azPath) return refuse(2, "no-az", "az was not found on PATH (an absolute PATH entry is needed); install the Azure CLI inside this Linux distro");
   const az = classifyAzPath(azPath, { wsl, platform });
   if (!az.ok || /\.(exe|cmd|bat)$/i.test(String(azPath))) return refuse(1, "az-windows-launcher", `the az launcher is refused: ${az.reason ?? `${azPath} is a Windows launcher`}. Install the Azure CLI inside the Linux distro.`);
@@ -406,9 +417,7 @@ export async function runConsent({ args, transport, io, cwd, env = process.env, 
   // the screen shows what the acknowledgments are for, so the text is built with the acknowledgments as they will be recorded
   const planned = structuredClone(fields);
   planned.acks = { groupBlind: true, retention: required.retention, acceptance: required.acceptance, previousStage: required.previousStage ? { reviewed: false, run: null, skipped: false } : null, identityUnverifiable: required.identityUnverifiable, unclassifiedRoles: required.unclassifiedRoles, outputFolder: required.outputFolder };
-  let previousRun = null;
-  let missing = [];
-  if (required.previousStage) { previousRun = findPreviousStage({ base, stage: a.stage, exclude: runId }); missing = skippedStages({ base, stage: a.stage, exclude: runId }); }
+  const { previousRun, missing } = stageHistory({ base, stage: a.stage, exclude: runId });
   const preview = buildConsentText({ ...planned, acks: { ...planned.acks, previousStage: required.previousStage ? { reviewed: Boolean(previousRun), run: previousRun, skipped: !previousRun, stagesSkipped: missing } : null } }, realNames);
   io.print(preview);
 
@@ -422,7 +431,7 @@ export async function runConsent({ args, transport, io, cwd, env = process.env, 
 
   // typed confirmations, in a fixed order; any other word ends the consent and nothing is written
   const accepted = { groupBlind: false, outputFolder: false, identityUnverifiable: false, unclassifiedRoles: false, retention: false, acceptance: false };
-  const typed = async (phrase, question) => lineOf(await io.ask(`${question}\nType exactly: ${phrase}\n> `)) === phrase;
+  const typed = async (phrase, question) => lineOf(await io.ask(`${question}\nType exactly: ${phrase}\n> `, phrase)) === phrase;
   const abort = (what, reason = "aborted") => refuse(1, reason, `${what}: the typed answer was not exact. Nothing was written.`);
   if (!(await typed(PHRASES.groups, "Role assignments that reach this identity through a group or by inheritance are NOT seen by this consent. Did you check the identity's group memberships and inherited assignments yourself?"))) return abort("group and inherited roles", "groups-not-seen");
   accepted.groupBlind = true;
@@ -439,11 +448,11 @@ export async function runConsent({ args, transport, io, cwd, env = process.env, 
       if (!(await typed(PHRASES.previous, `The previous stage (${PREVIOUS_STAGE[a.stage]}) ran in run ${previousRun}. Did you review its report?`))) return abort("previous stage");
       previousStage = { reviewed: true, run: previousRun, skipped: false, stagesSkipped: missing };
     } else {
-      if (!(await typed(PHRASES.skip, `No run of the previous stage (${PREVIOUS_STAGE[a.stage]}) was found with a collected manifest. Stages skipped are recorded and the report says so.`))) return abort("previous stage");
+      if (!(await typed(PHRASES.skip, `No run of the previous stage (${PREVIOUS_STAGE[a.stage]}) passed seal-check. Stages skipped are recorded and the report says so.`))) return abort("previous stage");
       previousStage = { reviewed: false, run: null, skipped: true, stagesSkipped: missing };
     }
   }
-  if (lineOf(await io.ask("Write the consent and allow the review to read this scope? Type yes to confirm.\n> ")) !== PHRASES.yes) return abort("consent");
+  if (lineOf(await io.ask("Write the consent and allow the review to read this scope? Type yes to confirm.\n> ", PHRASES.yes)) !== PHRASES.yes) return abort("consent");
 
   const consent = { ...fields, acks: { ...accepted, previousStage } };
   consent.storedText = storedTextOf(consent);
@@ -452,8 +461,8 @@ export async function runConsent({ args, transport, io, cwd, env = process.env, 
   // the hash covers the exact text printed above: the preview used the same function with the same acknowledgments
   const problems = consentProblems(consent, { runId });
   if (problems.length) throw new Error(`internal error: the consent is not consistent (${problems[0]})`);
-  mkdirSync(runDir, { recursive: true, mode: 0o700 });
-  try { chmodSync(runDir, 0o700); } catch { /* not supported on this platform */ }
+  makeDirectory(runDir, { recursive: true, mode: 0o700 });
+  try { setPermissions(runDir, 0o700); } catch { /* not supported on this platform */ }
   if (!existsSync(join(base, ".gitignore"))) writeFileAtomic(join(base, ".gitignore"), "*\n");
   const file = join(runDir, "consent.json");
   writeJsonFile(file, consent, 0o600);

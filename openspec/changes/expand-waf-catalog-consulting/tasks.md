@@ -19,6 +19,6 @@
 
 ## 3. Review, PR & Gate 2
 
-- [ ] 3.1 Independent read-only code & security review (`Verdict: approved`) and green CI on PR.
+- [x] 3.1 Independent read-only code & security review (`Verdict: approved`) and green CI on PR. [PR #48](https://github.com/rezendesfelipe/agent-skills/pull/48) records the independent verdict as `approved`. All 28 final checks passed.
 - [ ] 3.2 Maintainer live smoke test (M-3) on real Azure tenant.
 - [ ] 3.3 Gate 2: version bump/release only after explicit maintainer OK naming the version.

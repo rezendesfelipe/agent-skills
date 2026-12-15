@@ -1,5 +1,5 @@
 // The pt-BR side of the skill: the Portuguese twin of every check text, `map --lang pt-BR`, `coverage --lang pt-BR`.
-// Written before the implementation (red first). The catalog and its hash are NOT changed: the twins live in catalog/pt-BR.json.
+// Portuguese twins live in catalog/pt-BR.json and participate in the catalog hash.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -71,6 +71,7 @@ test("the join caveat and the incomplete-scope caveat are in Portuguese too", ()
   const { runDir } = collectAll({});
   const map = readJson(join(runDir, "map.json"));
   const gov = map.findings.find((f) => f.id === map.checks["SE-GOV-001"].finding);
+  assert.match(gov.statement, /paginou os dois lados/);
   assert.match(gov.statement, /lado direito/);
   assert.match(gov.statement, /M-3/);
   const stg = map.findings.find((f) => f.id === map.checks["SE-STG-001"].finding);

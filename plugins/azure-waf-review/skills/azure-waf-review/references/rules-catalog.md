@@ -186,7 +186,7 @@ Complete reference of all **60 checks** in `azure-waf-review`, grouped by pillar
 ### `RE-SH-001` — Active Azure Service Health events
 
 - **WAF Controls:** RE:10
-- **How it is applied:** Azure Resource Graph (`arg`, tenant scope) on `servicehealthresources` | Requires: Reader
+- **How it is applied:** Azure Resource Graph (`arg`, tenant scope) on `ServiceHealthResources` | Requires: Reader
 - **Expected result (proves):** Azure Service Health reports an Active event (incident, maintenance, or advisory) affecting the subscription.
 - **Does not prove (limits):** Whether any specific workload in the subscription is degraded by the event.
 
@@ -279,9 +279,9 @@ Complete reference of all **60 checks** in `azure-waf-review`, grouped by pillar
 ### `CO-MON-001` — Underutilized IaaS and PaaS resources over 90 days (Azure Monitor)
 
 - **WAF Controls:** CO:07, CO:12
-- **How it is applied:** Azure Monitor Metrics 90d (`monitor-metrics`, `P90D` / `PT1D`) — mode `underutilized` (avg <= 5% and max <= 10%) on `microsoft.compute/virtualmachines` (`Percentage CPU`), `microsoft.compute/virtualmachinescalesets` (`Percentage CPU`), `microsoft.web/serverfarms` (`CpuPercentage`), `microsoft.sql/servers/databases` (`cpu_percent`) | Requires: Reader
-- **Expected result (proves):** Azure Monitor 90-day daily metrics (P90D, PT1D) report average CPU <= 5% and maximum CPU <= 10%.
-- **Does not prove (limits):** Memory, disk IOPS, or licensing constraints that may require the current SKU, or bursty sub-day spikes averaged out by PT1D.
+- **How it is applied:** Azure Monitor Metrics 90d (`monitor-metrics`, UTC start/end, `P1D`) — mode `underutilized` (avg <= 5% and max <= 10%) on `microsoft.compute/virtualmachines` (`Percentage CPU`), `microsoft.compute/virtualmachinescalesets` (`Percentage CPU`), `microsoft.web/serverfarms` (`CpuPercentage`), `microsoft.sql/servers/databases` (`cpu_percent`) | Requires: Reader
+- **Expected result (proves):** Azure Monitor 90-day daily metrics (UTC, P1D) report average CPU <= 5% and maximum CPU <= 10%.
+- **Does not prove (limits):** Memory, disk IOPS, or licensing constraints that may require the current SKU, or bursty sub-day spikes averaged out by P1D.
 
 ### `CO-ADV-001` — Advisor cost recommendations
 
@@ -416,9 +416,9 @@ Complete reference of all **60 checks** in `azure-waf-review`, grouped by pillar
 ### `PE-MON-001` — Saturated IaaS and PaaS resources over 90 days (Azure Monitor)
 
 - **WAF Controls:** PE:04, PE:02
-- **How it is applied:** Azure Monitor Metrics 90d (`monitor-metrics`, `P90D` / `PT1D`) — mode `saturated` (avg >= 70% or max >= 85%) on `microsoft.compute/virtualmachines` (`Percentage CPU`), `microsoft.compute/virtualmachinescalesets` (`Percentage CPU`), `microsoft.web/serverfarms` (`CpuPercentage`), `microsoft.sql/servers/databases` (`cpu_percent`) | Requires: Reader
-- **Expected result (proves):** Azure Monitor 90-day daily metrics (P90D, PT1D) report average CPU >= 70% or maximum CPU >= 85%.
-- **Does not prove (limits):** Whether the workload experienced user-visible latency, or whether short sub-day bursts were smoothed by PT1D aggregation.
+- **How it is applied:** Azure Monitor Metrics 90d (`monitor-metrics`, UTC start/end, `P1D`) — mode `saturated` (avg >= 70% or max >= 85%) on `microsoft.compute/virtualmachines` (`Percentage CPU`), `microsoft.compute/virtualmachinescalesets` (`Percentage CPU`), `microsoft.web/serverfarms` (`CpuPercentage`), `microsoft.sql/servers/databases` (`cpu_percent`) | Requires: Reader
+- **Expected result (proves):** Azure Monitor 90-day daily metrics (UTC, P1D) report average CPU >= 70% or maximum CPU >= 85%.
+- **Does not prove (limits):** Whether the workload experienced user-visible latency, or whether short sub-day bursts were smoothed by P1D aggregation.
 
 ### `PE-AKS-001` — AKS clusters with single-node default pool or autoscaling disabled
 
@@ -430,9 +430,9 @@ Complete reference of all **60 checks** in `azure-waf-review`, grouped by pillar
 ### `PE-MON-002` — Saturated PaaS memory or DTU over 90 days (Azure Monitor)
 
 - **WAF Controls:** PE:04, PE:12
-- **How it is applied:** Azure Monitor Metrics 90d (`monitor-metrics`, `P90D` / `PT1D`) — mode `saturated` (avg >= 75% or max >= 90%) on `microsoft.web/serverfarms` (`MemoryPercentage`), `microsoft.sql/servers/databases` (`dtu_consumption_percent`) | Requires: Reader
-- **Expected result (proves):** Azure Monitor 90-day daily metrics (P90D, PT1D) report average memory/DTU >= 75% or maximum >= 90%.
-- **Does not prove (limits):** Whether short sub-day spikes were smoothed by PT1D aggregation, or whether vCore SQL databases use CPU/storage metrics instead of DTU.
+- **How it is applied:** Azure Monitor Metrics 90d (`monitor-metrics`, UTC start/end, `P1D`) — mode `saturated` (avg >= 75% or max >= 90%) on `microsoft.web/serverfarms` (`MemoryPercentage`), `microsoft.sql/servers/databases` (`dtu_consumption_percent`) | Requires: Reader
+- **Expected result (proves):** Azure Monitor 90-day daily metrics (UTC, P1D) report average memory/DTU >= 75% or maximum >= 90%.
+- **Does not prove (limits):** Whether short sub-day spikes were smoothed by P1D aggregation, or whether vCore SQL databases use CPU/storage metrics instead of DTU.
 
 ### `PE-Q-001` — Performance targets and load tests
 

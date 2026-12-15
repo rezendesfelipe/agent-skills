@@ -16,5 +16,5 @@
 
 ## 3. Review, PR & Gate 2
 
-- [ ] 3.1 Independent read-only code & security review (`Verdict: approved`) and green CI on PR.
+- [x] 3.1 Independent read-only code & security review (`Verdict: approved`) and green CI on PR. [PR #50](https://github.com/rezendesfelipe/agent-skills/pull/50) records the independent verdict as `approved`. All 28 final checks passed. The [successful delivery-check rerun](https://github.com/rezendesfelipe/agent-skills/actions/runs/46630260974/job/142594201513) superseded the initial failure.
 - [ ] 3.2 Gate 2: version bump/release only after explicit maintainer OK naming the version.

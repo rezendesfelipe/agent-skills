@@ -730,8 +730,8 @@
           "maxThreshold": 10
         }
       },
-      "proves": "Azure Monitor 90-day daily metrics (P90D, PT1D) report average CPU <= 5% and maximum CPU <= 10%.",
-      "doesNotProve": "Memory, disk IOPS, or licensing constraints that may require the current SKU, or bursty sub-day spikes averaged out by PT1D.",
+      "proves": "Azure Monitor 90-day daily metrics (UTC, P1D) report average CPU <= 5% and maximum CPU <= 10%.",
+      "doesNotProve": "Memory, disk IOPS, or licensing constraints that may require the current SKU, or bursty sub-day spikes averaged out by P1D.",
       "outputFields": [
         {
           "name": "id",

@@ -2,10 +2,12 @@
 // arguments, seal-check again), `assessment.json` required, the summaries sealed, TOCTOU between the gates and the renderer, a forged
 // assess.mjs. Written before the implementation. The renderer is the REAL assess.mjs of assessment-report.
 import assert from "node:assert/strict";
-import { appendFileSync, cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import fs, { appendFileSync, cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { locateAssess, userRenderer } from "../scripts/lib/renderwrap.mjs";
 import { loadCatalog } from "../scripts/lib/catalog.mjs";
 import { sha256 } from "../scripts/lib/util.mjs";
 import { assessedRun, doReverify } from "./prod-helpers.mjs";
@@ -276,4 +278,95 @@ test("the report is installed by rename: no temporary folder is left in the run 
   assert.equal(r.ok, true, JSON.stringify(r.problems));
   assert.ok(!existsSync(join(runDir, "report", "stale.md")));
   assert.deepEqual(readdirSync(runDir).filter((n) => /^\.report|\.render|\.tmp/.test(n)), []);
+});
+
+for (const scenario of ["previous report", "first render", "restore failure"]) {
+  const existing = scenario !== "first render";
+  test(`failed state rename protects the previous state and report (${scenario})`, { skip }, async (t) => {
+    const { runDir } = assessedRun({});
+    const report = reportDir(runDir);
+    const state = join(runDir, ".state", "run.json");
+    const before = readFileSync(state);
+    if (existing) {
+      mkdirSync(report);
+      writeFileSync(join(report, "previous.md"), "previous report");
+    }
+    // Fail only the final atomic replacement, after the report has been installed.
+    const rename = fs.renameSync;
+    let installed = false;
+    const fault = t.mock.method(fs, "renameSync", (from, to) => {
+      if (scenario === "restore failure" && to === report && installed) throw new Error("injected restore failure");
+      if (to !== state) return rename(from, to);
+      installed = existsSync(join(report, "report.md"));
+      throw new Error("injected state rename failure");
+    });
+    syncBuiltinESMExports();
+    try {
+      const result = await libRender(runDir, {});
+      assert.equal(result.ok, false);
+      assert.match(result.problems.join(" "), /injected state rename failure/);
+      if (scenario === "restore failure") assert.match(result.problems.join(" "), /Rollback failed: injected restore failure/);
+    } finally {
+      fault.mock.restore();
+      syncBuiltinESMExports();
+    }
+    assert.ok(installed);
+    assert.deepEqual(readFileSync(state), before);
+    if (scenario === "restore failure") {
+      const recovery = readdirSync(runDir).filter((n) => n.startsWith(".report-"));
+      assert.equal(recovery.length, 1);
+      assert.equal(readFileSync(join(runDir, recovery[0], "previous", "previous.md"), "utf8"), "previous report");
+      assert.ok(!existsSync(report));
+      return;
+    }
+    assert.equal(existsSync(report), existing);
+    if (existing) {
+      assert.deepEqual(readdirSync(report), ["previous.md"]);
+      assert.equal(readFileSync(join(report, "previous.md"), "utf8"), "previous report");
+    }
+    assert.deepEqual(readdirSync(runDir).filter((n) => n.startsWith(".report-")), []);
+    assert.deepEqual(readdirSync(join(runDir, ".state")).filter((n) => n.startsWith("run.json.tmp-")), []);
+  });
+}
+
+test("user renderer discovery accepts installed skills but never an audit-local copy or redirected script", { skip: process.platform === "win32" }, () => {
+  const home = tmp("waf-home-");
+  const work = join(home, "audit");
+  mkdirSync(work);
+  const path = (root, tool) => join(root, tool, "skills", "assessment-report", "scripts");
+  for (const d of [path(work, ".claude"), path(home, ".claude"), path(home, ".agents")]) mkdirSync(d, { recursive: true });
+  const fake = join(path(work, ".claude"), "assess.mjs");
+  writeFileSync(fake, "untrusted");
+  symlinkSync(fake, join(path(home, ".claude"), "assess.mjs"));
+  assert.equal(userRenderer(home, work), null);
+  const trusted = join(path(home, ".agents"), "assess.mjs");
+  writeFileSync(trusted, "installed");
+  assert.equal(userRenderer(home, work), fs.realpathSync(trusted));
+  assert.equal(userRenderer(home, home), null);
+});
+
+test("Claude cache pairs the same marketplace and plugin version", () => {
+  const market = fs.realpathSync(tmp("market-"));
+  const root = join(market, "cache", "example");
+  const from = join(root, "azure-waf-review", "0.1.0", "skills", "azure-waf-review", "scripts", "lib");
+  for (const version of ["0.1.0", "9.9.9"]) {
+    const dir = join(root, "assessment-report", version, "skills", "assessment-report", "scripts");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "assess.mjs"), "test");
+  }
+  assert.equal(locateAssess(from), join(root, "assessment-report", "0.1.0", "skills", "assessment-report", "scripts", "assess.mjs"));
+});
+
+test("staging a nested report preserves existing destinations", async () => {
+  const { copyReport } = await import("../scripts/lib/run-files.mjs");
+  const root = tmp("report-copy-");
+  const src = join(root, "source"), dst = join(root, "destination");
+  mkdirSync(join(src, "nested"), { recursive: true });
+  const file = join(src, "nested", "report.md");
+  writeFileSync(file, "first");
+  copyReport(src, dst);
+  writeFileSync(file, "second");
+  const copy = join(dst, "nested", "report.md");
+  assert.throws(() => copyReport(file, copy), { code: "EEXIST" });
+  assert.equal(readFileSync(copy, "utf8"), "first");
 });

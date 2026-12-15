@@ -323,12 +323,12 @@ The eight workarounds:
 
 ### Platform: WSL (decision Q8)
 
-The user works on Windows **and** on Ubuntu under WSL. The **main test platform is Ubuntu on WSL**: `az` is a real Linux binary and the engines never need a shell to start `az.cmd`. Native Windows is secondary (manual test M-10). Facts below were **relayed by the integrator from https://learn.microsoft.com/windows/wsl/wsl-config; this author did not re-read that page**:
+The user works on Windows **and** on Ubuntu under WSL. The **main test platform is Ubuntu on WSL**: `az` is a real Linux binary and the engines never need a shell to start `az.cmd`. **Decision for task 1.19.** Keep native Windows production collection disabled. The Windows batch launcher needs a command interpreter, and no supported direct launcher has been verified to preserve the Resource Graph URL and body path. Do not infer a bundled Python path. The transport uses a direct argument vector with `shell: false`. M-10 checks refusal only. Reconsider support after verifying a direct launcher on Windows. Facts below were **relayed by the integrator from https://learn.microsoft.com/windows/wsl/wsl-config; this author did not re-read that page**:
 
 - By default WSL appends the Windows `PATH` (`[interop] appendWindowsPath=true`) and runs Windows processes (`[interop] enabled=true`), so `az` may resolve to the Windows `az.cmd` (another login and shell); and `[automount] enabled=true` mounts `C:\` at `/mnt/c`.
 - For the audit, `/etc/wsl.conf` should contain `[interop] enabled=false`, `appendWindowsPath=false` and `[automount] enabled=false`, with the **Azure CLI installed inside Ubuntu** and, preferably, a **separate distro used only for the audit** (the setting breaks `explorer.exe` and `code .` in that distro). Changes apply only after the distro restarts (about 8 seconds; `wsl --terminate` or `wsl --shutdown`).
 - The commands that create the separate distro (`wsl --export` and `wsl --import`) and the way to install the Azure CLI in Ubuntu were **not verified**: the manual test says "check the documentation".
-- Engine behavior: `consent` resolves `az` on `PATH` and **refuses** a path under `/mnt/` or ending in `.exe` or `.cmd` when it runs inside WSL, unless the user types an acknowledgment that is recorded; it prints the path in the consent screen. It never sets or reads a Windows profile.
+- Engine behavior: `consent` resolves `az` on `PATH` and **refuses** a path under `/mnt/` or ending in `.exe`, `.cmd` or `.bat` inside WSL. No acknowledgment overrides this refusal. It never sets or reads a Windows profile.
 
 ### Decision 9. The diagram skill
 
@@ -448,7 +448,7 @@ What can be done before the MCP is installed: PRs 1, 2, 3 completely and most of
 
 ## Cost and tokens of one run (estimate, not a measurement)
 
-Premises, all explicit: one agent context; a tenant of 10 subscriptions and about 6,000 resources; a catalog of 120 checks (about 24 per pillar); about 90 tool turns; MCP exploration limited to 25 calls of about 1,500 tokens each; engine summaries of about 120 tokens per check; 40 findings of about 450 output tokens; pre-loaded context of about 8,100 tokens by the repository's own byte estimate (agent about 2,500, `azure-waf-review` about 2,200, `assessment-report` 2,060, `architecture-diagram` about 1,500; `estimate:bytes/4`, margin 30 percent not applied); prompt caching works so that the context is read from cache after the first turn.
+Premises, all explicit: one agent context; a tenant of 10 subscriptions and about 6,000 resources; a catalog of 120 checks (about 24 per pillar); about 90 tool turns; MCP exploration limited to 25 calls of about 1,500 tokens each; engine summaries of about 120 tokens per check; 40 findings of about 450 output tokens; pre-loaded agent context of about 8,735 tokens including all three skills (`node scripts/context-budget.mjs`, 2026-12-14, LF-normalized `estimate:bytes/4`, no margin). The individual skill estimates by the same method are 1,666 for Azure WAF, 2,060 for assessment-report and 883 for architecture-diagram. The agent total already includes those inputs. The scenario assumes prompt caching works so that the context is read from cache after the first turn.
 
 | Quantity | Low (3 subs, 800 resources, 60 checks) | Mid (premises above) | High (50 subs, 50,000 resources) |
 |----------|----------------------------------------|----------------------|----------------------------------|
@@ -457,6 +457,8 @@ Premises, all explicit: one agent context; a tenant of 10 subscriptions and abou
 | Average context per turn | about 30k | about 60k | about 90k |
 | Cached input re-read | about 1.2M | about 5.4M | about 11.7M |
 | Output tokens | about 15k | about 30k | about 45k |
+
+Cached input is estimated as tool turns times average context per turn. Fresh input and output are scenario assumptions, not telemetry. M-5 is still open.
 
 With **hypothetical** unit prices (input 3, output 15, cache read 0.1 times input, cache write 1.25 times input, all per million tokens in an arbitrary currency unit; the real prices must be read from the provider's pricing page on the day), the three columns come to about 0.8, 2.5 and 4.8 units. The model's tokenizer can change counts by about 30 percent (see `docs/aep/context-budget.md`). Collector wall time is separate and is not tokens: roughly 120 queries of 1 to 5 seconds plus paging, so minutes, bounded by Resource Graph throttling (not measured). The only claim that matters for design is the shape: **model tokens grow with the number of checks and the offender cap, not with the number of resources**; test M-5 measures it.
 
@@ -495,6 +497,23 @@ With **hypothetical** unit prices (input 3, output 15, cache read 0.1 times inpu
 - **Model-written coordinates for the diagram.** Not reproducible or testable.
 - **Sub-subagents per pillar.** Unverified capability; files as state are enough.
 - **Putting findings text from Microsoft pages into the repository.** Licence not verified; IDs and paraphrased titles only.
+
+## Manual evidence register, 2026-12-14
+
+The cloud checkout runs Linux without Azure CLI or Claude Code. No tenant, account, private files or provider calls were used. The private smoke remains open. Record only aggregate results using the fields in `references/manual-test.md`.
+
+| Step | State | Evidence still needed |
+| --- | --- | --- |
+| M-0 | Open | WSL interop, automount, isolated CLI profile and dedicated reader roles |
+| M-1, M-11 | Open | Actual subagent name, tool matchers and input fields, blocked actions, failure recovery and latency |
+| M-2 | Open | Installed sibling location and cross-plugin preload. Apply plan B only after a failed preload |
+| M-3 | Open | Stage counts, throttling, inventory and independent left, right and unmatched counts for all three joins |
+| M-4 | Open | Desktop and browser draw.io rendering, icons and fonts |
+| M-5 | Open | Tool turns, elapsed time, token usage, service volume and throttling |
+| M-6, M-7 | Open | Live reverify outcome and agreement of five findings with portal evidence |
+| M-8, M-9 | Conditional, open | Only after opt-in, verify read-only behavior, exposed tools, wildcard matching and authentication restrictions |
+| M-10 | Open | Native refusal on Windows. Two simulated platform tests passed on Linux only |
+| M-12 | Open | Operator confirmation of cleanup after private testing |
 
 ## Not verified (list for the maintainer)
 

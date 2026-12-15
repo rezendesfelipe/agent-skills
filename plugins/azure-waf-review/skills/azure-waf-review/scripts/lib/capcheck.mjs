@@ -6,7 +6,8 @@
 // hashes equal the cited part and the manifest. Fail closed: anything it cannot read or does not understand is a refusal.
 // Limits (instruction only): the non-Critical severities are not gated; reverify files and map.json are tamper-evident, and the model is
 // kept from writing them by the guard of PR 4, not by this code; a human who runs assess.mjs render directly is not gated.
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { removeEntry } from "./run-files.mjs";
 import { join } from "node:path";
 import { PART_FILE } from "./seal.mjs";
 import { sha256, writeJsonFile } from "./util.mjs";
@@ -157,7 +158,7 @@ export function capCheck({ runDir, catalog, assessmentText }) {
 export function capCheckAndWrite({ runDir, catalog, assessmentText, now = () => new Date().toISOString() }) {
   const r = capCheck({ runDir, catalog, assessmentText });
   const f = join(runDir, "severity-summary.json");
-  rmSync(f, { force: true });
+  removeEntry(f, { force: true });
   if (r.ok) {
     const a = JSON.parse((assessmentText === undefined ? readFileSync(join(runDir, "assessment.json")) : Buffer.from(assessmentText)).toString("utf8"));
     writeJsonFile(f, { schema: "waf-severity-summary/1", runId: r.runId, assessmentSha256: r.assessmentSha256, generatedAt: now(), counts: r.counts, findings: (a.findings ?? []).map((x) => ({ id: x.id, severity: x.severity ?? "n/a" })) });

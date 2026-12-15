@@ -31,10 +31,10 @@ for (const lang of ["en", "pt-BR", "es"]) {
   test(`golden files for ${lang}`, () => {
     const { assessment } = fullAssessment({ lang });
     const files = renderReport(assessment);
-    assert.deepEqual(Object.keys(files).sort(), ["annex-evidence.md", "annex-findings.md", "annex-frameworks.md", "annex-method.md", "report.json", "report.md"]);
+    assert.deepEqual(Object.keys(files).sort(), ["annex-evidence.md", "annex-findings.md", "annex-frameworks.md", "annex-method.md", "report.json", "report.md", "report.source.md"]);
     for (const [name, text] of Object.entries(files)) if (name.endsWith(".md")) expectGolden(`render-${lang}/${name}`, text);
     const L = loadLabels(lang);
-    assert.ok(files["report.md"].includes(`lang: "${lang}"`), "frontmatter lang follows meta.lang");
+    assert.ok(files["report.source.md"].includes(`lang: "${lang}"`), "frontmatter lang follows meta.lang");
     assert.ok(files["report.md"].includes(`# ${L.headline}`));
     assert.ok(files["report.md"].includes(`| ${L.id} | ${L.finding} | ${L.severity} | ${L.confidence} | ${L.effort} |`));
     assert.ok(files["annex-method.md"].includes(`# ${L.methodRun}`));
@@ -156,7 +156,7 @@ test("no framework annex and no sources when no framework is used; frameworks be
   assert.ok(!none["report.md"].includes("\nsources:"));
   assert.ok(!none["report.md"].includes("annex-frameworks"));
   const some = renderReport(fullAssessment().assessment);
-  assert.match(some["report.md"], /sources:\n {2}- title: "CIS Microsoft Azure Foundations Benchmark \(2\.0\.0\)"\n {4}url: "https:\/\/example\.com\/cis"\n {4}date: "2023-02-23"/);
+  assert.match(some["report.source.md"], /sources:\n {2}- title: "CIS Microsoft Azure Foundations Benchmark \(2\.0\.0\)"\n {4}url: "https:\/\/example\.com\/cis"\n {4}date: "2023-02-23"/);
   assert.match(some["annex-frameworks.md"], /\| F-001 \| cis-azure \| 3\.15 \| Unchecked \|/);
   assert.match(some["annex-frameworks.md"], /Control IDs without a supplied catalog are unchecked/);
 });

@@ -176,3 +176,66 @@ test("ARM ids appear only with armIds: never in a label, and in a tooltip only w
   assert.match(withIds, /tooltip="\/subscriptions\/00000000-0000-0000-0000-000000000001\/resourceGroups\/rg-hub/);
   assert.ok(!/value="[^"]*\/subscriptions\//.test(withIds), "never in a label");
 });
+
+test("L2 keeps hub-spoke peerings within and across crowded subscriptions", async () => {
+  const { buildDiagram, parseXml } = await mods();
+  const t = bigTopology({ subs: 2, rgs: 1, perRg: 40 });
+  const add = (id, sub) => t.nodes.push({ id, label: id, kind: "microsoft.network/virtualnetworks", parent: sub + "-rg-1" });
+  add("vnet-hub", "sub-01");
+  add("vnet-local", "sub-01");
+  add("vnet-remote", "sub-02");
+  for (const to of ["vnet-local", "vnet-remote"]) t.edges.push({ from: "vnet-hub", to, kind: "peering" });
+  const { xml } = buildDiagram(t, {});
+  const cells = cellsOf(pagesOf(xml, parseXml).find((p) => p.attrs.name.startsWith("L2")));
+  const id = (label) => cells.find((c) => isNode(c) && c.value === label)?.id;
+  for (const spoke of ["vnet-local", "vnet-remote"]) {
+    assert.ok(id("vnet-hub") && id(spoke), spoke);
+    assert.ok(cells.some((c) => c.edge === "1" && c.source === id("vnet-hub") && c.target === id(spoke)));
+  }
+  assert.equal(cells.filter(isMore).length, 2);
+  t.nodes.reverse();
+  t.edges.reverse();
+  assert.equal(buildDiagram(t, {}).xml, xml);
+});
+
+test("one remaining L2 slot goes to the next ranked leaf when a new pair cannot fit", async () => {
+  const { buildDiagram, parseXml } = await mods();
+  const t = bigTopology({ subs: 1, rgs: 1, perRg: 40 });
+  t.edges = [];
+  for (let i = 0; i < 8; i++) {
+    const id = "vnet-" + i;
+    t.nodes.push({ id, label: id, kind: "microsoft.network/virtualnetworks", parent: "sub-01-rg-1" });
+    if (i % 2) t.edges.push({ from: "vnet-" + (i - 1), to: id, kind: "peering" });
+  }
+  const { xml } = buildDiagram(t, {});
+  const cells = cellsOf(pagesOf(xml, parseXml).find((p) => p.attrs.name.startsWith("L2")));
+  assert.equal(cells.filter((c) => c.edge === "1").length, 3);
+  assert.equal(cells.filter((c) => isNode(c) && /^vnet-/.test(c.value)).length, 6);
+  assert.equal(cells.filter((c) => isNode(c) && /^res-/.test(c.value)).length, 1);
+});
+
+test("Azure paper overview groups resources and preserves all detail rows that fit", async () => {
+  const { buildDiagram, checkDiagram, parseXml } = await mods();
+  const t = bigTopology({ subs: 2, rgs: 2, perRg: 15 });
+  t.source = { kind: "azure-waf-review", fixtures: true };
+  const { xml } = buildDiagram(t, { lang: "pt-BR" });
+  assert.deepEqual(checkDiagram(xml), []);
+  const [overview, first] = pagesOf(xml, parseXml);
+  assert.match(xml, /Visão geral da arquitetura/);
+  assert.match(xml, /background="#ffffff"/);
+  assert.equal(cellsOf(overview).filter((c) => c.edge).length, 2);
+  assert.equal(cellsOf(first).filter((c) => c.value?.startsWith("res-")).length, 30);
+  assert.equal(cellsOf(first).filter(isMore).length, 0);
+  t.nodes.reverse();
+  assert.equal(buildDiagram(t, { lang: "pt-BR" }).xml, xml);
+});
+
+test("Azure paper layout respects caps and keeps the original tree for large estates", async () => {
+  const { buildDiagram, checkDiagram } = await mods();
+  const t = bigTopology();
+  t.source = { kind: "azure-waf-review" };
+  const { xml, pages } = buildDiagram(t);
+  assert.deepEqual(checkDiagram(xml), []);
+  assert.ok(pages.every((p) => p.nodes <= 80 && p.edges <= 120));
+  assert.doesNotMatch(xml, /Lines show administrative scope/);
+});

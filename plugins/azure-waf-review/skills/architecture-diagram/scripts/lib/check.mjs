@@ -3,7 +3,7 @@
 import { NODE_CAP, EDGE_CAP, untouched } from "./build.mjs";
 import { ICON_PATHS } from "./icons.mjs";
 import { scanString } from "./secrets.mjs";
-import { BADGE_COLORS, FONTS, PALETTE, THEME, contrast } from "./theme.mjs";
+import { BADGE_COLORS, FONTS, PALETTE, PAPER_COLORS, THEME, contrast } from "./theme.mjs";
 import { XmlError, parseXml } from "./xml.mjs";
 
 const ARM = /\/subscriptions\/[^\s"'/]+/i;
@@ -59,7 +59,8 @@ export function checkDiagram(text, { armIds = false, edited = false } = {}) {
     const rootEl = model?.children.find((c) => c.name === "root");
     if (!model || !rootEl) { p.push(`${at}: no <mxGraphModel><root>`); continue; }
     const bg = hex(model.attrs.background);
-    if (!bg || !PALETTE.has(bg)) p.push(`${at}: background ${model.attrs.background ?? "(none)"} is not a color of the design system`);
+    const palette = bg === "#ffffff" ? PAPER_COLORS : PALETTE;
+    if (!bg || !palette.has(bg)) p.push(`${at}: background ${model.attrs.background ?? "(none)"} is not a color of the design system`);
     if (model.attrs.adaptiveColors !== "none") p.push(`${at}: adaptiveColors must be "none" (the colors are the design system's, in dark mode too)`);
     const cells = [];
     for (const c of rootEl.children) {
@@ -104,7 +105,7 @@ export function checkDiagram(text, { armIds = false, edited = false } = {}) {
           if (lv[key] === undefined) continue;
           if (hasMarkup(lv[key])) p.push(`${c.id}: the ${key} holds markup (a tag, or the entity of one): data is written as text, so a hand-edited tag is refused`);
           if (key !== "tooltip") for (const line of visibleLines(lv[key])) if ([...line].length > MAX_LABEL) p.push(`${c.id}: label of ${[...line].length} characters is over the limit of ${MAX_LABEL}`);
-          for (const m of String(lv[key]).matchAll(/(?:color|background-color)\s*:\s*(#[0-9a-fA-F]{3,8})/g)) if (!PALETTE.has(m[1].toLowerCase())) p.push(`${c.id}: color ${m[1]} in the ${key} is not in the design-system palette`);
+          for (const m of String(lv[key]).matchAll(/\b(?:color|background-color|bgcolor|fill|stroke)\s*[:=]\s*["']?(#[0-9a-f]{3,8})/gi)) if (!palette.has(m[1].toLowerCase())) p.push(`${c.id}: color ${m[1]} in the ${key} is not in the design-system palette`);
         }
         for (const [k, v] of Object.entries(lv)) if (!["id", "style", "parent", "source", "target", "vertex", "edge", "relative"].includes(k)) scanValues(p, c.id, [[k === "value" ? "value" : k, v]], armIds);
         // style: palette, fonts, images
@@ -112,7 +113,7 @@ export function checkDiagram(text, { armIds = false, edited = false } = {}) {
           const v = style[k];
           if (v === undefined || v === "none" || v === "default") continue;
           const h = hex(v);
-          if (h && PALETTE.has(h)) continue;
+          if (h && palette.has(h)) continue;
           if (h && BADGE_COLORS.has(h)) { if (!isBadge) p.push(`${c.id}: badge color ${v} is used outside a severity badge`); continue; }
           p.push(`${c.id}: color ${v} (${k}) is not in the design-system palette`);
         }

@@ -262,3 +262,17 @@ test("purge: a run folder that is a symbolic link to ANOTHER real run inside waf
   assert.match(r.message, /symbolic link/);
   assert.ok(existsSync(join(cwd, "waf-review", "other", "run.json")));
 });
+
+test("reverify repeats both anti-join reads and refuses a truncated right side", async () => {
+  const { runDir, fx } = setup();
+  const check = "RE-BKP-001";
+  assert.equal((await doReverify({ runDir, fx, check })).state, "match");
+  const file = join(fx, "arg", check + ".json");
+  const data = readJson(file);
+  data.right.pages[0].resultTruncated = true;
+  writeJson(file, data);
+  const result = await doReverify({ runDir, fx, check });
+  assert.equal(result.state, "error");
+  assert.equal(result.error.reason, "truncated");
+  assert.deepEqual(result.covered, []);
+});

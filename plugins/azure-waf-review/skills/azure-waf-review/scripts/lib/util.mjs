@@ -1,20 +1,24 @@
 // Small helpers. Node built-ins only.
 import { createHash, randomBytes } from "node:crypto";
-import { closeSync, constants as fsConstants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { closeSync, constants as fsConstants, fstatSync, lstatSync, openSync, readFileSync } from "node:fs";
+import { assertNotLink, makeDirectory, moveFile, removeEntry, writeNew } from "./run-files.mjs";
 import { dirname } from "node:path";
 
 export class UsageError extends Error {}
 
 /**
  * The bytes of a regular file, read from ONE open descriptor: the path is opened once with O_NOFOLLOW (a symbolic link at the last component fails with ELOOP),
- * the descriptor is checked (fstat: a regular file) and read, so nothing can be swapped between the check and the read. ENOENT stays ENOENT; a link or a
+ * the descriptor is checked (fstat: a regular file with a single link) and read, so nothing can be swapped between the check and the read. ENOENT stays ENOENT; a link or a
  * non-file has code ELOOP or ENOTREG. Where O_NOFOLLOW does not exist (Windows) the open follows the link, so a link is refused by a prior lstat (not atomic there).
  */
 export function readRegular(file) {
+  assertNotLink(dirname(file));
   if (!fsConstants.O_NOFOLLOW && lstatSync(file).isSymbolicLink()) throw Object.assign(new Error(`${file} is a symbolic link`), { code: "ELOOP" });
   const fd = openSync(file, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0));
   try {
-    if (!fstatSync(fd).isFile()) throw Object.assign(new Error(`${file} is not a regular file`), { code: "ENOTREG" });
+    const st = fstatSync(fd);
+    if (st.nlink > 1 && st.isFile()) throw Object.assign(new Error(`${file} has multiple hard links`), { code: "ENOTREG" });
+    if (!st.isFile()) throw Object.assign(new Error(`${file} is not a regular file`), { code: "ENOTREG" });
     return readFileSync(fd);
   } finally { closeSync(fd); }
 }
@@ -32,20 +36,18 @@ export function stableStringify(value) {
 /** Writes through a temp file so a crash never leaves half a file. LF only. */
 export function writeFileAtomic(file, text, mode = 0o600) {
   const dir = dirname(file);
-  assertNotLink(dir);
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
-  assertNotLink(dir);
-  // a random name and O_EXCL: a symbolic link planted at a guessed name is an error, never followed; rename replaces a link at `file` itself
+  makeDirectory(dir, { recursive: true, mode: 0o700 });
+  assertNotLink(file);
   const tmp = `${file}.tmp-${randomBytes(8).toString("hex")}`;
-  writeFileSync(tmp, text, { mode, flag: "wx" });
-  renameSync(tmp, file);
+  writeNew(tmp, text, { mode });
+  // Successful rename consumes tmp and commits the write. No cleanup can fail after it.
+  try { moveFile(tmp, file); }
+  catch (error) {
+    removeEntry(tmp, { force: true });
+    throw error;
+  }
 }
-/** Throws when `dir` is a symbolic link (nothing is written through one). Absent is fine. */
-export function assertNotLink(dir) {
-  let st = null;
-  try { st = lstatSync(dir); } catch (e) { if (e.code !== "ENOENT") throw e; }
-  if (st?.isSymbolicLink()) throw new Error(`${dir} is a symbolic link: nothing is written through one`);
-}
+export { assertNotLink };
 
 /** The sha-256 of what plan decided, so the manifest can seal it and seal-check and --resume can compare. Only fields that change the meaning of a run. */
 export function runSha(run) {

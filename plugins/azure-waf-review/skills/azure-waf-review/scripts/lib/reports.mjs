@@ -1,11 +1,12 @@
 // What the model reads and what the report counts: summaries, effective states, coverage, the questionnaire and the map
 // (finding stubs and evidence entries for assessment-report). Everything here is derived from the manifest and the sealed parts.
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { makeDirectory } from "./run-files.mjs";
 import { join } from "node:path";
 import { PILLARS } from "./catalog.mjs";
 import { PILLAR_NAMES, REASON_NAMES, TXT, checkTexts } from "./i18n.mjs";
 import { sanitizeString } from "./redact.mjs";
-import { lf, sha256, writeFileAtomic, writeJsonFile } from "./util.mjs";
+import { lf, readRegular, sha256, writeFileAtomic, writeJsonFile } from "./util.mjs";
 
 export const ANSWERS = ["yes", "partial", "no", "unknown", "not-applicable"];
 export const SUMMARY_MAX_CHARS = 8000;
@@ -31,7 +32,7 @@ export function readAnswers(runDir, catalog) {
   const f = join(runDir, "questionnaire.answers.json");
   if (!existsSync(f)) return { answers: null };
   let j;
-  try { j = JSON.parse(readFileSync(f, "utf8")); } catch (e) { return { error: `questionnaire.answers.json is not valid JSON (${e.message})` }; }
+  try { j = JSON.parse(readRegular(f).toString("utf8")); } catch (e) { return { error: `questionnaire.answers.json is not valid JSON (${e.message})` }; }
   if (!Array.isArray(j?.answers)) return { error: "questionnaire.answers.json needs an answers list" };
   const known = new Set(catalog.checks.map((c) => c.sources?.questionnaire?.id).filter(Boolean));
   const map = new Map();
@@ -66,7 +67,7 @@ export function effectiveStates({ catalog, manifest, answers, pillars }) {
 
 // ---- summaries ----------------------------------------------------------------------------------------------------------
 function checkBlock({ check, entry, runDir, offenders }) {
-  const L = [`### ${check.id}${entry.joinRisk ? " [join: right side unverified]" : ""}: ${q(check.title)}`, `- state: ${entry.state === "not-verified" ? `not-verified (${entry.reason})` : entry.state}`];
+  const L = [`### ${check.id}${entry.antiJoin ? " [local anti-join: independent count pending M-3]" : entry.joinRisk ? " [join: right side unverified]" : ""}: ${q(check.title)}`, `- state: ${entry.state === "not-verified" ? `not-verified (${entry.reason})` : entry.state}`];
   if (entry.evaluated !== undefined) L.push(`- evaluated: ${entry.evaluated}, failing: ${entry.violations ?? 0}`);
   if (check.waf.length) L.push(`- WAF: ${check.waf.map((w) => `${w.id}${w.relation === "related" ? " (related)" : ""}`).join(", ")}`);
   if (entry.error) L.push(`- error: ${entry.error.class}${entry.error.status ? ` (HTTP ${entry.error.status})` : ""}`);
@@ -110,7 +111,7 @@ export function summaryTexts({ runDir, catalog, manifest, pillars }) {
 /** Writes collected/summary/<pillar>.md and returns the sha-256 of each file, which collect seals in the manifest. @returns {Record<string, string>} */
 export function buildSummaries({ runDir, catalog, manifest, pillars }) {
   const dir = join(runDir, "collected", "summary");
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  makeDirectory(dir, { recursive: true, mode: 0o700 });
   const hashes = {};
   for (const [pillar, text] of summaryTexts({ runDir, catalog, manifest, pillars })) {
     writeFileAtomic(join(dir, `${pillar}.md`), text);
@@ -120,10 +121,15 @@ export function buildSummaries({ runDir, catalog, manifest, pillars }) {
 }
 
 // ---- coverage ------------------------------------------------------------------------------------------------------------
+export function collectedPillars(catalog, manifest) {
+  const ids = new Set(catalog.checks.filter((c) => manifest?.checks?.[c.id]?.source === "collector").map((c) => c.pillar));
+  return PILLARS.filter((id) => ids.has(id));
+}
+
 export function buildCoverage({ catalog, manifest, answers, pillars, runId, lang = "en" }) {
   const states = effectiveStates({ catalog, manifest, answers, pillars });
   const T = TXT[lang];
-  const cov = { runId, lang, stagesSkipped: manifest?.stagesSkipped ?? [], mcp: "not-used", note: "Checks in the catalog are a sample of each pillar's recommendations, not the framework. No numeric rating is given.", pillars: {} };
+  const cov = { runId, lang, plannedPillars: pillars, collectedPillars: collectedPillars(catalog, manifest), stagesSkipped: manifest?.stagesSkipped ?? [], mcp: "not-used", note: "Checks in the catalog are a sample of each pillar's recommendations, not the framework. No numeric rating is given.", pillars: {} };
   for (const p of PILLARS) {
     const cs = catalog.checks.filter((c) => c.pillar === p);
     const c = { checksInCatalog: cs.length, evaluatedSealed: 0, answeredMcpOnly: 0, answeredQuestionnaire: 0, notVerified: {}, needsQuestionnaire: 0, notRun: 0 };
@@ -148,6 +154,14 @@ export function buildCoverage({ catalog, manifest, answers, pillars, runId, lang
     if (s.state !== "not-verified" && s.state !== "needs-questionnaire") continue;
     const reason = s.state === "needs-questionnaire" ? "needs-questionnaire" : s.reason;
     const entry = { check: k.id, pillar: k.pillar, title: checkTexts(k, lang).title, reason, reasonText: REASON_NAMES[lang][reason] ?? reason };
+    if (reason === "error") {
+      const err = manifest.checks[k.id]?.error;
+      const known = ["invalid-query", "bad-request", "not-found", "format", "inconsistent", "refused", "not-logged-in", "network", "throttled", "budget", "http"];
+      const details = [known.includes(err?.class) && err.class, Number.isInteger(err?.status) && err.status >= 100 && err.status < 600 && `HTTP ${err.status}`].filter(Boolean);
+      if (details.length) entry.reasonText += ` (${details.join(", ")})`;
+    }
+    if (reason === "no-api" && k.id === "CO-RSV-001") entry.reasonText = lang === "pt-BR" ? "coletor sem acesso a dados de cobrança. Validar reservas e planos no Cost Management" : "billing data outside collector scope. Review reservations and savings plans in Cost Management";
+    if (reason === "no-api" && k.id === "OE-DIAG-001") entry.reasonText = lang === "pt-BR" ? "coleta por recurso indisponível. Validar configurações de diagnóstico no Azure Monitor" : "per-resource collection unavailable. Review diagnostic settings in Azure Monitor";
     const q = k.sources?.questionnaire;
     if (q && (reason === "needs-questionnaire" || reason === "unanswered")) { entry.questionnaireId = q.id; entry.question = q.text?.[lang] ?? q.text?.en; }
     cov.notVerified.push(entry);
@@ -173,7 +187,9 @@ export function summaryTable(cov, lang) {
 export function coverageMarkdown(cov, lang = cov.lang ?? "en") {
   const T = TXT[lang].coverage;
   const row = (cells) => `| ${cells.join(" | ")} |`;
+  const names = (ids) => ids.map((id) => PILLAR_NAMES[lang][id]).join(", ");
   const L = [T.title(cov.runId), "", T.mcp, "", T.note, "",
+    T.planned(names(cov.plannedPillars)), "", T.collected(names(cov.collectedPillars)), "",
     ...(cov.stagesSkipped?.length ? [T.stages(cov.stagesSkipped.join(", ")), ""] : []),
     row(T.head), row(T.head.map(() => "---"))];
   for (const [p, c] of Object.entries(cov.pillars)) {
@@ -226,7 +242,7 @@ export function buildMap({ runDir, catalog, manifest, runId, lang = "en" }) {
       const t = checkTexts(c, lang);
       findings.push({
         id: fid, title: t.title,
-        statement: TXT[lang].finding({ id: c.id, violations: e.violations, evaluated: e.evaluated, qh, finished: e.finishedAt, parts: cited.map((x) => x.name).join(", "), proves: t.proves, doesNotProve: t.doesNotProve, join: Boolean(e.joinRisk), incomplete: e.scopeComplete === false }),
+        statement: TXT[lang].finding({ id: c.id, violations: e.violations, evaluated: e.evaluated, qh, finished: e.finishedAt, parts: cited.map((x) => x.name).join(", "), proves: t.proves, doesNotProve: t.doesNotProve, join: Boolean(e.joinRisk), antiJoin: Boolean(e.antiJoin), incomplete: e.scopeComplete === false }),
         evidence: ids,
         controls: c.waf.map((w) => ({ framework: "azure-waf", controlId: w.id })),
       });

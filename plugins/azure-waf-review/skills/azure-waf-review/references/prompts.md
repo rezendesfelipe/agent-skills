@@ -20,11 +20,11 @@ Onde não colar: chaves de conta de armazenamento, strings de conexão, tokens S
 ### `waf-first-review`: a first read-only review with consent and a stop before collecting
 
 ```text en
-Use the azure-waf-review skill to run a Well-Architected review of my Azure tenant, read-only. I have already run consent myself (run id <id>) in my own terminal. Show me the subscriptions you can see and wait for my yes before you collect. Language of the report: pt-BR. Do not change anything and do not log in.
+Use the azure-waf-review skill to run a Well-Architected review of my Azure tenant, read-only. If consent is missing, open the waf-consent form without arguments and wait for me. Use the returned run ID only after success. Show me the subscriptions you can see and wait for my yes before you collect. Language of the report: pt-BR. Do not change anything and do not log in.
 ```
 
 ```text pt-BR
-Use a skill azure-waf-review para fazer uma revisão Well-Architected do meu tenant Azure, somente leitura. Eu já rodei o consent no meu próprio terminal (id da execução <id>). Mostre as assinaturas que você enxerga e espere o meu sim antes de coletar. Idioma do relatório: pt-BR. Não altere nada e não faça login.
+Use a skill azure-waf-review para fazer uma revisão Well-Architected do meu tenant Azure, somente leitura. Se faltar consentimento, antes de delegar abra o formulário waf-consent sem argumentos e aguarde minhas respostas. Use o ID retornado somente após o sucesso. Mostre as assinaturas que você enxerga e espere o meu sim antes de coletar. Idioma do relatório: pt-BR. Não altere nada e não faça login.
 ```
 
 What you get: the check that `consent.json` exists, the plan of the run (pillars, subscriptions readable versus expected, what is not covered) and a stop. Collection starts only after your yes.
@@ -60,11 +60,11 @@ Real output (command: `node scripts/waf.mjs plan --run-id demo --fixtures test/f
 ```
 
 Tips (en):
-- Export `AZURE_CONFIG_DIR` to an audit-only folder, sign in with `az login`, run `waf.mjs consent` yourself (with the stage and expected subscriptions), and start Claude Code from that same shell; the agent cannot answer for you.
+- Enter the run ID only in the first form. After checking group and inherited permissions, select “Sim, conferi pessoalmente” and press Accept. Enter `North, South` to match either name fragment in the active tenant. Confirm the unique subscription count.
 - Say the language of the report and where the run folder should live (inside the Linux filesystem of the audit distro).
 - Two subscriptions readable against three expected is the `scope-incomplete` case: the review says so and never treats the missing one as clean.
 Dicas (pt-BR):
-- Exporte `AZURE_CONFIG_DIR` para uma pasta exclusiva da auditoria, faça `az login`, rode o `waf.mjs consent` você mesmo (com a etapa e as assinaturas esperadas) e inicie o Claude Code no mesmo terminal; o agente não responde por você.
+- Digite o ID da execução apenas no primeiro formulário. Após conferir os grupos e as permissões herdadas, selecione “Sim, conferi pessoalmente” e pressione Accept. Use `Norte, Sul` para selecionar nomes com Norte OU Sul no tenant ativo. Confira o total de assinaturas únicas.
 - Diga o idioma do relatório e onde a pasta da execução deve ficar (dentro do sistema de arquivos Linux da distro de auditoria).
 - Duas assinaturas lidas contra três esperadas é o caso `scope-incomplete`: a revisão avisa e nunca trata a que falta como limpa.
 
@@ -110,15 +110,15 @@ Dicas (pt-BR):
 ### `waf-coverage-gaps`: the coverage and the questionnaire for the practice-heavy pillars
 
 ```text en
-Show the coverage for run <id> and the questionnaire for Reliability and Operational Excellence. I will answer the items in my next message; do not fill in any answer yourself.
+Resume Azure WAF Review run <id> without collecting again. Ask only pending questions, one at a time, using the native question UI when available or chat otherwise. Wait for my reply, save it and refresh coverage before asking the next question. Leave skipped items open.
 ```
 
 ```text pt-BR
-Mostre a cobertura da execução <id> e o questionário de Confiabilidade e Excelência operacional. Eu respondo os itens na próxima mensagem; não preencha nenhuma resposta por conta própria.
+Retome a execução <id> do Azure WAF Review sem repetir a coleta. Faça apenas as perguntas pendentes, uma por vez, na interface de perguntas do Claude, do Codex ou do cliente em uso. Se ela estiver indisponível, pergunte no chat. Aguarde minha resposta, registre-a e atualize a cobertura antes de prosseguir. Deixe em aberto os itens que eu pular.
 ```
 
-What you get: `coverage.md` and a `questionnaire.json` with each question in both languages and the allowed answers. Answers become statements capped at "reported"; unanswered items stay listed with their question.
-O que você recebe: o `coverage.md` e um `questionnaire.json` com cada pergunta nos dois idiomas e as respostas permitidas. As respostas viram declarações limitadas a "relatado"; itens sem resposta continuam listados com a pergunta.
+What you get: the session resumes at the first unanswered question and updates `coverage.md` after each reply.
+O que você recebe: a sessão retoma a primeira pergunta sem resposta e atualiza o arquivo `coverage.md` a cada resposta.
 Derived from the generated file (not command output):
 
 ```text output
@@ -128,24 +128,24 @@ Respostas permitidas: yes, partial, no, unknown, not-applicable
 ```
 
 Tips (en):
-- Answer with the item id and one of the allowed answers; add a note when it helps, and say who you are (the role is recorded).
-- "unknown" is a valid answer and stays visible in the report as not verified.
-- After answering, ask for the coverage again so the counts include your answers.
+- Answer directly in the session. Add a note if helpful.
+- Choose Unknown to record uncertainty or Skip to leave an item open.
+- If inventory is complete and the assessment is empty, ask the main session to run `prepare-assessment` after the questionnaire and resume the reviewer by pillar.
 Dicas (pt-BR):
-- Responda com o id do item e uma das respostas permitidas; acrescente uma nota se ajudar e diga quem você é (o papel fica registrado).
-- "unknown" é uma resposta válida e continua visível no relatório como não verificado.
-- Depois de responder, peça a cobertura de novo para que as contagens incluam as suas respostas.
+- Responda na própria sessão. Inclua uma observação se quiser.
+- Escolha Não sei para registrar dúvida ou Pular para deixar o item em aberto.
+- Se o inventário estiver pronto e a avaliação vazia, peça à sessão principal para executar `prepare-assessment` após o questionário e retomar o revisor por pilar.
 
 ## Consultancy
 
 ### `waf-diagram-levels`: the landscape and network diagrams from collected data
 
 ```text en
-From the collected data of run <id>, build the topology and give me the L0 landscape and the network view as a draw.io file with the project design system, no more than 80 nodes per page. Say what the diagram does not cover, and whether severity badges were drawn and from which file.
+From the collected data of run <id>, build the topology and give me the L0 landscape and the network view as a draw.io file with the project design system, no more than 80 nodes per page. For internal use, also generate a separate dependency diagram with actual resource and group names. Keep the strict copy and return only the internal file path in chat.
 ```
 
 ```text pt-BR
-A partir dos dados coletados da execução <id>, gere a topologia e me entregue o panorama L0 e a visão de rede como um arquivo draw.io com o design system do projeto, com no máximo 80 nós por página. Diga o que o diagrama não cobre e se os selos de severidade foram desenhados e de qual arquivo.
+A partir dos dados coletados da execução <id>, gere a topologia e me entregue o panorama L0 e a visão de rede como um arquivo draw.io com o design system do projeto, com no máximo 80 nós por página. Para uso interno, gere também uma cópia das dependências com os nomes reais dos recursos e grupos. Preserve a versão protegida e informe apenas o caminho da cópia interna no chat.
 ```
 
 What you get: `topology.json`, a `.drawio` with the pages L0, L1 per subscription and L2 network, the check result, and the "Limits" page: only resources that failed a check are drawn, relations between resources are not collected, subscriptions not read are marked.
@@ -203,11 +203,11 @@ Examples for the person typing, or for the main agent that writes the delegation
 ### `azure-waf-reviewer-first-review`: a first read-only review with a stop before collecting
 
 ```text en
-Use the azure-waf-reviewer subagent to run a Well-Architected review of my Azure tenant, read-only. I already ran consent myself in my own terminal (run id <id>). Show me the subscriptions you can read against the number I expected, and wait for my yes before collecting. Write the report in pt-BR. Do not change anything and do not log in.
+Use the azure-waf-reviewer subagent to run a Well-Architected review of my Azure tenant, read-only. Before delegation, open the waf-consent form without arguments if needed. Wait for success and use the returned run ID. Show me the subscriptions you can read against the number I expected, and wait for my yes before collecting. Write the report in pt-BR. Do not change anything and do not log in.
 ```
 
 ```text pt-BR
-Use o subagente azure-waf-reviewer para fazer uma revisão Well-Architected do meu tenant Azure, somente leitura. Eu já rodei o consent no meu próprio terminal (id da execução <id>). Mostre as assinaturas que você consegue ler contra o número que eu esperava e espere o meu sim antes de coletar. Escreva o relatório em pt-BR. Não altere nada e não faça login.
+Use o subagente azure-waf-reviewer para fazer uma revisão Well-Architected do meu tenant Azure, somente leitura. Se faltar consentimento, antes de delegar abra o formulário waf-consent sem argumentos e aguarde minhas respostas. Use o ID retornado somente após o sucesso. Mostre as assinaturas que você consegue ler contra o número que eu esperava e espere o meu sim antes de coletar. Escreva o relatório em pt-BR. Não altere nada e não faça login.
 ```
 
 What you get: a check that `consent.json` exists, the subscriptions readable against the expected count, and a stop. After your yes it collects pillar by pillar and ends with the fixed-field message (excerpt below), a pt-BR report stamped "not human reviewed", the coverage and a draw.io diagram.
@@ -282,42 +282,42 @@ Dicas (pt-BR):
 ### `azure-waf-reviewer-coverage-gaps`: the coverage and the questions only you can answer
 
 ```text en
-Use the azure-waf-reviewer subagent to return the coverage of run <id> and the unanswered questionnaire items for Reliability and Operational Excellence. I will answer in my next message; do not fill in any answer yourself.
+Use azure-waf-reviewer to check coverage for run <id>. When the reviewer pauses for input, ask me one pending question at a time in the main session using the native question UI or chat. Wait for each reply and save it. Resume the reviewer once I have answered or explicitly skipped every remaining question.
 ```
 
 ```text pt-BR
-Use o subagente azure-waf-reviewer para devolver a cobertura da execução <id> e os itens do questionário sem resposta de Confiabilidade e Excelência operacional. Eu respondo na próxima mensagem; não preencha nenhuma resposta por conta própria.
+Use o subagente azure-waf-reviewer para verificar a cobertura da execução <id>. Quando ele pausar para pedir respostas, faça uma pergunta pendente por vez na sessão principal, pela interface de perguntas ou pelo chat. Aguarde e salve cada resposta. Retome o subagente quando eu tiver respondido ou pulado explicitamente todas as perguntas restantes.
 ```
 
-What you get: the coverage per pillar and the list of questionnaire items waiting, each with its question and the allowed answers. Your answers become statements capped at "reported" (Medium at most); unanswered items stay listed as not verified.
-O que você recebe: a cobertura por pilar e a lista de itens do questionário aguardando, cada um com a pergunta e as respostas permitidas. Suas respostas viram declarações limitadas a "relatado" (no máximo Médio); itens sem resposta continuam listados como não verificados.
-Real output (command: `node scripts/waf.mjs questionnaire --run demo`):
+What you get: one question at a time in the native UI or chat. The agent saves your replies and updates coverage.
+O que você recebe: uma pergunta por vez na interface de perguntas ou no chat. O agente registra suas respostas e atualiza a cobertura.
+Illustrative excerpt, not a captured run:
 
 ```text output
-questionnaire.json: 5 item(s). Answers go in questionnaire.answers.json as {"answers":[{"id":"Q-...","answer":"yes|partial|no|unknown|not-applicable","note":""}]}. The model must not infer an answer.
+questionnaire.json: 6 of 6 pending.
+Q-SE-Q-001 | Is multi-factor authentication enforced for all administrators, and is privileged access time-limited (for example PIM)?
+Ask the user in the session and wait for their reply (yes, partial, no, unknown, not-applicable). Never infer an answer.
 ```
 
 Tips (en):
-- Answer with the item id and one of the allowed answers, and say your role: it is recorded with the answer.
-- "unknown" is a valid answer and stays visible in the report as not verified.
-- Ask for the coverage again after answering, so the counts include your answers.
+- Choose Unknown to record uncertainty or Skip to leave the question open.
+- Resume the same run to answer outstanding questions.
 Dicas (pt-BR):
-- Responda com o id do item e uma das respostas permitidas, e diga o seu papel: ele fica registrado com a resposta.
-- "unknown" é uma resposta válida e continua visível no relatório como não verificado.
-- Peça a cobertura de novo depois de responder, para as contagens incluírem as suas respostas.
+- Use Não sei para registrar incerteza ou Pular para deixar a questão em aberto.
+- Retome a mesma execução para responder às perguntas restantes.
 
 ### `azure-waf-reviewer-diagram-levels`: the landscape and network diagrams from the collected data
 
 ```text en
-Use the azure-waf-reviewer subagent to build the topology and the draw.io diagram of run <id> with the project design system, at most 80 nodes per page. Say what the diagram does not cover and whether severity badges were drawn.
+From the audit root, ask azure-waf-reviewer to build and check separate findings, dependencies and IAM diagrams for run <id>. Use topology --mode dependencies and topology --mode iam separately. Report coverage limits and severity badges.
 ```
 
 ```text pt-BR
-Use o subagente azure-waf-reviewer para gerar a topologia e o diagrama draw.io da execução <id> com o design system do projeto, no máximo 80 nós por página. Diga o que o diagrama não cobre e se os selos de severidade foram desenhados.
+Na raiz da auditoria, peça ao azure-waf-reviewer para gerar e validar os diagramas de achados, dependências e IAM da execução <id>. Use topology --mode dependencies e topology --mode iam em chamadas separadas. Informe os limites e os selos de severidade.
 ```
 
-What you get: `topology.json`, a `.drawio` file with the pages L0, L1 per subscription and L2 network, the result of its check, and the "Limits" page: only resources that failed a check are drawn and relations between resources are not collected. The path of each `.drawio` file is a field of the final message.
-O que você recebe: o `topology.json`, um arquivo `.drawio` com as páginas L0, L1 por assinatura e L2 rede, o resultado do check dele e a página "Limites": só os recursos que falharam em alguma verificação são desenhados e as relações entre recursos não são coletadas. O caminho de cada arquivo `.drawio` é um campo da mensagem final.
+What you get: checked draw.io files for each available view and their paths. The findings view can have zero edges even when the dependency view has connections.
+O que você recebe: os caminhos dos arquivos draw.io verificados para cada visão disponível. A visão de achados pode ter zero arestas mesmo quando há conexões na visão de dependências.
 Derived from the generated file (not command output):
 
 ```text output

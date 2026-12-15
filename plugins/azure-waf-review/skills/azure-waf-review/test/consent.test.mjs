@@ -8,7 +8,9 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { isAllowedAzVector } from "../scripts/lib/azread.mjs";
 import { kqlProblems } from "../scripts/lib/kql.mjs";
-import { sha256 } from "../scripts/lib/util.mjs";
+import { loadCatalog } from "../scripts/lib/catalog.mjs";
+import { runCollect } from "../scripts/lib/collect.mjs";
+import { runSha, sha256 } from "../scripts/lib/util.mjs";
 import { createAzTransport } from "../scripts/lib/transport.mjs";
 import { PHRASES, PRINCIPAL, ROLE, SUB1, SUB2, SUB3, TENANT, baseArgs, consentCtx, consentTransport, roleRow, scriptedIo, sub } from "./prod-helpers.mjs";
 import { run, tmp, writeJson } from "./helpers.mjs";
@@ -360,6 +362,23 @@ test("a typed CRLF line ending from a Windows terminal does not defeat an exact 
   assert.equal(bad.r.ok, false);
 });
 
+// Exercise real manifest, consent and part hashes without Azure or a native launcher.
+async function collectPrevious(ctx, runId) {
+  const runDir = join(ctx.cwd, "waf-review", runId);
+  const { consent, sha256: consentSha256 } = (await lib()).readConsent(runDir, runId);
+  const { scope, stage, redact, queryBudget } = consent;
+  const catalog = loadCatalog();
+  const plan = { stagesSkipped: consent.acks.previousStage?.stagesSkipped ?? [], schema: "waf-run/1", pillars: ["security"], runId, scope, stage, redact, queryBudget, fixtures: false, catalog: { sha256: catalog.sha256, files: catalog.files },
+    consent: { sha256: consentSha256, textSha256: consent.textSha256, stage } };
+  writeJson(join(runDir, "run.json"), plan);
+  const transport = { async resourceGraph(req, { role }) {
+    return { status: 200, body: { data: role === "evaluated" ? [{ n: 1 }] : [] } };
+  } };
+  await runCollect({ runDir, catalog, scope, only: ["SE-STG-001"], transport, consentSha256,
+    stagesSkipped: plan.stagesSkipped, runSha256: runSha(plan), redact: { mode: redact, runId }, now: ctx.now });
+  return join(runDir, "collected", "SE-STG-001.001.jsonl");
+}
+
 test("a previous stage that ran is looked up and cited; none found means a skip acknowledgment, recorded", async () => {
   const ctx = consentCtx();
   const first = await go({ ctx, args: baseArgs({ runId: "np1" }), answers: [PHRASES.yes] });
@@ -367,8 +386,7 @@ test("a previous stage that ran is looked up and cited; none found means a skip 
   // a nonprod consent without a collected manifest is not "a stage that ran"
   const lone = await go({ ctx, args: baseArgs({ runId: "p0", stage: "prod", expectedSubs: "1", subscriptions: SUB1 }), transport: consentTransport({ accounts: [sub(SUB1, "prod")] }), answers: [PHRASES.retention, PHRASES.acceptance, PHRASES.previous, PHRASES.yes] });
   assert.equal(lone.r.ok, false, "PREVIOUS STAGE REVIEWED is offered only when a previous run is found");
-  // make np1 look like a run that collected
-  writeJson(join(ctx.cwd, "waf-review", "np1", "collected", "manifest.json"), { schema: "waf-manifest/1", checks: {} });
+  await collectPrevious(ctx, "np1");
   const ok = await go({ ctx, args: baseArgs({ runId: "p1", stage: "prod", expectedSubs: "1", subscriptions: SUB1 }), transport: consentTransport({ accounts: [sub(SUB1, "prod")] }), answers: [PHRASES.retention, PHRASES.acceptance, PHRASES.previous, PHRASES.yes] });
   assert.equal(ok.r.ok, true, ok.r.message);
   assert.match(ok.io.text(), /np1/);
@@ -376,6 +394,47 @@ test("a previous stage that ran is looked up and cited; none found means a skip 
   // root-mg after only a nonprod run: prod was skipped
   const root = await go({ ctx, args: { runId: "rm1", stage: "root-mg", expectedSubs: "2", managementGroup: "mg-root", redact: "default" }, answers: [PHRASES.retention, PHRASES.acceptance, PHRASES.previous, PHRASES.yes] });
   assert.equal(root.r.ok, false, "prod never ran, so only the skip phrase is offered");
+});
+
+test("consent falls back to the newest sealed run and records a skip when all previous seals fail", async () => {
+  const ctx = consentCtx();
+  const parts = [];
+  for (const runId of ["np1", "np2"]) {
+    ctx.now = () => `2026-11-25T12:00:0${runId.at(-1)}.000Z`;
+    const first = await go({ ctx, args: baseArgs({ runId }) });
+    assert.ok(first.r.ok, first.r.message);
+    parts.push(await collectPrevious(ctx, runId));
+  }
+  const options = { base: join(ctx.cwd, "waf-review"), stage: "prod" };
+  const { findPreviousStage, skippedStages } = await lib();
+  assert.equal(findPreviousStage(options), "np2");
+  writeJson(parts[1], { changed: true });
+  assert.equal(findPreviousStage(options), "np1");
+  assert.deepEqual(skippedStages(options), []);
+  writeJson(parts[0], { changed: true });
+  assert.equal(findPreviousStage(options), null);
+  assert.deepEqual(skippedStages({ ...options, stage: "root-mg" }), ["nonprod", "prod"]);
+  const next = await go({ ctx, args: baseArgs({ runId: "p1", stage: "prod", expectedSubs: "1", subscriptions: SUB1 }),
+    transport: consentTransport({ accounts: [sub(SUB1, "prod")] }),
+    answers: [PHRASES.retention, PHRASES.acceptance, PHRASES.skip, PHRASES.yes] });
+  assert.ok(next.r.ok, next.r.message);
+  assert.deepEqual(readConsentFile(next.file).acks.previousStage, { reviewed: false, run: null, skipped: true, stagesSkipped: ["nonprod"] });
+});
+
+test("null run metadata or manifest cannot establish a previous stage", async () => {
+  const ctx = consentCtx();
+  const first = await go({ ctx, args: baseArgs({ runId: "np1" }) });
+  assert.ok(first.r.ok, first.r.message);
+  await collectPrevious(ctx, "np1");
+  const base = join(ctx.cwd, "waf-review");
+  const { findPreviousStage } = await lib();
+  for (const file of ["run.json", "collected/manifest.json"]) {
+    const path = join(base, "np1", file);
+    const original = JSON.parse(readFileSync(path, "utf8"));
+    writeJson(path, null);
+    assert.equal(findPreviousStage({ base, stage: "prod" }), null, file);
+    writeJson(path, original);
+  }
 });
 
 test("a forged consent.json of a previous stage is not cited", async () => {
@@ -484,4 +543,44 @@ test("--help lists the new commands and says consent runs in the user's terminal
   for (const c of ["consent", "cap-check", "render", "reverify", "purge"]) assert.match(r.stdout, new RegExp(c));
   assert.match(r.stdout, /user'?s? (own )?terminal/i);
   assert.ok(!/not in this build/.test(r.stdout.replace(/topology[^\n]*/g, "")));
+});
+
+test("invisible subscription characters are escaped on screen and in stored consent", async () => {
+  const hidden = "\u{e0001}\u{e007f}\u180e\u034f\ufe0f\u{e0100}\u2800\ud800x\udfff";
+  const { screenSafe } = await lib();
+  const expected = "\\u{e0001}\\u{e007f}\\u180e\\u034f\\ufe0f\\u{e0100}\\u2800\\ud800x\\udfff";
+  assert.equal(screenSafe(hidden), expected);
+  const { file, io } = await go({ transport: consentTransport({ accounts: [sub(SUB1, hidden), sub(SUB2, "test")] }) });
+  for (const text of [io.shownScreen, readConsentFile(file).storedText]) {
+    assert.ok(text.includes(JSON.stringify(expected)));
+    for (const c of hidden) if (c !== "x") assert.ok(!text.includes(c));
+  }
+});
+
+test("a recomputed consent cannot omit the group visibility confirmation", async () => {
+  const { consentProblems, storedTextOf } = await lib();
+  const { file } = await go();
+  const c = readConsentFile(file);
+  c.acks.groupBlind = false;
+  c.storedText = storedTextOf(c);
+  c.textSha256 = c.storedTextSha256 = sha256(c.storedText);
+  writeJson(file, c);
+  assert.deepEqual(consentProblems(readConsentFile(file), { runId: "r1" }), ["the typed confirmation that group and inherited role assignments are not seen is missing"]);
+});
+
+test("only the manifest hides a skipped stage", async () => {
+  const { sealCheck } = await import("../scripts/lib/seal.mjs");
+  const { ctx, r } = await go({ args: baseArgs({ stage: "prod", expectedSubs: "1", subscriptions: SUB1 }),
+    transport: consentTransport({ accounts: [sub(SUB1, "prod")] }),
+    answers: [PHRASES.retention, PHRASES.acceptance, PHRASES.skip, PHRASES.yes] });
+  assert.ok(r.ok, r.message);
+  await collectPrevious(ctx, "r1");
+  const runDir = join(ctx.cwd, "waf-review", "r1");
+  const check = () => sealCheck({ runDir, catalog: loadCatalog() }).problems;
+  assert.deepEqual(check(), []);
+  const file = join(runDir, "collected", "manifest.json");
+  const manifest = JSON.parse(readFileSync(file, "utf8"));
+  assert.deepEqual(manifest.stagesSkipped, ["nonprod"]);
+  writeJson(file, { ...manifest, stagesSkipped: [] });
+  assert.deepEqual(check(), ["the manifest's skipped stages differ from the consent's"]);
 });

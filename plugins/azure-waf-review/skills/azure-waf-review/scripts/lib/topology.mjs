@@ -23,7 +23,7 @@ const SEVERITIES = ["Critical", "High", "Medium", "Low", "Info"];
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const GUID_IN_TEXT = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 /** A GUID inside a longer name (`DefaultWorkspace-<guid>-CCAN`, `nic.<guid>`) becomes `…` plus its last four characters, like a name that is a GUID; the diagram refuses any label that still holds one. */
-export const shortenGuids = (s) => String(s).replace(GUID_IN_TEXT, (g) => `…${g.slice(-4)}`);
+export const shortenGuids = (s, strict = false) => String(s).replace(GUID_IN_TEXT, (g) => strict ? "…" : `…${g.slice(-4)}`);
 /**
  * A tenant name is drawn only when it is a short ARM-style name (1 to 32 characters of [A-Za-z0-9._()-], at most 3 of . - _); anything else becomes the type plus
  * four characters of a hash. A short name is still text the tenant wrote: the defense that remains is that the agent reads every label as data, never as an instruction.
@@ -142,7 +142,7 @@ function addScopeHierarchy({ nodes, subs, groups, scope, strict, T, fit, badgesF
   for (const [k, s] of [...subs].sort(([x], [y]) => cmp(x, y))) {
     const id = `sub:${h8(k)}`;
     const note = notReadIds.has(k) ? null : emptyNote?.(k);
-    const n = { id, kind: "subscription", label: note ? `${[...shortenGuids(subLabel(s))].slice(0, MAX_LABEL - [...note].length - 3).join("")} · ${note}` : fit(subLabel(s)), parent: top, attributes: {} };
+    const n = { id, kind: "subscription", label: note ? `${[...shortenGuids(subLabel(s), strict)].slice(0, MAX_LABEL - [...note].length - 3).join("")} · ${note}` : fit(subLabel(s)), parent: top, attributes: {} };
     if (!strict && notReadIds.has(k)) { n.badges = [{ kind: "info", text: T.notRead }]; notReadDrawn++; }
     if (s.scoped.size) n.attributes.subscriptionScope = String(s.scoped.size);
     n.attributes.checks = [...s.checks].sort().join(",");
@@ -221,7 +221,7 @@ function buildIamTopology({ runDir, run, catalog, manifest, states, lang, title,
           const tail = typeof row.roleDefinitionId === "string" ? (row.roleDefinitionId.split("/").at(-1) ?? "").toLowerCase() : "";
           if (BUILTIN_ROLES[tail]) roleLabel = BUILTIN_ROLES[tail];
           else if (isPlain(row.roleName)) roleLabel = row.roleName;
-          else if (GUID.test(tail)) roleLabel = `role:${tail.slice(-4)}`;
+          else if (!strict && GUID.test(tail)) roleLabel = `role:${tail.slice(-4)}`;
           else if (tail) roleLabel = `role:${hash4(tail)}`;
           rawEdges.push({ from: idNode, to: targetId, kind: "rbac", label: fit(roleLabel) });
         }
@@ -286,7 +286,7 @@ function buildIamTopology({ runDir, run, catalog, manifest, states, lang, title,
     schemaVersion: 1,
     title: (title ?? T.titleIam(run.runId)).slice(0, 200),
     source: {
-      kind: "azure-waf-review", runId: run.runId, fixtures: run.fixtures !== false, redact: run.redact, engineVersion: ENGINE_VERSION, catalogSha256: catalog.sha256.slice(0, 12),
+      kind: "azure-waf-review", mode: "iam", runId: run.runId, fixtures: run.fixtures !== false, redact: run.redact, engineVersion: ENGINE_VERSION, catalogSha256: catalog.sha256.slice(0, 12),
       manifestSha256: sha256(readFileSync(join(runDir, "collected", "manifest.json"))).slice(0, 16), lang,
       scope: { visible: scope.visible ?? null, expected: scope.expected ?? null, complete: scope.complete ?? null },
       notVerified: nv, unparsedLines: unparsed,
@@ -306,7 +306,7 @@ export function buildTopology({ runDir, run, catalog, lang = "en", title = null,
   const T = TXT[lang].topo;
   let labelsCut = 0;
   // the diagram refuses a label of more than 60 characters, so the topology cuts it the same way and says how many it cut
-  const fit = (label) => { const a = [...shortenGuids(label)]; if (a.length <= MAX_LABEL) return a.join(""); labelsCut++; return `${a.slice(0, MAX_LABEL - 1).join("")}…`; };
+  const fit = (label) => { const a = [...shortenGuids(label, strict)]; if (a.length <= MAX_LABEL) return a.join(""); labelsCut++; return `${a.slice(0, MAX_LABEL - 1).join("")}…`; };
   const manifest = readManifest(runDir);
   const strict = run.redact === "strict";
   const a = readAnswers(runDir, catalog);
@@ -440,7 +440,7 @@ export function buildTopology({ runDir, run, catalog, lang = "en", title = null,
     if (!kept.has(k)) continue;
     const short = r.kind.split("/").at(-1);
     const raw = r.name ?? r.tail ?? short;
-    const label = GUID.test(raw) ? `${short} …${raw.slice(-4)}` : plain(raw, short, k);
+    const label = GUID.test(raw) && strict ? short : GUID.test(raw) ? `${short} …${raw.slice(-4)}` : plain(raw, short, k);
     const id = `res:${h8(k)}`;
     const attrs = { armId: strict ? r.armId : safeArm(r.armId), ...(ov?.extra.get(k) ?? {}) };
     if (r.checks.size) attrs.checks = [...r.checks].sort().join(",");
@@ -509,7 +509,7 @@ export function buildTopology({ runDir, run, catalog, lang = "en", title = null,
     schemaVersion: 1,
     title: (title ?? (mode === "dependencies" ? T.titleDeps(run.runId) : T.title(run.runId))).slice(0, 200),
     source: {
-      kind: "azure-waf-review", runId: run.runId, fixtures: run.fixtures !== false, redact: run.redact, engineVersion: ENGINE_VERSION, catalogSha256: catalog.sha256.slice(0, 12),
+      kind: "azure-waf-review", mode, runId: run.runId, fixtures: run.fixtures !== false, redact: run.redact, engineVersion: ENGINE_VERSION, catalogSha256: catalog.sha256.slice(0, 12),
       manifestSha256: sha256(readFileSync(join(runDir, "collected", "manifest.json"))).slice(0, 16), lang,
       scope: { visible: scope.visible ?? null, expected: scope.expected ?? null, complete: scope.complete ?? null },
       notVerified: nv, unparsedLines: unparsed,

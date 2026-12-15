@@ -42,6 +42,12 @@ export const ARG_PATH = "/providers/Microsoft.ResourceGraph/resources";
 export const MONITOR_METRIC_NAMES = new Set(["Percentage CPU", "CpuPercentage", "MemoryPercentage", "dtu_consumption_percent", "cpu_percent"]);
 
 /** Only https://management.azure.com, GET anywhere with an api-version, and the one read-only POST of Resource Graph. */
+const DAY = 86400000;
+const WINDOW = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z)\/(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z)$/;
+export function monitorWindow(end = Date.now()) {
+  return new Date(end - 90 * DAY).toISOString() + "/" + new Date(end).toISOString();
+}
+
 export function isAllowedUrl(url, method) {
   // characters we never need: other parsers (the az rest library) read them differently from WHATWG, so refuse before parsing
   if (typeof url !== "string" || /[\\@%#\s\u0000-\u001f\u007f-\uffff]/.test(url)) return false;
@@ -56,7 +62,15 @@ export function isAllowedUrl(url, method) {
   if (u.href !== url) return false;
   const segs = u.pathname.split("/").slice(1);
   if (!segs.length || segs.some((x) => x === "" || x === "." || x === "..")) return false;
-  if (!/^\?[A-Za-z0-9._-]+=[A-Za-z0-9._,+-]*(&[A-Za-z0-9._-]+=[A-Za-z0-9._,+-]*)*$/.test(u.search)) return false;
+  let search = u.search;
+  if (method === "GET" && /\/providers\/microsoft\.insights\/metrics$/i.test(u.pathname)) {
+    const spans = u.searchParams.getAll("timespan");
+    if (spans.length !== 1 || !WINDOW.test(spans[0])) return false;
+    const end = Date.parse(spans[0].split("/")[1]);
+    if (!Number.isFinite(end) || monitorWindow(end) !== spans[0]) return false;
+    search = search.replace("timespan=" + spans[0], "timespan=window");
+  }
+  if (!/^\?[A-Za-z0-9._-]+=[A-Za-z0-9._,+-]*(&[A-Za-z0-9._-]+=[A-Za-z0-9._,+-]*)*$/.test(search)) return false;
   if (u.protocol !== "https:" || u.hostname !== MGMT_HOST || u.username || u.password || u.port) return false;
   if (!u.searchParams.get("api-version")) return false;
   const m = String(method).toUpperCase();
@@ -69,8 +83,9 @@ export function isAllowedMonitorUrl(url) {
   if (!isAllowedUrl(url, "GET")) return false;
   const u = new URL(url);
   if (!/\/providers\/microsoft\.insights\/metrics$/i.test(u.pathname)) return false;
-  if (u.searchParams.get("timespan") !== "P90D" || u.searchParams.get("interval") !== "PT1D") return false;
+  if (u.searchParams.get("interval") !== "P1D") return false;
   if (u.searchParams.get("aggregation") !== "Average,Maximum") return false;
+  if (["interval", "metricnames", "aggregation", "api-version"].some(key => u.searchParams.getAll(key).length !== 1)) return false;
   const metrics = (u.searchParams.get("metricnames") ?? "").split(",").filter(Boolean);
   return metrics.length > 0 && metrics.every((m) => MONITOR_METRIC_NAMES.has(m));
 }

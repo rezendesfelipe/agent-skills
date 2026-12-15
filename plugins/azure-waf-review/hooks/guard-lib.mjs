@@ -232,6 +232,8 @@ export function currentRun(cwd, now = Date.now()) {
   if (typeof cwd !== "string" || !cwd || !isAbsolute(cwd)) return { problem: "the working directory is not an absolute path (Claude Code sends one), so the guard cannot find the current run" };
   const cwdReal = realOf(cwd);
   if (!cwdReal) return { problem: "the working directory does not exist, so the guard cannot find the current run" };
+  if (basename(dirname(cwdReal)) === "waf-review")
+    return { problem: "The working directory is inside a run. Stop and ask the main session to restart the reviewer at the audit root (the parent of waf-review). Do not repeat consent." };
   const base = join(cwdReal, "waf-review");
   let st;
   try { st = lstatSync(base); } catch { return { problem: `there is no waf-review folder in ${cwdReal}: the user has not run consent here, so there is no current run` }; }
@@ -525,6 +527,24 @@ function globProblem(g) {
   return null;
 }
 
+// A recursive tool can traverse a link the caller never named. Inspect only
+// the requested run subtree. This snapshot cannot prevent a later path swap.
+function safeSearchTree(root) {
+  const pending = [root];
+  try {
+    while (pending.length) {
+      const path = pending.pop();
+      const st = lstatSync(path, { throwIfNoEntry: false });
+      if (!st) continue;
+      if (st.isSymbolicLink()) return false;
+      if (st.isDirectory()) {
+        for (const name of readdirSync(path)) pending.push(join(path, name));
+      } else if (!st.isFile() || st.nlink > 1) return false;
+    }
+    return true;
+  } catch { return false; }
+}
+
 /** @returns {{allow: true} | {allow: false, reason: string}} */
 export function decideFile(tool, input, { cwd, home = homedir(), env = process.env } = {}) {
   if (!["Write", "Edit", "Read", "Grep", "Glob"].includes(tool)) return deny(`${tool} is not a tool of this agent`);
@@ -566,6 +586,9 @@ export function decideFile(tool, input, { cwd, home = homedir(), env = process.e
   const why2 = sensitive(real, c);
   if (why2) return deny(`${tool}: ${why2}; it is not allowed`);
   const roots = [...(cur.problem ? [] : [cur.real]), ...skillRoots(home)];
+  if ((tool === "Grep" || tool === "Glob") && !cur.problem && within(real, cur.real) && !safeSearchTree(real)) {
+    return deny(`${tool}: the run subtree contains a link, a special file or an unreadable path`);
+  }
   if (roots.some((r) => within(real, r))) return allow();
   return deny(`${tool}: ${JSON.stringify(abs.slice(0, 120))} is outside the current run folder${cur.problem ? ` (${cur.problem})` : ` waf-review/${cur.id}/`} and the skill folders; only those are allowed (other runs, the home folder, ~/.azure, ~/.ssh and .env files never are)`);
 }

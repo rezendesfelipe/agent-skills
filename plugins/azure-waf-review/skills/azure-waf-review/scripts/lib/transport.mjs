@@ -2,12 +2,13 @@
 // allowlist); tests and documentation use the fixture transport. Both answer with { status, body?, errorClass? } and never
 // keep an error body (only a class and a status).
 import { execFile } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
+import { readFileSync, existsSync } from "node:fs";
+import { makeDirectory, makeTempDirectory, removeEntry, writeNew } from "./run-files.mjs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ARG_PATH, MGMT_HOST, azArgs, childEnv, isAllowedAzVector, isAllowedGraphUrl, isAllowedMonitorUrl, isAllowedUrl } from "./azread.mjs";
 import { kqlProblems } from "./kql.mjs";
-import { classifyAzPath, quoteWinArg } from "./platform.mjs";
+import { classifyAzPath } from "./platform.mjs";
 
 const ARG_URL = `https://${MGMT_HOST}${ARG_PATH}?api-version=2022-10-01`;
 
@@ -18,6 +19,9 @@ export function classifyAzError(stderr, { timedOut = false } = {}) {
   if (/\b429\b|too many requests|TooManyRequests/i.test(t)) return { class: "throttled", status: 429 };
   if (/\b403\b|AuthorizationFailed|Forbidden|does not have authorization/i.test(t)) return { class: "no-permission", status: 403 };
   if (/az login|AADSTS|not logged in|\b401\b|Unauthorized/i.test(t)) return { class: "not-logged-in", status: 401 };
+  if (/\b(InvalidQuery|ParserFailure|InvalidTable|InvalidColumn)\b/i.test(t)) return { class: "invalid-query", status: 400 };
+  if (/\b(BadRequest|Bad Request|400)\b/i.test(t)) return { class: "bad-request", status: 400 };
+  if (/\b(ResourceNotFound|Not Found|404)\b/i.test(t)) return { class: "not-found", status: 404 };
   const m = t.match(/\b(408|50[0-4])\b/);
   if (m) return { class: m[1] === "408" ? "timeout" : "http", status: Number(m[1]) };
   return { class: "error", status: null };
@@ -32,9 +36,8 @@ export function createAzTransport({ azPath = "az", parentEnv = process.env, time
   const start = (args, { timeoutMs }) =>
     new Promise((resolve) => {
       const done = (err, stdout, stderr) => resolve({ code: err ? (typeof err.code === "number" ? err.code : 1) : 0, stdout: String(stdout ?? ""), stderr: String(stderr ?? ""), timedOut: Boolean(err && err.killed && err.signal) });
-      const opts = { env, timeout: timeoutMs, killSignal: "SIGKILL", maxBuffer: 256 * 1024 * 1024, windowsHide: true };
-      if (path.needsShell) spawnFile([quoteWinArg(azPath), ...args.map(quoteWinArg)].join(" "), [], { ...opts, shell: true }, done);
-      else spawnFile(azPath, args, opts, done);
+      const opts = { env, timeout: timeoutMs, killSignal: "SIGKILL", maxBuffer: 256 * 1024 * 1024, shell: false };
+      spawnFile(azPath, args, opts, done);
     });
 
   async function call(args, ctx, timeoutMs = timeoutSec * 1000 + 15_000) {
@@ -56,14 +59,14 @@ export function createAzTransport({ azPath = "az", parentEnv = process.env, time
       const problems = kqlProblems(req.query);
       if (problems.length) throw new Error(`query refused by the allowlist: ${problems[0]}`);
       const dir = workDir ?? tmpdir();
-      mkdirSync(dir, { recursive: true });
-      const tmp = mkdtempSync(join(dir, "waf-body-"));
+      makeDirectory(dir, { recursive: true });
+      const tmp = makeTempDirectory(join(dir, "waf-body-"));
       const file = join(tmp, "body.json");
       try {
-        writeFileSync(file, JSON.stringify({ query: req.query, ...(req.subscriptions ? { subscriptions: req.subscriptions } : {}), ...(req.managementGroups ? { managementGroups: req.managementGroups } : {}), options: req.options ?? {} }), { mode: 0o600 });
+        writeNew(file, JSON.stringify({ query: req.query, ...(req.subscriptions ? { subscriptions: req.subscriptions } : {}), ...(req.managementGroups ? { managementGroups: req.managementGroups } : {}), options: req.options ?? {} }), { mode: 0o600 });
         return await call(["rest", "--method", "post", "--url", ARG_URL, "--body", `@${file}`, "--only-show-errors"], ctx);
       } finally {
-        rmSync(tmp, { recursive: true, force: true });
+        removeEntry(tmp, { recursive: true, force: true });
       }
     },
     async restGet(url, ctx = {}) {
@@ -97,8 +100,10 @@ export function createFixtureTransport(dir) {
       const page = pages[i];
       if (!page) return { status: 400, errorClass: "http" };
       const subs = req.subscriptions;
-      const rows = page.rows.filter((r) => !subs || !r.subscriptionId || subs.includes(r.subscriptionId));
-      return { status: 200, body: { data: rows, count: rows.length, totalRecords: rows.length, resultTruncated: page.resultTruncated ?? "false", ...(page.$skipToken ? { $skipToken: page.$skipToken } : {}) } };
+      const inScope = (r) => !subs || !r.subscriptionId || subs.includes(r.subscriptionId);
+      const rows = page.rows.filter(inScope);
+      const totalRecords = pages.reduce((n, p) => n + p.rows.filter(inScope).length, 0);
+      return { status: 200, body: { data: rows, count: rows.length, totalRecords, resultTruncated: page.resultTruncated ?? "false", ...(page.$skipToken ? { $skipToken: page.$skipToken } : {}) } };
     },
     async restGet(url, ctx = {}) {
       if (ctx.role === "metrics") {

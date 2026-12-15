@@ -5,6 +5,8 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { isAllowedMonitorUrl } from "../scripts/lib/azread.mjs";
+import { buildCoverage } from "../scripts/lib/reports.mjs";
 import { loadCatalog } from "../scripts/lib/catalog.mjs";
 import { collectCheck, runCollect } from "../scripts/lib/collect.mjs";
 import { createFixtureTransport } from "../scripts/lib/transport.mjs";
@@ -270,9 +272,29 @@ test("a check without a collector source is not queried: no-api or needs-questio
   assert.deepEqual(readdirSync(join(dir, "collected")).filter((f) => f.startsWith("SE-Q-001") || f.startsWith("CO-RSV-001")), []);
 });
 
+test("coverage exposes only fixed error classes and status codes", () => {
+  const checks = {
+    "RE-SH-001": { state: "not-verified", reason: "error", error: { class: "invalid-query", status: 400 } },
+    "PE-AKS-001": { state: "not-verified", reason: "error", error: { class: "private tenant data", status: 401 } },
+  };
+  const { cov } = buildCoverage({ catalog: CAT, manifest: { checks }, pillars: ["reliability", "performance"], lang: "pt-BR" });
+  assert.match(cov.scopeOut.join(" "), /invalid-query, HTTP 400/);
+  assert.match(cov.scopeOut.join(" "), /HTTP 401/);
+  assert.ok(!JSON.stringify(cov).includes("private tenant data"));
+});
+
 test("monitor-metrics: collects 90-day metrics, enforces queryBudget, and passes seal-check", async () => {
   const dir = tmp("waf-mon-");
-  const r = await runCollect({ runDir: dir, catalog: CAT, transport: createFixtureTransport(FIX), scope: scope({ expected: 2 }), pillars: ["cost", "performance"], only: ["CO-MON-001", "PE-MON-001"], redact: { mode: "default", runId: "r1" }, sleep: async () => {}, now: NOW });
+  const transport = createFixtureTransport(FIX);
+  const get = transport.restGet;
+  const requests = [];
+  transport.restGet = (url, ctx) => { requests.push(url); return get(url, ctx); };
+  const r = await runCollect({ runDir: dir, catalog: CAT, transport, scope: scope({ expected: 2 }), pillars: ["cost", "performance"], only: ["CO-MON-001", "PE-MON-001"], redact: { mode: "default", runId: "r1" }, sleep: async () => {}, now: NOW });
+  assert.ok(requests.length);
+  for (const url of requests) {
+    assert.ok(isAllowedMonitorUrl(url), url);
+    assert.equal(new URL(url).searchParams.get("timespan"), "2026-08-27T12:00:00.000Z/2026-11-25T12:00:00.000Z");
+  }
   assert.equal(stateLabel(r.manifest.checks["CO-MON-001"]), "fail");
   assert.equal(stateLabel(r.manifest.checks["PE-MON-001"]), "fail");
   const coRows = jsonl(join(dir, "collected", "CO-MON-001.001.jsonl"));
@@ -330,3 +352,67 @@ test("onProgress: fires with monotonically increasing index/total and subDone/su
   assert.ok(!serialized.includes("stcontoso"));
 });
 
+
+test("anti-join reads both sides to completion, including the last of 5,000 keys", async () => {
+  const id = "RE-BKP-001";
+  const s = setup();
+  const left = Array.from({ length: 5002 }, (_, i) => row(i));
+  const right = left.slice(1, -1).map((r, i) => ({ id: "/backup/" + i, vmKey: r.id.toUpperCase() }));
+  const transport = {
+    async resourceGraph(req, { role }) {
+      assert.doesNotMatch(req.query, /\bjoin\b/i);
+      assert.match(req.query, /order by id asc$/);
+      const all = role === "left" ? left : right;
+      const start = Number(req.options.$skipToken ?? 0);
+      const data = all.slice(start, start + 1000);
+      const more = start + data.length < all.length;
+      return { status: 200, body: { data, totalRecords: all.length, resultTruncated: more,
+        ...(more ? { $skipToken: String(start + data.length) } : {}) } };
+    },
+  };
+  const result = await go(id, transport, s);
+  assert.equal(result.state, "fail");
+  assert.equal(result.evaluated, 5002);
+  assert.equal(result.antiJoin.rightRows, 5000);
+  assert.deepEqual(result.pages, { evaluated: 6, violations: 5 });
+  const saved = jsonl(join(s.collectedDir, result.parts[0].name));
+  assert.deepEqual(saved.map((r) => r.id), [left[0].id, left.at(-1).id]);
+  assert.ok(saved.every((r) => !("vmKey" in r)));
+});
+
+test("partial anti-joins discard stale evidence on either side and never publish a partial result", async () => {
+  const id = "RE-BKP-001";
+  const s = setup();
+  const item = { id: "/backup/1", vmKey: row(1).id };
+  for (const [side, broken] of [
+    ["right", { data: [item], resultTruncated: "true" }],
+    ["left", { data: [row(1)], resultTruncated: true }],
+    ["right", { data: [item], totalRecords: 2 }],
+    ["right", { data: [item, item] }],
+  ]) {
+    const transport = { async resourceGraph(req, { role }) {
+      return { status: 200, body: role === side ? broken : { data: role === "left" ? [row(1), row(2)] : [item] } };
+    } };
+    assert.equal((await go(id, createFixtureTransport(FIX), s)).state, "fail");
+    assert.equal(stateLabel(await go(id, transport, s)), "not-verified:truncated");
+    assert.deepEqual(filesOf(s, id), []);
+  }
+});
+
+test("anti-join permits repeated match keys with distinct source IDs and refuses invalid keys or exhausted budgets", async () => {
+  const id = "PE-ASP-001";
+  const s = setup();
+  const right = [1, 2].map((n) => ({ id: "/settings/" + n, planKey: row(1).id }));
+  const transport = { async resourceGraph(req, { role }) {
+    return { status: 200, body: { data: role === "left" ? [row(1)] : right } };
+  } };
+  assert.equal((await go(id, transport, s)).state, "pass");
+  const stopped = await go(id, transport, s, { budget: { remaining: 1 } });
+  assert.equal(stopped.budgetStop, true);
+  assert.deepEqual(filesOf(s, id), []);
+  delete right[0].planKey;
+  const invalid = await go(id, transport, s);
+  assert.equal(invalid.state, "not-verified");
+  assert.equal(invalid.error.class, "format");
+  assert.deepEqual(filesOf(s, id), []);
+});

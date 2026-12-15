@@ -56,16 +56,25 @@ export function inventoryOverlay({ inv, mode, res, groups, subs, getSub, parseAr
   const R = inv.rows;
   const deps = mode === "dependencies";
   const gkOf = (sub, rg) => `${low(sub)}|${low(rg)}`;
-  const nodeOf = (k) => `res:${h8(k)}`;
+  // Shared endpoints recur across links, ranking and the final edge lists.
+  const nodeIds = new Map();
+  const nodeOf = (k) => {
+    if (!nodeIds.has(k)) nodeIds.set(k, `res:${h8(k)}`);
+    return nodeIds.get(k);
+  };
   const stats = { folded: 0, groupsOmitted: 0, groupResources: 0, unconnected: 0, skippedEdges: 0, unlisted: 0 };
   const skipped = new Set(); // an edge counts once, however many IP configurations repeat it
+  // Cache successful lookups only. A missing endpoint may be created later.
+  const resolved = new Map();
   const ensure = (armId, create) => {
+    if (resolved.has(armId)) return resolved.get(armId);
     const p = parseArmId(armId);
     if (!p || p.scope !== "resource") return null;
     if (!res.has(p.key)) {
       if (!create || !subs.has(low(p.sub))) return null;
       addRes(p);
     }
+    resolved.set(armId, p.key);
     return p.key;
   };
   for (const r of R["IV-CNT-001"] ?? []) if (str(r.subscriptionId)) getSub(r.subscriptionId);

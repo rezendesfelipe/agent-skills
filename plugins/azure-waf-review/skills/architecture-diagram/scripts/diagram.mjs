@@ -61,7 +61,7 @@ const SEVERITIES = ["Critical", "High", "Medium", "Low", "Info"];
  * SHA-256 of assessment.json; its run id equals the run id of the topology (when the topology records one); its counts equal the counts of the
  * severities in assessment.json, and so does each finding it lists. A topology badge that the counts do not support is dropped by the generator.
  */
-function severitySource(args, topology) {
+async function severitySource(args, topology) {
   const no = (reason) => ({ ok: false, reason });
   const s = args["severity-summary"], a = args.assessment;
   if (!s && !a) return no("no severity summary was given");
@@ -83,6 +83,26 @@ function severitySource(args, topology) {
     if (sum.findings.length !== findings.length || sum.findings.some((f) => by.get(f?.id) !== f?.severity)) return no("the findings it lists differ from the severities in assessment.json");
   }
   const checked = `hash of assessment.json, run id ${topoRun === undefined ? "(not checked: the topology records none)" : JSON.stringify(topoRun)}, counts per severity`;
+  // A WAF assessment uses sealed evidence. Never downgrade it to the generic
+  // diagram path merely because someone removed the topology source metadata.
+  if (topology.source?.kind === "azure-waf-review" || asm?.scope?.root || sum.generatedAt) {
+    try {
+      const { buildTopology } = await import("../../azure-waf-review/scripts/lib/topology.mjs");
+      const { loadCatalog } = await import("../../azure-waf-review/scripts/lib/catalog.mjs");
+      const { sealCheck } = await import("../../azure-waf-review/scripts/lib/seal.mjs");
+      const { readRegular } = await import("../../azure-waf-review/scripts/lib/util.mjs");
+      const runDir = dirname(resolve(a));
+      if (resolve(a) !== join(runDir, "assessment.json") || resolve(s) !== join(runDir, "severity-summary.json")) return no("the assessment and summary must belong to the same WAF run");
+      const catalog = loadCatalog();
+      if (!sealCheck({ runDir, catalog, requireAssessment: true, assessmentText: bytes }).ok) return no("the WAF run failed seal-check");
+      const run = JSON.parse(readRegular(join(runDir, "run.json")).toString("utf8"));
+      const expected = buildTopology({ runDir, run, catalog, lang: topology.source?.lang, mode: topology.source?.mode });
+      if (!expected.source.severity.used || JSON.stringify(expected.nodes) !== JSON.stringify(topology.nodes)) return no("node badges or node identities differ from the sealed evidence");
+      return { ok: true, counts: recount, note: `severity badges drawn: severity totals match assessment.json (${checked}); node badges match the cited evidence` };
+    } catch {
+      return no("the WAF engine could not verify the node badges");
+    }
+  }
   return { ok: true, counts: recount, note: `severity badges drawn: severity totals match assessment.json (${checked}); per-node badges are not verified individually (topology.json is not sealed)` };
 }
 
@@ -113,7 +133,7 @@ function exportFile(file, format) {
   return r.status === 0 && existsSync(out) ? `exported ${out}` : `export failed (${(r.stderr || r.error?.message || "unknown").trim().split("\n").slice(-1)[0]}); the .drawio file is complete`;
 }
 
-function cmdBuild(args) {
+async function cmdBuild(args) {
   if (!args.topology) throw new Usage("build needs --topology <file.json>");
   if (!args.out) throw new Usage("build needs --out <file.drawio>");
   if (args.lang !== undefined && !LANGS.includes(args.lang)) throw new Usage(`--lang is one of ${LANGS.join(", ")}`);
@@ -127,7 +147,10 @@ function cmdBuild(args) {
     process.exitCode = 1;
     return;
   }
-  const sev = severitySource(args, topology);
+  if (topology.source?.kind === "azure-waf-review" && topology.source.redact !== "strict") {
+    console.warn("Internal use only. Sharing a WAF diagram outside the team requires a new run with --redact strict.");
+  }
+  const sev = await severitySource(args, topology);
   const r = buildDiagram(topology, { lang: args.lang ?? "en", severity: sev.ok ? { counts: sev.counts, note: sev.note } : false, severityReason: sev.reason, armIds: Boolean(args["arm-ids"]) });
   const bad = checkDiagram(r.xml, { armIds: Boolean(args["arm-ids"]) });
   if (bad.length) { console.error(`The generated file fails its own check (${bad.length}); nothing was written:\n${bad.slice(0, 20).map((m) => `  - ${m}`).join("\n")}`); process.exitCode = 1; return; }
@@ -162,7 +185,7 @@ function main() {
   return cmdCheck(args);
 }
 
-try { main(); } catch (e) {
+try { await main(); } catch (e) {
   if (e instanceof Usage) { console.error(`Usage error: ${e.message}`); process.exitCode = 2; }
   else { console.error(`Error: ${e.message}`); process.exitCode = 1; }
 }

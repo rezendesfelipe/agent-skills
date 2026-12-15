@@ -2,7 +2,8 @@
 // Everything is validated BEFORE the first prompt and the first deletion; the run id is typed exactly; a symbolic link is removed as a link
 // and never followed; the transcript folder must be inside <home>/.claude/projects. The retention of transcripts by the provider is not
 // verified and is outside what this deletes.
-import { existsSync, lstatSync, readdirSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, realpathSync } from "node:fs";
+import { removeEntry } from "./run-files.mjs";
 import { basename, join, resolve, sep } from "node:path";
 import { UsageError, checkRunId } from "./util.mjs";
 
@@ -50,14 +51,14 @@ export async function purgeRun({ cwd, runId, stateBase, io, transcripts = null, 
     if (lastLine(await io.ask(`Type the name of the transcript folder (${name}) to confirm: `)) !== name) return { ok: false, message: "the typed folder name was not exact; nothing was deleted" };
   }
   const removed = { run: countFiles(runDir), aliases: 0, transcripts: 0 };
-  rmSync(runDir, { recursive: true, force: true });
+  removeEntry(runDir, { recursive: true, force: true });
   if (stateBase) {
     const a = join(stateBase, runId);
-    if (existsSync(a) && !lstatSync(a).isSymbolicLink()) { removed.aliases = countFiles(a); rmSync(a, { recursive: true, force: true }); }
+    if (existsSync(a) && !lstatSync(a).isSymbolicLink()) { removed.aliases = countFiles(a); removeEntry(a, { recursive: true, force: true }); }
   }
   if (tdir) {
     removed.transcripts = countFiles(tdir.real);
-    rmSync(tdir.real, { recursive: true, force: true });
+    removeEntry(tdir.real, { recursive: true, force: true });
   }
   return { ok: true, message: `deleted ${removed.run} file(s) of the run, ${removed.aliases} alias file(s) and ${removed.transcripts} transcript file(s)`, removed };
 }

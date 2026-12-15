@@ -1,5 +1,4 @@
-// The Portuguese (Brazil) side of the engine's own texts: the twins of the check texts (catalog/pt-BR.json, kept apart from the catalog so
-// its hash does not change), pillar and reason names, and the sentences of the finding stubs, the coverage annex and the topology.
+// Portuguese check texts are sealed with the catalog. This module also supplies localized labels and report wording.
 // Every text is a function of data the engine already derived from sealed files; nothing here reads the tenant.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -38,9 +37,11 @@ export const REASON_NAMES = {
 
 export const TXT = {
   en: {
-    finding: ({ id, violations, evaluated, qh, finished, parts, proves, doesNotProve, join, incomplete }) =>
-      `Check ${id} found ${violations} offender(s) among ${evaluated} evaluated by the collector (query sha256 ${qh}, finished ${finished}); the first offenders are cited from ${parts}. ${proves} It does not prove: ${doesNotProve}${join ? " The query joins another table and the size of the join's right side is not documented, so a truncated right side would show false offenders (the right side was not verified, manual test M-3)." : ""}${incomplete ? " The scope was incomplete (a subscription was not readable), so a clean result elsewhere would not count as a pass." : ""}`,
+    finding: ({ id, violations, evaluated, qh, finished, parts, proves, doesNotProve, join, antiJoin, incomplete }) =>
+      `Check ${id} found ${violations} offender(s) among ${evaluated} evaluated by the collector (query sha256 ${qh}, finished ${finished}); the first offenders are cited from ${parts}. ${proves} It does not prove: ${doesNotProve}${antiJoin ? " The collector paged both sides of the join separately. The right side still needs an independent count in Azure (M-3)." : join ? " The query joins another table and the size of the join's right side is not documented, so a truncated right side would show false offenders (the right side was not verified, manual test M-3)." : ""}${incomplete ? " The scope was incomplete (a subscription was not readable), so a clean result elsewhere would not count as a pass." : ""}`,
     coverage: {
+      planned: (names) => `Planned pillars: ${names}`,
+      collected: (names) => `Pillars with collector results: ${names || "none"}`,
       title: (run) => `# Coverage (run ${run})`, mcp: "Azure MCP: not used in this run.", stages: (s) => `Stages skipped before this run: ${s} (recorded at consent).`,
       note: "Checks in the catalog are a sample of each pillar's recommendations, not the framework. No numeric rating is given.",
       head: ["Pillar", "Checks in catalog", "Evaluated from sealed data", "Answered by MCP only", "Answered by questionnaire", "Needs questionnaire", "Not verified", "Not run", "WAF ids with a check"],
@@ -86,9 +87,11 @@ export const TXT = {
     },
   },
   "pt-BR": {
-    finding: ({ id, violations, evaluated, qh, finished, parts, proves, doesNotProve, join, incomplete }) =>
-      `A verificação ${id} encontrou ${violations} item(ns) fora do esperado entre ${evaluated} avaliados pelo coletor (consulta sha256 ${qh}, concluída em ${finished}); os primeiros itens estão citados em ${parts}. ${proves} Não prova: ${doesNotProve}${join ? " A consulta junta outra tabela e o tamanho do lado direito do join não é documentado, então um lado direito truncado mostraria itens falsos (o lado direito não foi verificado, teste manual M-3)." : ""}${incomplete ? " O escopo foi incompleto (uma assinatura não pôde ser lida), então um resultado limpo nas demais não contaria como aprovado." : ""}`,
+    finding: ({ id, violations, evaluated, qh, finished, parts, proves, doesNotProve, join, antiJoin, incomplete }) =>
+      `A verificação ${id} encontrou ${violations} item(ns) fora do esperado entre ${evaluated} avaliados pelo coletor (consulta sha256 ${qh}, concluída em ${finished}); os primeiros itens estão citados em ${parts}. ${proves} Não prova: ${doesNotProve}${antiJoin ? " O coletor paginou os dois lados da junção separadamente. Ainda falta comparar o lado direito com uma contagem independente no Azure (M-3)." : join ? " A consulta junta outra tabela e o tamanho do lado direito do join não é documentado, então um lado direito truncado mostraria itens falsos (o lado direito não foi verificado, teste manual M-3)." : ""}${incomplete ? " O escopo foi incompleto (uma assinatura não pôde ser lida), então um resultado limpo nas demais não contaria como aprovado." : ""}`,
     coverage: {
+      planned: (names) => `Pilares planejados: ${names}`,
+      collected: (names) => `Pilares com resultados do coletor: ${names || "nenhum"}`,
       title: (run) => `# Cobertura (execução ${run})`, mcp: "Azure MCP: não usado nesta execução.", stages: (s) => `Etapas puladas antes desta execução: ${s} (registrado no consentimento).`,
       note: "As verificações do catálogo são uma amostra das recomendações de cada pilar, não o framework. Nenhuma nota numérica é atribuída.",
       head: ["Pilar", "Verificações no catálogo", "Avaliadas com dados selados", "Respondidas só pelo MCP", "Respondidas por questionário", "Precisam de questionário", "Não verificadas", "Não executadas", "IDs WAF com verificação"],

@@ -94,6 +94,12 @@ test("the agent does not hold example prompts and does not mention them (the exa
   assert.ok(!t.includes("prompts.md"));
 });
 
+test("the consent step gives the standalone probe and distinguishes silence from denial", () => {
+  const steps = section(text(), "Steps");
+  assert.ok(steps.includes("`test -f waf-review/<id>/consent.json` alone"));
+  assert.match(steps, /Silent exit 0.*Exit 1.*CONSENT_REQUIRED.*denial/i);
+});
+
 test("the steps follow the graph: consent check, plan, collect per pillar with seal-check, coverage, map, assess flow, topology and diagram, render, return; with the bounds and the interrupts", () => {
   const s = section(text(), "Steps");
   const order = ["consent.json", "plan --run-id", "collect --run", "seal-check", "coverage --run", "questionnaire --run", "map --run", "assess.mjs", "topology --run", "diagram.mjs", "render --run", "status --run"];
@@ -139,7 +145,7 @@ test("the agent is installed by the CLI with its skills, the plugin ships no .mc
   assert.ok(!existsSync(join(PLUGIN, ".mcp.json")), "no .mcp.json: no server starts by itself");
   const m = JSON.parse(read(join(PLUGIN, ".claude-plugin", "plugin.json")));
   assert.equal(m.name, "azure-waf-review");
-  assert.equal(m.version, "0.1.0", "no version bump in this change");
+  assert.equal(m.version, "0.2.0", "review plugin release version");
   for (const k of ["hooks", "mcpServers", "agents"]) assert.equal(m[k], undefined, k);
   assert.deepEqual(readdirSync(join(PLUGIN, "agents")), ["azure-waf-reviewer.md"]);
   assert.deepEqual(readdirSync(join(PLUGIN, "skills")).sort(), ["architecture-diagram", "azure-waf-review"]);
@@ -149,7 +155,7 @@ test("the agent is installed by the CLI with its skills, the plugin ships no .mc
   const mk = JSON.parse(read(join(ROOT, ".claude-plugin", "marketplace.json")));
   assert.ok(mk.plugins.some((p) => p.name === "azure-waf-review"));
   const pkg = JSON.parse(read(join(ROOT, "package.json")));
-  assert.equal(pkg.version, "0.6.0", "the npm package version is untouched");
+  assert.equal(pkg.version, "0.7.0", "npm release version");
 });
 
 test("hooks/hooks.json: exec form (command plus args), onFailure block, one entry per matcher of the spec, the guard of this plugin, wrapped in the hooks key", () => {

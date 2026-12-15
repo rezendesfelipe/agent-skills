@@ -1,5 +1,5 @@
 // Renders assessment.json to Markdown in the docs-generator source format. No layout, PDF or DOCX code lives here:
-// the skill hands report/report.md to docs-generator for that. Only constructs docs-generator supports are
+// the skill hands report/report.source.md to docs-generator for that. Only constructs docs-generator supports are
 // emitted: no raw HTML, footnotes, reference links or horizontal rules; GitHub tables; fenced code blocks.
 import { buildMatrix, effortDays, expandTokens, notVerifiedFindings, quickWins, shownFindings, tokenValues, verifyFirst } from "./classify.mjs";
 import { fmt, loadLabels } from "./locales.mjs";
@@ -71,14 +71,12 @@ export function matrixMarkdown(a, L) {
 }
 
 // ---- Body --------------------------------------------------------------------------------------------
-function body(a, L, { unreviewed }) {
+function body(a, L) {
   const out = [];
   const shown = shownFindings(a).sort(byRank);
   const nv = notVerifiedFindings(a);
   const tokens = tokenValues(a);
   const qw = quickWins(a);
-
-  if (unreviewed) out.push(`> **${L.notReviewed}**`);
 
   out.push(`# ${inline(L.headline)}`);
   out.push(
@@ -331,7 +329,29 @@ export function renderReport(a, { unreviewed = false } = {}) {
     ...(a.frameworks.length ? [{ title: L.annexFrameworks, file: "annex-frameworks.md", text: annexFrameworks(a, L) }] : []),
     { title: L.annexMethod, file: "annex-method.md", text: annexMethod(a, L, { unreviewed }) },
   ];
-  const files = { "report.md": `${frontmatter(a, L, annexes)}\n\n${body(a, L, { unreviewed })}\n` };
+  const content = body(a, L);
+  const warning = unreviewed ? `> **${L.notReviewed}**` : "";
+  const m = a.meta;
+  const headings = {
+    en: ["Executive summary", "Sources", "Annexes"],
+    "pt-BR": ["Resumo executivo", "Fontes", "Anexos"],
+    es: ["Resumen ejecutivo", "Fuentes", "Anexos"],
+  };
+  const [summary, sources, appendix] = headings[m.lang];
+  const reader = [
+    `# ${inline(m.title)}`, warning, inline(m.subtitle ?? m.client),
+    [inline(m.author), inline(m.date), `v${inline(m.version)}`].join(" · "),
+    `## ${summary}`, expandTokens(a.summary, tokenValues(a)).trim(),
+    content,
+  ];
+  if (a.frameworks.length) {
+    reader.push(`## ${sources}`, a.frameworks.map(f => `- ${inline(f.name)} (${inline(f.version)}) — ${inline(f.url)}`).join("\n"));
+  }
+  reader.push(`## ${appendix}`, annexes.map(x => `- [${inline(x.title)}](${x.file})`).join("\n"));
+  const files = {
+    "report.md": reader.filter(Boolean).join("\n\n") + "\n",
+    "report.source.md": [frontmatter(a, L, annexes), warning, content].filter(Boolean).join("\n\n") + "\n",
+  };
   for (const x of annexes) files[x.file] = `${x.text}\n`;
   files["report.json"] = `${JSON.stringify(a, null, 2)}\n`;
   return files;

@@ -1,34 +1,14 @@
----
-title: "Technical assessment"
-subtitle: "Acme platform"
-author: "Ana Souza"
-date: "2026-11-20"
-version: "1.0"
-lang: "es"
-summary: |2
-  **7 findings are backed by evidence** and 1 of them are Critical.
+# Technical assessment
 
-  1 claim could not be verified and needs evidence before it is acted on.
-sources:
-  - title: "CIS Microsoft Azure Foundations Benchmark (2.0.0)"
-    url: "https://example.com/cis"
-    date: "2023-02-23"
-    accessed: "2026-11-01"
-annexes:
-  - title: "Registro de hallazgos"
-    file: "annex-findings.md"
-  - title: "Índice de evidencias y registro de verificación"
-    file: "annex-evidence.md"
-  - title: "Mapeo de frameworks"
-    file: "annex-frameworks.md"
-  - title: "Método y límites"
-    file: "annex-method.md"
-changes:
-  - version: "1.0"
-    date: "2026-11-20"
-    author: "Ana Souza"
-    description: "Primera emisión del informe de evaluación con 7 hallazgo(s) y 1 no verificado(s)."
----
+Acme platform
+
+Ana Souza · 2026-11-20 · v1.0
+
+## Resumen ejecutivo
+
+**7 findings are backed by evidence** and 1 of them are Critical.
+
+1 claim could not be verified and needs evidence before it is acted on.
 
 # Evaluación en resumen
 
@@ -147,3 +127,14 @@ Estas afirmaciones no tienen evidencia que un script pueda comprobar. No son hal
 - The repository is the source of truth.
 
 Un script comprobó que cada extracto citado existe donde el informe dice que existe. No comprobó que el extracto respalde la afirmación; ese juicio corresponde al lector, y por eso los hallazgos Críticos y Altos muestran sus citas.
+
+## Fuentes
+
+- CIS Microsoft Azure Foundations Benchmark (2.0.0) — https://example.com/cis
+
+## Anexos
+
+- [Registro de hallazgos](annex-findings.md)
+- [Índice de evidencias y registro de verificación](annex-evidence.md)
+- [Mapeo de frameworks](annex-frameworks.md)
+- [Método y límites](annex-method.md)

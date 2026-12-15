@@ -34,7 +34,7 @@ for (const lang of ["en", "pt-BR", "es"]) {
   needDocs();
     const { assessment } = fullAssessment({ lang });
     const dir = writeReport(assessment);
-    const r = docs(["check", join(dir, "report.md"), "--json"]);
+    const r = docs(["check", join(dir, "report.source.md"), "--json"]);
     assert.equal(r.status, 0, `${r.stdout}${r.stderr}`);
     const out = JSON.parse(r.stdout);
     assert.deepEqual(out.errors, []);
@@ -46,7 +46,7 @@ test("docs-generator check passes with no framework annex and with an unreviewed
   needDocs();
   const { assessment } = fullAssessment({ withFramework: false, reviewed: false });
   const dir = writeReport(assessment, { unreviewed: true });
-  const r = docs(["check", join(dir, "report.md"), "--json"]);
+  const r = docs(["check", join(dir, "report.source.md"), "--json"]);
   assert.equal(r.status, 0, `${r.stdout}${r.stderr}`);
 });
 
@@ -56,7 +56,7 @@ test("a quote with three backticks and <script>, a title with markup and a pipe 
   assessment.findings[0].title = "Pipes | and <b>markup</b> and `ticks` in a title";
   assessment.findings[0].statement = "Line one\n# not a heading\n- not a list\n\nLine two <img src=x>";
   const dir = writeReport(assessment);
-  const r = docs(["check", join(dir, "report.md"), "--json"]);
+  const r = docs(["check", join(dir, "report.source.md"), "--json"]);
   assert.equal(r.status, 0, `${r.stdout}${r.stderr}`);
 });
 
@@ -65,9 +65,9 @@ test("docs-generator builds a DOCX from the report", { skip, timeout: 120000 }, 
   const { assessment } = fullAssessment();
   const dir = writeReport(assessment);
   const outDir = tmp();
-  const r = docs(["build", join(dir, "report.md"), "--format", "docx", "--theme", "clean-modern", "--out", outDir, "--json"]);
+  const r = docs(["build", join(dir, "report.source.md"), "--format", "docx", "--theme", "clean-modern", "--out", outDir, "--json"]);
   assert.equal(r.status, 0, `${r.stdout}${r.stderr}`);
-  assert.ok(statSync(join(outDir, "report.docx")).size > 5000);
+  assert.ok(statSync(join(outDir, "report.source.docx")).size > 5000);
 });
 
 test("the contract test reports why it was skipped", () => {

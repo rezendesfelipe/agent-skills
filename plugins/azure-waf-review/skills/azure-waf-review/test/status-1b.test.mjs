@@ -85,7 +85,7 @@ test("a check whose query joins is marked: the manifest, the summary and the fin
   for (const id of ["SE-GOV-001", "RE-BKP-001", "PE-ASP-001"]) assert.equal(m.checks[id].joinRisk, true, id);
   assert.ok(!m.checks["SE-STG-001"].joinRisk);
   const sum = readFileSync(join(runDir, "collected", "summary", "security.md"), "utf8");
-  assert.match(sum, /join/i);
+  assert.match(sum, /local anti-join: independent count pending M-3/i);
   assert.equal(run(["map", "--run", "r1"], { cwd }).code, 0);
   const map = readJson(join(runDir, "map.json"));
   const fid = map.checks["SE-GOV-001"]?.finding;

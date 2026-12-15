@@ -16,7 +16,7 @@ export const TEXT = {
     limitsPage: "Limits",
     limitsTitle: "What this diagram does not cover",
     fullList: "The full list is in topology.json",
-    resources: (n) => `${n} resources`,
+    resources: (n) => Number(n) === 1 ? "1 resource" : `${n} resources`,
   },
   "pt-BR": {
     legend: "Legenda",
@@ -32,6 +32,6 @@ export const TEXT = {
     limitsPage: "Limites",
     limitsTitle: "O que este diagrama não cobre",
     fullList: "A lista completa está em topology.json",
-    resources: (n) => `${n} recursos`,
+    resources: (n) => Number(n) === 1 ? "1 recurso" : `${n} recursos`,
   },
 };

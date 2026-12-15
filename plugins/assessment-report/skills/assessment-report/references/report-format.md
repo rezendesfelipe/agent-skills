@@ -8,7 +8,8 @@ Read this at the render and delegate nodes. `assess.mjs render` writes the files
 
 | File | Content |
 |------|---------|
-| `report.md` | Frontmatter plus the executive body |
+| `report.md` | Readable Markdown with executive summary, sources and annex links |
+| `report.source.md` | YAML frontmatter and body for docs-generator |
 | `annex-findings.md` | Annex A: the finding register, with quoted evidence and `path:start-end` |
 | `annex-evidence.md` | Annex B: the evidence index and the verification log, failures included |
 | `annex-frameworks.md` | Annex C: registered frameworks and control mapping. Written only when a framework is used |
@@ -59,6 +60,6 @@ Fixed labels come from `locales/en.json`, `pt-BR.json` and `es.json`, chosen by 
 
 After `render`:
 
-1. If a `docs-generator` skill is available, load it and follow its workflow on `<out>/report/report.md`. It asks the user which theme to use. Do not choose a theme, and do not invent an author or version: they were set at scope.
+1. If a `docs-generator` skill is available, load it and follow its workflow on `<out>/report/report.source.md`. It asks the user which theme to use. Do not choose a theme, and do not invent an author or version: they were set at scope.
 2. If it is not available, deliver `report.md` and `report.json` and tell the user that PDF and DOCX need the `docs-generator` plugin (`/plugin install docs-generator@rezendesfelipe-agent-skills`, or `npx @frcloudsolutions/agent-skills add docs-generator`).
 3. Run `finish`.

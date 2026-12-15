@@ -65,6 +65,12 @@ export function tenant() {
   R.push({ id: `${armId(SUB_PROD, "rg-data", "Microsoft.Sql/servers", "sql-contoso-prod")}/databases/sqldb-contoso-prod`, name: "sql-contoso-prod/sqldb-contoso-prod", type: "microsoft.sql/servers/databases", subscriptionId: SUB_PROD, resourceGroup: "rg-data", location: "brazilsouth", tags: { costcenter: "cc-100" }, zones: null, sku: { name: "S1", tier: "Standard" }, managedBy: null, properties: {} });
   add(SUB_NONPROD, "rg-np", "Microsoft.Sql/servers", "sql-contoso-np", { props: { publicNetworkAccess: "Disabled" } });
   add(SUB_HIDDEN, "rg-hidden", "Microsoft.Sql/servers", "sql-contoso-hidden", { props: { publicNetworkAccess: "Enabled" } });
+  // Unreadable resources must stay absent even for types with several catalog checks.
+  for (let i = 1; i <= 3; i++) {
+    add(SUB_HIDDEN, "rg-hidden", "Microsoft.Storage/storageAccounts", `sthidden${i}`, { props: { allowBlobPublicAccess: true } });
+    add(SUB_HIDDEN, "rg-hidden", "Microsoft.KeyVault/vaults", `kv-hidden-${i}`, { props: { enablePurgeProtection: false } });
+    add(SUB_HIDDEN, "rg-hidden", "Microsoft.Network/publicIPAddresses", `pip-hidden-${i}`, { props: {} });
+  }
   // key vaults
   add(SUB_PROD, "rg-sec", "Microsoft.KeyVault/vaults", "kv-contoso-prod01", { props: { enableSoftDelete: true, enablePurgeProtection: true } });
   add(SUB_PROD, "rg-sec", "Microsoft.KeyVault/vaults", "kv-contoso-prod02", { props: { enableSoftDelete: true } });
@@ -271,7 +277,15 @@ export function answers() {
   set("OE-MON-001", laws.length, laws.filter((r) => (r.properties.retentionInDays ?? 0) < 30).map((r) => ({ ...common(r), retentionInDays: r.properties.retentionInDays })));
   set("OE-ALT-001", 2, [SUB_PROD, SUB_NONPROD].filter((s) => !metricAlerts[s].length).map((s) => ({ id: sub(s), subscriptionId: s })));
   set("OE-TAG-001", all.length, all.filter((r) => !r.tags?.owner || !r.tags?.environment).map((r) => ({ ...common(r), owner: r.tags?.owner ?? "", environment: r.tags?.environment ?? "" })));
-  return { a, rbacUsers, monTargets, monTargets2 };
+  const tables = joinTables();
+  const sides = {
+    "SE-GOV-001": [tables.resourcecontainers.map(({ id, name, subscriptionId }) => ({ id, name, subscriptionId })),
+      tables.policyresources.map(({ id, subscriptionId }) => ({ id, subscriptionId }))],
+    "RE-BKP-001": [vms.map(common), tables.recoveryservicesresources.map((r) => ({ id: r.id, vmKey: lc(r.properties.sourceResourceId) }))],
+    "PE-ASP-001": [plans.map((r) => ({ ...common(r), skuName: r.sku.name })),
+      ofType(R, "Microsoft.Insights/autoscalesettings").map((r) => ({ id: r.id, planKey: lc(r.properties.targetResourceUri) }))],
+  };
+  return { a, rbacUsers, monTargets, monTargets2, sides };
 }
 
 
@@ -285,9 +299,14 @@ const page = (rows, size, token) => {
 /** @returns {Record<string, string>} relative path -> file content */
 export function build() {
   const out = {};
-  const { a: A, rbacUsers, monTargets, monTargets2 } = answers();
+  const { a: A, rbacUsers, monTargets, monTargets2, sides } = answers();
   for (const [id, { n, rows }] of Object.entries(A)) {
     if (REST_CHECKS.has(id)) continue;
+    if (sides[id]) {
+      const [left, right] = sides[id];
+      out[`arg/${id}.json`] = stable({ left: { pages: page(left, 1000, id) }, right: { pages: page(right, 1000, id) } });
+      continue;
+    }
     if (id === "SE-IAM-006") {
       out[`arg/${id}.json`] = stable({ note: "Synthetic ARG user list for graph-read check.", evaluated: { pages: [{ rows: rbacUsers }] } });
       continue;

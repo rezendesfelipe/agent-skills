@@ -330,6 +330,7 @@ test("the current run is the one with the newest consent.json written by the use
   writeConsent(join(w, "waf-review"), "a1");
   utimesSync(join(w, "waf-review", "a1", "consent.json"), 1_700_000_000, 1_700_000_000);
   assert.equal(currentRun(w).id, "a1");
+  assert.match(currentRun(join(w, "waf-review", "a1")).problem, /audit root/);
   writeConsent(join(w, "waf-review"), "b2");
   utimesSync(join(w, "waf-review", "b2", "consent.json"), 1_700_000_500, 1_700_000_500);
   assert.equal(currentRun(w).id, "b2", "the newest consent wins");
@@ -452,6 +453,12 @@ test("a tilde is allowed only as the first character of a word followed by a sla
   for (const t of ["~", "~+/x", "~-/x", "~root/x", "a~b"]) no(`test -f ${t}`);
   assert.equal(expand("~/a/b", WORK, HOME), pjoin(HOME, "a", "b"));
   assert.equal(expand("rel", WORK, HOME), resolve(WORK, "rel"));
+});
+
+test("reviewer consent probe runs alone and rejects shell suffixes", () => {
+  const probe = `test -f ${R}/consent.json`;
+  ok(probe);
+  for (const suffix of [" && echo ok", " || echo missing", "; echo ok", " | cat", "\necho ok"]) no(probe + suffix);
 });
 
 test("ls and test: only 'ls -d <paths>', 'test -f <path>' and 'test -d <path>'; the places that hold secrets are not even probed", () => {
@@ -676,8 +683,11 @@ test("Read of a run folder through a link: a link inside the run that points out
   mkdirSync(join(w, "waf-review", "r1", "collected"), { recursive: true });
   writeConsent(join(w, "waf-review"), "r1");
   utimesSync(join(w, "waf-review", "r1", "consent.json"), 1_700_000_000, 1_700_000_000);
+  const search = (tool) => decideFile(tool, { pattern: tool === "Glob" ? "*.txt" : "x", path: join(w, "waf-review", "r1") }, { cwd: w, home: HOME, env: ENV });
+  for (const tool of ["Grep", "Glob"]) assert.ok(search(tool).allow);
   const secret = write(join(tmp("wafg-secret-"), ".ssh", "id_ed25519"), "secret");
   symlinkSync(secret, join(w, "waf-review", "r1", "collected", "innocent.txt"));
+  for (const tool of ["Grep", "Glob"]) assert.equal(search(tool).allow, false);
   symlinkSync(dirname(secret), join(w, "waf-review", "r1", "collected", "dir"), "dir");
   const plain = write(join(tmp("wafg-plain-"), "notes.txt"), "not a secret by name");
   symlinkSync(plain, join(w, "waf-review", "r1", "collected", "plain.txt"));

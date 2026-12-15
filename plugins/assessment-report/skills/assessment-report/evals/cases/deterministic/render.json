@@ -3,6 +3,7 @@
   "cases": [
     {
       "id": "G-frontmatter-fields",
+      "file": "report.source.md",
       "patch": [],
       "contains": [
         "title: \"Technical assessment\"",
@@ -35,7 +36,7 @@
         }
       ],
       "contains": [
-        "lang: \"pt-BR\"",
+        "## Resumo executivo",
         "# Principais achados",
         "| ID | Achado | Severidade | Confiança | Esforço |"
       ],
@@ -53,7 +54,7 @@
         }
       ],
       "contains": [
-        "lang: \"es\"",
+        "## Resumen ejecutivo",
         "# Hallazgos principales"
       ],
       "notContains": [
@@ -124,10 +125,10 @@
         }
       ],
       "contains": [
-        "annexes:"
+        "## Annexes"
       ],
       "notContains": [
-        "sources:",
+        "## Sources",
         "annex-frameworks.md"
       ]
     },

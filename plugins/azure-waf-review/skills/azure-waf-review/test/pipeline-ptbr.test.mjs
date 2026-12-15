@@ -28,7 +28,10 @@ test("the pipeline produces the pt-BR report with the unreviewed stamp, the cove
   const p = pipeline();
   assert.equal(p.render.code, 0, p.render.out);
   const md = p.report("report.md");
-  assert.match(md, /lang: "pt-BR"/);
+  assert.match(p.report("report.source.md"), /lang: "pt-BR"/);
+  assert.match(md, /^# /);
+  assert.match(md, /\n\n\| Pilar .*\n\| --- .*\n\| Segurança /);
+  assert.match(md, /\]\(annex-findings.md\)/);
   assert.match(md, /não foi revisado por uma pessoa/i);
   assert.match(md, /Azure Well-Architected Framework/);
   assert.match(p.report("annex-frameworks.md"), /azure-waf/);
@@ -168,6 +171,17 @@ test("severity badges: after a passing render the topology carries them (from se
   assert.equal(diagram(args, { cwd: p.cwd }).code, 0);
   assert.match(readFileSync(out, "utf8"), /role="severity-badge"/);
   assert.equal(diagram(["check", out], { cwd: p.cwd }).code, 0);
+  const moved = structuredClone(topo);
+  const from = moved.nodes.find((n) => n.badges?.some((b) => b.kind === "severity"));
+  const to = moved.nodes.find((n) => !n.badges && n.kind.startsWith("microsoft."));
+  to.badges = from.badges;
+  delete from.badges;
+  writeJson(join(p.runDir, "topology.json"), moved);
+  const edited = diagram([...args, "--force"], { cwd: p.cwd });
+  assert.equal(edited.code, 0, edited.out);
+  assert.match(edited.out, /differ from the sealed evidence/);
+  assert.ok(!readFileSync(out, "utf8").includes("severity-badge"));
+  writeJson(join(p.runDir, "topology.json"), topo);
   // the assessment changes after cap-check passed: the summary is stale, so no badge (and topology draws none either)
   const a = readJson(join(p.runDir, "assessment.json"));
   a.summary += " ";
@@ -178,13 +192,16 @@ test("severity badges: after a passing render the topology carries them (from se
   assert.ok(readJson(join(p.runDir, "topology.json")).nodes.every((n) => !(n.badges ?? []).some((b) => b.kind === "severity")));
 });
 
-test("docs-generator check passes on the pt-BR report of this pipeline (skipped with the install hint when docs-generator has no dependencies)", { skip }, (t) => {
+const requireContract = process.env.AZURE_WAF_REQUIRE_CONTRACT === "1";
+test("docs-generator check passes on the pt-BR report of this pipeline (skipped with the install hint when docs-generator has no dependencies)", { skip: requireContract ? false : skip }, (t) => {
+  if (requireContract) assert.ok(!skip, String(skip));
   const root = repoRoot();
   const DOCS = join(root, "plugins", "docs-generator", "skills", "docs-generator");
+  if (requireContract) assert.ok(existsSync(join(DOCS, "node_modules", "yaml")), "docs-generator dependencies are required");
   if (!existsSync(join(DOCS, "node_modules", "yaml"))) return t.skip("docs-generator dependencies are not installed (run npm ci in plugins/docs-generator/skills/docs-generator)");
   const p = pipeline();
   assert.equal(p.render.code, 0, p.render.out);
-  const r = spawnSync(process.execPath, [join(DOCS, "scripts", "docs.mjs"), "check", join(p.runDir, "report", "report.md"), "--json"], { cwd: DOCS, encoding: "utf8" });
+  const r = spawnSync(process.execPath, [join(DOCS, "scripts", "docs.mjs"), "check", join(p.runDir, "report", "report.source.md"), "--json"], { cwd: DOCS, encoding: "utf8" });
   assert.equal(r.status, 0, `${r.stdout}${r.stderr}`);
   assert.deepEqual(JSON.parse(r.stdout).errors, []);
 });

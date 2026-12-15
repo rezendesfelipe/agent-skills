@@ -196,7 +196,7 @@ export const FSUB2 = "00000000-0000-0000-0000-000000000002";
 
 /** A stub `az` that serves the synthetic tenant: the fixture pages keyed by the exact query text, the REST answers, the CLI answers. */
 export async function stubAzForFixture(fx) {
-  const { loadCatalog } = await import("../scripts/lib/catalog.mjs");
+  const { loadCatalog, antiJoinPlan } = await import("../scripts/lib/catalog.mjs");
   const catalog = loadCatalog();
   const queries = {};
   for (const c of catalog.checks) {
@@ -205,7 +205,11 @@ export async function stubAzForFixture(fx) {
     const f = join(fx, "arg", `${c.id}.json`);
     if (!existsSync(f)) continue;
     const d = readJson(f);
-    if (col.kind === "arg") {
+    const plan = antiJoinPlan(c);
+    if (plan) {
+      queries[plan.left] = d.left.pages;
+      queries[plan.right] = d.right.pages;
+    } else if (col.kind === "arg") {
       queries[col.evaluated] = d.evaluated.pages;
       queries[col.violations] = d.violations.pages;
     } else if (col.kind === "monitor-metrics") {

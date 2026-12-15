@@ -4,10 +4,11 @@
 // Reads Azure only through a transport (the production transport starts `az` with constant arguments, and only with a valid consent.json
 // that the USER produced with `consent`; --fixtures reads the synthetic tenant and is for tests and documentation). Writes only inside
 // waf-review/<run-id>/ of the working directory, plus the alias file of --redact strict in the user's state directory.
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
+import { makeDirectory, removeEntry, setPermissions, writeNew } from "./lib/run-files.mjs";
 import { resolve as resolvePath } from "node:path";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { PILLARS, loadCatalog } from "./lib/catalog.mjs";
 import { checkLang } from "./lib/i18n.mjs";
 import { LEVEL_NAMES, TOPO_FILES, TOPO_MODES, buildTopology } from "./lib/topology.mjs";
@@ -15,16 +16,16 @@ import { capCheckAndWrite } from "./lib/capcheck.mjs";
 import { drawioFiles, pillarCounters, renderFinalMessage } from "./lib/finalmessage.mjs";
 import { BudgetSpent, ENGINE_VERSION, runCollect } from "./lib/collect.mjs";
 import { readConsent, runConsent } from "./lib/consent.mjs";
-import { isWsl, isolatedProfileProblem, resolveAz, classifyAzPath, runBaseProblem } from "./lib/platform.mjs";
+import { isWsl, isolatedProfileProblem, resolveAz, WINDOWS_REFUSAL, classifyAzPath, runBaseProblem } from "./lib/platform.mjs";
 import { purgeRun } from "./lib/purge.mjs";
 import { runRender } from "./lib/renderwrap.mjs";
 import { reverifyCheck } from "./lib/reverify.mjs";
 import { hasTerminal, terminalIo } from "./lib/tty.mjs";
 import { makeAliaser, sanitizeString } from "./lib/redact.mjs";
-import { buildCoverage, buildMap, buildQuestionnaire, buildSummaries, coverageMarkdown, effectiveStates, readAnswers, readManifest } from "./lib/reports.mjs";
-import { runConsentProblems, sealCheck } from "./lib/seal.mjs";
+import { buildCoverage, buildMap, buildQuestionnaire, buildSummaries, collectedPillars, coverageMarkdown, effectiveStates, readAnswers, readManifest } from "./lib/reports.mjs";
+import { runConsentProblems, runPlanProblems, sealCheck } from "./lib/seal.mjs";
 import { createAzTransport, createFixtureTransport } from "./lib/transport.mjs";
-import { UsageError, assertNotLink, checkRunId, runSha, sha256, writeFileAtomic, writeJsonFile } from "./lib/util.mjs";
+import { UsageError, readRegular, assertNotLink, checkRunId, runSha, sha256, writeFileAtomic, writeJsonFile } from "./lib/util.mjs";
 
 const HELP = `waf.mjs ${ENGINE_VERSION}: deterministic collector for the Azure Well-Architected review (read-only)
 
@@ -41,8 +42,10 @@ Commands the agent may run:
                 runs the catalog checks: paging to disk in parts of at most 1 MiB, one state per check, seals collected/manifest.json
   seal-check    --run <id> [--require-assessment]   the manifest, parts, summaries, consent, catalog hash and the real path of scope.root
   coverage      --run <id> [--lang en|pt-BR] [--json]   per-pillar counts and every not-verified item (writes coverage.json and coverage.md)
-  questionnaire --run <id>          writes questionnaire.json for the checks nothing else can answer
+  questionnaire --run <id> [--json]   writes questionnaire.json and returns pending questions
+  prepare-assessment --run <id>     populate an empty assessment after inventory from sealed evidence
   map           --run <id> [--lang en|pt-BR]   evidence entries and finding stubs for assessment-report (writes map.json)
+  internal-diagram --run <id> [--mode dependencies|findings|iam] [--lang en|pt-BR]  private named draw.io copy from strict aliases
   topology      --run <id> [--mode findings|dependencies|iam] [--lang en|pt-BR] [--title <text>] [--levels L0,L1,L2]
                 seal-check, then topology.json (or topology-dependencies.json / topology-iam.json) from the sealed data: tenant, management group,
                 subscriptions, resource groups and the resources/identities, redacted, at most 2,000 nodes, and what it does not cover
@@ -60,8 +63,10 @@ const FLAGS = {
   collect: { value: ["run", "fixtures", "pillar", "check"], bool: ["resume", "json"] },
   "seal-check": { value: ["run"], bool: ["json", "require-assessment"] },
   coverage: { value: ["run", "lang"], bool: ["json"] },
+  "internal-diagram": { value: ["run", "mode", "lang"], bool: [] },
   topology: { value: ["run", "mode", "lang", "title", "levels"], bool: ["json"] },
   questionnaire: { value: ["run"], bool: ["json"] },
+  "prepare-assessment": { value: ["run"], bool: [] },
   map: { value: ["run", "lang"], bool: ["json"] },
   status: { value: ["run"], bool: ["json", "message"] },
   "cap-check": { value: ["run"], bool: ["json"] },
@@ -123,11 +128,17 @@ const stateBase = () => (process.platform === "win32" ? join(process.env.LOCALAP
 const aliasFile = (runId) => join(stateBase(), runId, "aliases.json");
 
 function runPaths(args, { create = false } = {}) {
-  const id = create ? args["run-id"] ?? `run-${new Date().toISOString().replace(/[-:]/g, "").replace(/\..*/, "Z").replace("T", "-")}` : args.run;
+  let id = create ? args["run-id"] ?? `run-${new Date().toISOString().replace(/[-:]/g, "").replace(/\..*/, "Z").replace("T", "-")}` : args.run;
   checkRunId(id, create ? "--run-id" : "--run");
+  if (basename(dirname(process.cwd())) === "waf-review")
+    throw new UsageError("Start from the audit root (the parent of waf-review), not inside the run folder.");
   const base = join(process.cwd(), "waf-review");
-  if (create && existsSync(base) && readdirSync(base).some((e) => e.toLowerCase() === id.toLowerCase() && e !== id))
-    throw new UsageError(`a run folder that differs from ${JSON.stringify(id)} only in letter case already exists; a case-insensitive disk would treat them as one`);
+  if (existsSync(base)) {
+    const matches = readdirSync(base).filter(name => name.toLowerCase() === id.toLowerCase());
+    if (matches.length > 1 || (create && args.fixtures && matches.length && matches[0] !== id))
+      throw new UsageError("Run folder conflict: IDs differ only in letter case");
+    if (matches.length && existsSync(join(base, matches[0], "consent.json"))) id = matches[0];
+  }
   return { id, base, runDir: join(base, id) };
 }
 
@@ -140,13 +151,13 @@ const safeReal = (p) => { try { return realpathSync(p); } catch { return resolve
 /**
  * Everything a production command (plan, collect, reverify) checks before it asks Azure for anything, against what the USER consented to:
  * the consent file is valid, the `az` on PATH is the consented one (a PATH an agent changed cannot swap it), the profile is the consented,
- * isolated one, the folder is acceptable, and the login is still the consented tenant and identity type. Not verified: native Windows.
+ * isolated one, the folder is acceptable, and the login is still the consented tenant and identity type. Native Windows is unsupported.
  */
 async function productionContext(runDir, runId) {
   const rc = readConsent(runDir, runId);
   if (rc.problems.length) throw new Refusal(`no valid consent for run ${runId}:\n${rc.problems.map((m) => `  - ${m}`).join("\n")}\nA real tenant needs a consent.json that the USER produced: ask them to run, in their own terminal, \`node scripts/waf.mjs consent --run-id ${runId} --stage <nonprod|prod|root-mg> --expected-subs <n> ...\`. The agent cannot answer for them.`);
   const c = rc.consent;
-  if (process.platform === "win32") throw new Refusal("native Windows is not supported by the production transport in this build (it fails closed; manual test M-10). Use WSL Ubuntu.");
+  if (process.platform === "win32") throw new Refusal(WINDOWS_REFUSAL);
   const found = resolveAz({ pathEnv: process.env.PATH });
   if (!found) throw new Refusal("az was not found on PATH (an absolute PATH entry is needed); install the Azure CLI inside this Linux distro", 2);
   if (safeReal(found) !== safeReal(c.az.path)) throw new Refusal(`the az on PATH (${found}) is not the one the consent recorded (${c.az.path}); ask the user to run consent again if the az changed`);
@@ -196,7 +207,7 @@ async function cmdPlan(args) {
   const production = !args.fixtures;
   if (production && args.redact !== undefined) throw new UsageError("--redact comes from consent.json: the agent cannot set it (it is accepted only with --fixtures, for tests)");
   if (production && !(args["run-id"] ?? args.run)) throw new UsageError("--run-id <id> is required: the id the user used for consent");
-  if (args["run-id"] && args.run && args["run-id"] !== args.run) throw new UsageError("--run-id and --run name different runs");
+  if (args["run-id"] && args.run && args["run-id"].toLowerCase() !== args.run.toLowerCase()) throw new UsageError("--run-id and --run name different runs");
   const ids = { ...args, "run-id": args["run-id"] ?? args.run };
   const { id, base, runDir } = runPaths(ids, { create: true });
   const hasConsent = existsSync(join(runDir, "consent.json"));
@@ -240,12 +251,12 @@ async function cmdPlan(args) {
     scope = resolveScope({ accounts, containers: fx.containers, expected: fx.expected ?? accounts.length });
     managementGroup = fx.managementGroup ?? null;
   }
-  if (!existsSync(base)) { mkdirSync(base, { recursive: true, mode: 0o700 }); try { chmodSync(base, 0o700); } catch { /* not supported on this platform */ } }
-  if (!existsSync(join(base, ".gitignore"))) writeFileSync(join(base, ".gitignore"), "*\n", { mode: 0o600 });
+  if (!existsSync(base)) { makeDirectory(base, { recursive: true, mode: 0o700 }); try { setPermissions(base, 0o700); } catch { /* not supported on this platform */ } }
+  if (!existsSync(join(base, ".gitignore"))) writeNew(join(base, ".gitignore"), "*\n", { mode: 0o600 });
   const run = {
     schema: "waf-run/1", runId: id, createdAt: new Date().toISOString(), engineVersion: ENGINE_VERSION, fixtures: !ctx,
     ...(ctx ? { stage: ctx.consent.stage, stagesSkipped: ctx.consent.acks.previousStage?.stagesSkipped ?? [], consent: { sha256: ctx.consentSha, textSha256: ctx.consent.textSha256, stage: ctx.consent.stage } } : {}),
-    catalog: { version: catalog.version, sha256: catalog.sha256 }, inventoryExpected: Boolean(catalog.inventory), pillars, redact, queryBudget: ctx ? ctx.consent.queryBudget : 6000,
+    catalog: { version: catalog.version, sha256: catalog.sha256, files: catalog.files }, inventoryExpected: Boolean(catalog.inventory), pillars, redact, queryBudget: ctx ? ctx.consent.queryBudget : 6000,
     scope: { kind: ctx ? ctx.consent.scope.kind : "subscriptions", managementGroup, ...scope },
   };
   writeJsonFile(join(runDir, "run.json"), run);
@@ -273,41 +284,44 @@ function aliaserFor(run) {
 function saveAliases(run, aliaser) {
   if (!aliaser) return;
   const f = aliasFile(run.runId);
-  mkdirSync(join(f, ".."), { recursive: true, mode: 0o700 });
-  try { chmodSync(join(f, ".."), 0o700); } catch { /* not supported on this platform */ }
+  makeDirectory(join(f, ".."), { recursive: true, mode: 0o700 });
+  try { setPermissions(join(f, ".."), 0o700); } catch { /* not supported on this platform */ }
   writeFileAtomic(f, `${JSON.stringify(aliaser.map(), null, 2)}\n`, 0o600);
-  try { chmodSync(f, 0o600); } catch { /* not supported on this platform */ }
+  try { setPermissions(f, 0o600); } catch { /* not supported on this platform */ }
 }
 
 async function cmdCollect(args) {
   const { id: runId, runDir } = runPaths(args);
-  let transport;
-  let ctx = null;
-  if (args.fixtures) {
-    if (existsSync(join(runDir, "consent.json"))) throw new Refusal(`${runDir} holds a consent.json, so it is a production run: --fixtures and production never mix`);
-    transport = fixtureTransport(args);
-  } else {
-    if (!existsSync(join(runDir, "consent.json"))) throw new Refusal(`collect refused: ${runDir} has no consent.json. A real tenant needs one produced by the USER (\`waf.mjs consent\`, in their own terminal); without --fixtures nothing runs.`);
-    // run.json against the consent BEFORE anything is asked of Azure (productionContext starts az)
-    const early = runConsentProblems({ run: loadRun(runDir), rc: readConsent(runDir, runId) });
-    if (early.length) throw new Refusal(`run.json no longer matches the consent; nothing was asked of Azure:\n${early.map((m) => `  - ${m}`).join("\n")}\nAsk the user to run consent again and plan a new run.`);
-    ctx = await productionContext(runDir, runId);
-    transport = ctx.transport;
-  }
+  assertNotLink(join(runDir, "collected"));
+  const hasConsent = existsSync(join(runDir, "consent.json"));
+  if (args.fixtures && hasConsent) throw new Refusal(`${runDir} holds a consent.json, so it is a production run: --fixtures and production never mix`);
+  if (!args.fixtures && !hasConsent) throw new Refusal(`collect refused: ${runDir} has no consent.json. A real tenant needs one produced by the USER (\`waf.mjs consent\`, in their own terminal); without --fixtures nothing runs.`);
   const run = loadRun(runDir);
-  if (ctx && run.fixtures !== false) throw new Refusal("this run was planned with --fixtures (synthetic data); it cannot be collected from a tenant");
-  if (!ctx && run.fixtures !== true) throw new Refusal("this is a production run (planned from a consent.json): collect it without --fixtures");
-  if (ctx && run.consent?.sha256 !== ctx.consentSha) throw new Refusal("consent.json changed since plan (its hash is not the one sealed in run.json); ask the user to run consent again and plan a new run");
+  if (!args.fixtures && run.fixtures !== false) throw new Refusal("this run was planned with --fixtures (synthetic data); it cannot be collected from a tenant");
+  if (args.fixtures && run.fixtures !== true) throw new Refusal("this is a production run (planned from a consent.json): collect it without --fixtures");
+  if (args.fixtures) {
+    const problems = runPlanProblems(run);
+    if (problems.length) throw new Refusal(problems.join("\n"));
+  } else {
+    const early = runConsentProblems({ run, rc: readConsent(runDir, runId) });
+    if (early.length) throw new Refusal(`run.json no longer matches the consent; nothing was asked of Azure:\n${early.map((m) => `  - ${m}`).join("\n")}\nAsk the user to run consent again and plan a new run.`);
+  }
   const catalog = loadCatalog();
-  if (catalog.sha256 !== run.catalog.sha256) throw new UsageError("the catalog changed since plan; plan a new run");
+  if (catalog.sha256 !== run.catalog?.sha256 || Object.entries(catalog.files).some(([key, hash]) => run.catalog.files?.[key] !== hash)) throw new UsageError("the catalog changed since plan; plan a new run");
   let pillars = run.pillars;
   if (args.pillar) {
     if (!PILLARS.includes(args.pillar)) throw new UsageError(`unknown pillar ${args.pillar}. Valid names: ${PILLARS.join(", ")}`);
+    if (!pillars.includes(args.pillar)) throw new UsageError(`pillar ${args.pillar} is outside the plan`);
     pillars = [args.pillar];
   }
+  const check = args.check && catalog.checks.find((c) => c.id === args.check);
+  if (check && !run.pillars.includes(check.pillar)) throw new UsageError(`check ${args.check} is outside the plan`);
+  const ctx = args.fixtures ? null : await productionContext(runDir, runId);
+  if (ctx && run.consent?.sha256 !== ctx.consentSha) throw new Refusal("consent.json changed since plan (its hash is not the one sealed in run.json); ask the user to run consent again and plan a new run");
+  const transport = ctx?.transport ?? fixtureTransport(args);
   const aliaser = aliaserFor(run);
   const lock = join(runDir, ".lock");
-  try { writeFileSync(lock, `${process.pid}\n`, { flag: "wx", mode: 0o600 }); } catch { console.error(`Refused: ${lock} exists, so another collect holds this run. Delete the file only if no collect is running.`); process.exitCode = 1; return; }
+  try { writeNew(lock, `${process.pid}\n`, { mode: 0o600 }); } catch (e) { if (e.code !== "EEXIST") throw e; console.error(`Refused: ${lock} exists, so another collect holds this run. Delete the file only if no collect is running.`); process.exitCode = 1; return; }
   step(args, `collect: running ${pillars.join(", ")} checks...`);
   const prog = makeProgress(!args.json && !args.message);
   let r;
@@ -322,7 +336,7 @@ async function cmdCollect(args) {
     console.error(`Refused: ${e.message}`);
     process.exitCode = 1;
     return;
-  } finally { prog.finish(); rmSync(lock, { force: true }); }
+  } finally { prog.finish(); removeEntry(lock, { force: true }); }
   saveAliases(run, aliaser);
   step(args, "collect: writing pillar summaries...");
   const summarized = [...new Set(catalog.checks.filter((c) => pillars.includes(c.pillar)).map((c) => c.pillar))];
@@ -362,9 +376,9 @@ function cmdSealCheck(args) {
 function sealGate(cmd, runDir, catalog, outputs) {
   // no manifest is NOT "nothing to check": it is a run that was never collected or whose sealed data was removed, and either way there is
   // nothing trusted to read, so the gate fails closed and removes the old output
-  const r = existsSync(join(runDir, "collected", "manifest.json")) ? sealCheck({ runDir, catalog }) : { ok: false, problems: ["collected/manifest.json is missing: nothing is sealed (run collect first, or the collected folder was removed)"] };
+  const r = existsSync(join(runDir, "collected", "manifest.json")) ? sealCheck({ runDir, catalog, regeneratingCoverage: cmd === "coverage" }) : { ok: false, problems: ["collected/manifest.json is missing: nothing is sealed (run collect first, or the collected folder was removed)"] };
   if (r.ok) return true;
-  for (const f of outputs) rmSync(join(runDir, f), { force: true });
+  for (const f of outputs) removeEntry(join(runDir, f), { force: true });
   out(`${cmd} REFUSED: seal-check failed (${r.problems.length}); the collected data is not trusted, so nothing was read from it and no output was written:`);
   for (const p of r.problems) out(`  - ${p}`);
   process.exitCode = 1;
@@ -388,7 +402,7 @@ function statusJson(s) {
   const checks = Object.fromEntries([...s.states].map(([id, v]) => [id, v.label]));
   const notVerified = {};
   for (const v of s.states.values()) if (v.state === "not-verified") notVerified[v.reason] = (notVerified[v.reason] ?? 0) + 1;
-  const o = { runId: s.run.runId, pillars: s.run.pillars, stage: s.run.stage ?? null, stagesSkipped: s.run.stagesSkipped ?? [], fixtures: s.run.fixtures !== false, engineVersion: ENGINE_VERSION, catalogVersion: s.catalog.version, mcpUsed: false, humanReviewed: false, checks, notVerified, findings: null, confidence: null, severity: null, severityNote: "assessment.json does not exist yet", reportRendered: existsSync(join(s.runDir, "report", "report.md")) };
+  const o = { runId: s.run.runId, pillars: s.run.pillars, collectedPillars: collectedPillars(s.catalog, s.manifest), stage: s.run.stage ?? null, stagesSkipped: s.run.stagesSkipped ?? [], fixtures: s.run.fixtures !== false, engineVersion: ENGINE_VERSION, catalogVersion: s.catalog.version, mcpUsed: false, humanReviewed: false, checks, notVerified, findings: null, confidence: null, severity: null, severityNote: "assessment.json does not exist yet", reportRendered: existsSync(join(s.runDir, "report", "report.md")) };
   const apath = join(s.runDir, "assessment.json");
   if (!existsSync(apath)) return o;
   let buf;
@@ -450,7 +464,49 @@ function cmdQuestionnaire(args) {
   if (!s) return;
   const qn = buildQuestionnaire({ catalog: s.catalog, manifest: s.manifest, pillars: s.run.pillars });
   writeJsonFile(join(s.runDir, "questionnaire.json"), qn);
-  out(`questionnaire.json: ${qn.items.length} item(s). Answers go in questionnaire.answers.json as {"answers":[{"id":"Q-...","answer":"yes|partial|no|unknown|not-applicable","note":""}]}. The model must not infer an answer.`);
+  const pending = qn.items.filter(item => !s.answers?.has(item.id));
+  const total = qn.items.length;
+  const action = pending.length ? "ask_user" : "complete";
+  if (args.json) {
+    out(JSON.stringify({ runId: s.run.runId, action, total, remaining: pending.length, allowedAnswers: qn.allowedAnswers, pending }, null, 2));
+    return;
+  }
+  out(`questionnaire.json: ${pending.length} of ${total} pending.`);
+  if (pending.length) {
+    out(`${pending[0].id} | ${pending[0].text.en}`);
+    out(`Ask the user in the session and wait for their reply (${qn.allowedAnswers.join(", ")}). Never infer an answer.`);
+  }
+}
+
+// Main session only. Never infer ratings, answers or approval from a collector result.
+function cmdPrepareAssessment(args) {
+  const s = statusOf(args, { cmd: "prepare-assessment", outputs: [] });
+  if (!s) return;
+  const { runDir, catalog, manifest, run, answers } = s;
+  const read = name => JSON.parse(readRegular(join(runDir, name)).toString("utf8"));
+  const file = join(runDir, "assessment.json");
+  const snapshot = readRegular(file);
+  const a = JSON.parse(snapshot.toString("utf8"));
+  if (read(".state/run.json").current !== "investigate" || !a.meta?.revision || read("inventory.json").revision !== a.meta.revision)
+    throw new Refusal("Expected a completed assessment inventory at the investigate step.");
+  if (![a.evidence, a.findings, a.actions].every(list => Array.isArray(list) && !list.length) ||
+      a.meta.review || a.verification || a.summary || !Array.isArray(a.scope?.out) || (a.decisions ?? []).length)
+    throw new Refusal("Assessment already contains work. Resume it without overwriting.");
+  const lang = checkLang(a.meta.lang);
+  const map = buildMap({ runDir, catalog, manifest, runId: run.runId, lang });
+  if (JSON.stringify(read("map.json")) !== JSON.stringify(map))
+    throw new Refusal("map.json differs from sealed data. Check the run and map language.");
+  const { cov } = buildCoverage({ catalog, manifest, answers, pillars: run.pillars, runId: run.runId, lang });
+  if (cov.notVerified.some(item => item.reason === "needs-questionnaire"))
+    throw new Refusal("QUESTIONNAIRE_INPUT_REQUIRED: ask the user in the main session before preparing the assessment.");
+  const used = new Set(map.findings.flatMap(f => f.evidence));
+  a.evidence = map.evidence.filter(e => used.has(e.id));
+  a.findings = map.findings;
+  a.scope.out = [...new Set([...a.scope.out, ...cov.scopeOut])];
+  a.decisions = cov.decisions.map(text => ({ text }));
+  if (!readRegular(file).equals(snapshot)) throw new Refusal("Assessment changed during preparation.");
+  writeJsonFile(file, a);
+  out(`Draft saved: ${a.findings.length} candidates, ${a.evidence.length} cited evidence entries. Complete ratings by pillar before verify. No classification or approval was performed.`);
 }
 
 function cmdMap(args) {
@@ -464,20 +520,43 @@ function cmdMap(args) {
   out(`map.json: ${m.findings.length} finding stub(s), ${m.evidence.length} evidence entr${m.evidence.length === 1 ? "y" : "ies"}. Merge them into assessment.json, then run assess.mjs verify.`);
 }
 
+async function cmdInternalDiagram(args) {
+  const { id, runDir } = runPaths(args);
+  const run = loadRun(runDir);
+  const lang = checkLang(args.lang ?? "pt-BR");
+  const mode = args.mode ?? "dependencies";
+  if (!TOPO_MODES.includes(mode)) throw new UsageError("Invalid diagram mode");
+  if (run.redact !== "strict") throw new Refusal("Use topology directly for a default run.");
+  const catalog = loadCatalog();
+  if (!sealCheck({ runDir, catalog }).ok) throw new Refusal("Internal export refused: seal-check failed.");
+  const target = join(stateBase(), id, mode + ".internal.drawio");
+  const { internalDiagram, untouched } = await import("./lib/internal-diagram.mjs");
+  if (existsSync(target) && !untouched(readRegular(target).toString("utf8"))) throw new Refusal("Move the edited internal diagram before rebuilding.");
+  const topology = buildTopology({ runDir, run, catalog, lang, mode });
+  let result;
+  try {
+    result = internalDiagram(topology, JSON.parse(readRegular(aliasFile(id)).toString("utf8")), lang);
+  } catch {
+    throw new Refusal("Internal export failed. Check the local alias map and diagram validation. No names were printed.");
+  }
+  writeFileAtomic(target, result.xml, 0o600);
+  out(`Internal use only. ${result.count} named nodes. File: ${target}`);
+}
+
 function cmdTopology(args) {
   const { runDir } = runPaths(args);
   const mode = args.mode ?? "findings";
   if (!TOPO_MODES.includes(mode)) throw new UsageError(`--mode is one of ${TOPO_MODES.join(", ")} (got ${JSON.stringify(mode)})`);
   const outName = TOPO_FILES[mode];
   const file = join(runDir, outName);
-  rmSync(file, { force: true }); // before anything is validated: a stale file is never left behind by a refusal
+  removeEntry(file, { force: true }); // before anything is validated: a stale file is never left behind by a refusal
   const run = loadRun(runDir);
   const lang = checkLang(args.lang);
   if (args.title !== undefined && (args.title.length > 60 || /[\r\n\u0000-\u001f]/.test(args.title))) throw new UsageError("--title is one line of at most 60 characters");
   const levels = args.levels === undefined ? LEVEL_NAMES : args.levels.split(",").map((x) => x.trim());
   const badLevel = levels.filter((x) => !LEVEL_NAMES.includes(x));
   if (badLevel.length || !levels.length) throw new UsageError(`--levels takes ${LEVEL_NAMES.join(", ")} (L3 needs a grouping attribute that the collected data does not carry); got ${badLevel.join(", ") || "nothing"}`);
-  rmSync(file, { force: true }); // a topology of data that is not trusted is never left behind
+  removeEntry(file, { force: true }); // a topology of data that is not trusted is never left behind
   if (!existsSync(join(runDir, "collected", "manifest.json"))) throw new Refusal("no collected/manifest.json: run collect first. Nothing was written.");
   const catalog = loadCatalog();
   step(args, `topology: verifying seal and building ${mode} topology...`);
@@ -584,7 +663,7 @@ async function main() {
     const m = argv.indexOf("--mode");
     const mode = m > 0 ? argv[m + 1] : "findings";
     const targets = Object.hasOwn(TOPO_FILES, mode) ? [TOPO_FILES[mode]] : Object.values(TOPO_FILES);
-    if (i > 0 && argv[i + 1]) { try { const dir = join(process.cwd(), "waf-review", checkRunId(argv[i + 1], "--run")); for (const f of targets) rmSync(join(dir, f), { force: true }); } catch { /* the run id is refused below */ } }
+    if (i > 0 && argv[i + 1]) { try { const dir = runPaths({ run: argv[i + 1] }).runDir; for (const f of targets) removeEntry(join(dir, f), { force: true }); } catch { /* the run id is refused below */ } }
   }
   const args = parse(argv);
   if (cmd === "plan") return cmdPlan(args);
@@ -594,7 +673,9 @@ async function main() {
   if (cmd === "coverage") return cmdCoverage(args);
   if (cmd === "questionnaire") return cmdQuestionnaire(args);
   if (cmd === "map") return cmdMap(args);
+  if (cmd === "prepare-assessment") return cmdPrepareAssessment(args);
   if (cmd === "consent") return cmdConsent(args);
+  if (cmd === "internal-diagram") return cmdInternalDiagram(args);
   if (cmd === "topology") return cmdTopology(args);
   if (cmd === "cap-check") return cmdCapCheck(args);
   if (cmd === "render") return cmdRender(args);

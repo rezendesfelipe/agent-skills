@@ -5,8 +5,8 @@ import { existsSync, lstatSync, readdirSync, realpathSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { PILLARS, inventoryQuerySha, querySha } from "./catalog.mjs";
 import { readConsent } from "./consent.mjs";
-import { summaryTexts } from "./reports.mjs";
-import { readRegular, runSha, sha256, stableStringify } from "./util.mjs";
+import { buildCoverage, coverageMarkdown, readAnswers, summaryTexts } from "./reports.mjs";
+import { assertNotLink, readRegular, runSha, sha256, stableStringify } from "./util.mjs";
 
 export const PART_FILE = /^[A-Z]{2}-[A-Z]{1,5}-\d{3}\.\d{3}\.jsonl$/;
 const real = (p) => (realpathSync.native ?? realpathSync)(p);
@@ -17,26 +17,36 @@ const SCOPE_FIELDS = ["kind", "managementGroup", "subscriptions", "visible", "ex
 const pick = (o) => Object.fromEntries(SCOPE_FIELDS.map((k) => [k, o?.[k]]));
 
 /**
- * @param {{runDir: string, catalog: object, requireAssessment?: boolean, assessmentText?: string|Buffer}} o
+ * @param {{runDir: string, catalog: object, requireAssessment?: boolean, assessmentText?: string|Buffer, regeneratingCoverage?: boolean}} o
  *   requireAssessment: a missing assessment.json is a failure (the render wrapper sets it); assessmentText: the snapshot the caller gates,
  *   used instead of re-reading the file (so the gate and the renderer see the same bytes).
  * @returns {{ok: boolean, problems: string[], notes: string[]}}
  */
-export function sealCheck({ runDir, catalog, requireAssessment = false, assessmentText }) {
+export function sealCheck({ runDir, catalog, requireAssessment = false, assessmentText, regeneratingCoverage = false }) {
   const problems = [];
   const notes = [];
   const collected = join(runDir, "collected");
-  for (const d of [runDir, collected]) { try { if (lstatSync(d).isSymbolicLink()) return { ok: false, problems: [`${d} is a symbolic link: nothing is read through one`], notes }; } catch { /* a missing folder is reported below */ } }
+  try { assertNotLink(collected); }
+  catch (e) { return { ok: false, problems: [e.message], notes }; }
   const mpath = join(collected, "manifest.json");
   let manifest = null;
   if (!existsSync(mpath)) problems.push("collected/manifest.json is missing: nothing is sealed");
   else {
-    try { manifest = JSON.parse(readRegular(mpath).toString("utf8")); } catch (e) { problems.push(e.code === "ELOOP" || e.code === "ENOTREG" ? "manifest.json must be a regular file" : `collected/manifest.json is not valid JSON (${e.message})`); }
+    try {
+      manifest = JSON.parse(readRegular(mpath).toString("utf8"));
+      if (!manifest || typeof manifest !== "object" || Array.isArray(manifest)) problems.push("manifest.json must contain an object");
+    } catch (e) { problems.push(e.code === "ELOOP" || e.code === "ENOTREG" ? "manifest.json must be a regular file" : `collected/manifest.json is not valid JSON (${e.message})`); }
   }
   let run = null;
-  try { run = JSON.parse(readRegular(join(runDir, "run.json")).toString("utf8")); } catch { problems.push("run.json is missing or not valid JSON: the scope of the run is not sealed"); }
+  try {
+    run = JSON.parse(readRegular(join(runDir, "run.json")).toString("utf8"));
+    if (!run || typeof run !== "object" || Array.isArray(run)) problems.push("run.json must contain an object");
+  } catch { problems.push("run.json is missing or not valid JSON: the scope of the run is not sealed"); }
 
   if (manifest) {
+    for (const [key, hash] of Object.entries(catalog.files)) {
+      if (manifest.catalog?.files?.[key] !== hash || run?.catalog?.files?.[key] !== hash) problems.push(`catalog ${key} differs from the shipped files`);
+    }
     if (manifest.catalog?.sha256 !== catalog.sha256) problems.push(`catalog hash differs: the manifest says ${String(manifest.catalog?.sha256).slice(0, 12)}, the shipped catalog is ${catalog.sha256.slice(0, 12)}`);
     if (run) {
       if (manifest.run?.sha256 !== runSha(run)) problems.push("run.json differs from the one sealed in the manifest (it was edited after collect, or the manifest has no run hash): the scope, pillars, redaction and budget of the run are not trusted");
@@ -89,6 +99,7 @@ export function sealCheck({ runDir, catalog, requireAssessment = false, assessme
     }
   }
   if (manifest) problems.push(...summaryProblems({ runDir, catalog, manifest }));
+  if (!regeneratingCoverage && !problems.length) problems.push(...coverageProblems({ runDir, catalog, manifest, run }));
   // the assessed root: the model writes scope.root in assessment.json, so it is compared by real path
   const apath = join(runDir, "assessment.json");
   if (assessmentText === undefined && !existsSync(apath) && requireAssessment) problems.push("assessment.json does not exist: render and the final seal need the assessment the model wrote");
@@ -118,7 +129,7 @@ function partProblems({ collected, id, e, listed }) {
     listed.add(p.name);
     const f = join(collected, p.name);
     let buf;
-    try { buf = readRegular(f); } catch (x) { problems.push(x.code === "ENOENT" ? `${p.name}: sealed part is missing` : `${p.name}: a sealed part must be a regular file, not a symbolic link or a folder`); continue; }
+    try { buf = readRegular(f); } catch (x) { problems.push(x.code === "ENOENT" ? `${p.name}: sealed part is missing` : `${p.name}: a sealed part must be a regular file, not a symbolic link, hard link or folder`); continue; }
     if (sha256(buf) !== p.sha256) problems.push(`${p.name}: hash differs from the manifest (the part was edited after collection)`);
     else if (buf.toString("utf8").split("\n").length - 1 !== p.lines) problems.push(`${p.name}: line count differs from the manifest`);
   }
@@ -160,6 +171,7 @@ function consentBinding({ runDir, run, manifest }) {
   const hasFile = existsSync(join(runDir, "consent.json"));
   if (manifest.fixtures !== run.fixtures) p.push(`the manifest says fixtures=${manifest.fixtures} and run.json says fixtures=${run.fixtures}`);
   if (run.fixtures === true) {
+    p.push(...runPlanProblems(run));
     if (hasFile) p.push("this is a fixtures run but the folder holds a consent.json: fixtures and production never mix");
     if (manifest.consent) p.push("this is a fixtures run but the manifest records a consent");
     if ((manifest.stagesSkipped ?? []).length || (run.stagesSkipped ?? []).length) p.push("a fixtures run has no skipped stages");
@@ -172,15 +184,27 @@ function consentBinding({ runDir, run, manifest }) {
   return p;
 }
 
+export function runPlanProblems(run) {
+  const p = [];
+  if (run.schema !== "waf-run/1") p.push("run.json schema must be waf-run/1");
+  const ids = run.pillars;
+  if (!Array.isArray(ids) || !ids.length || ids.some((id) => !PILLARS.includes(id)) || new Set(ids).size !== ids.length) {
+    p.push("run.json pillars must be a non-empty list of distinct catalog pillars");
+  }
+  return p;
+}
+
 /**
  * run.json against consent.json: the consent is valid and is the one sealed in run.json, and the scope, stage, redaction, budget and skipped
  * stages of run.json are the consent's. collect and reverify call this BEFORE any query, so an edited run.json never reaches Azure.
  * @param {{run: object, rc: {consent: object|null, sha256: string|null, problems: string[]}}} o
  */
 export function runConsentProblems({ run, rc }) {
-  const p = [];
+  const p = runPlanProblems(run);
   for (const m of rc.problems) p.push(`consent.json: ${m}`);
   if (!rc.consent) return p;
+  if (run.consent?.textSha256 !== rc.consent.textSha256) p.push("run.json consent.textSha256 differs from the consent text hash");
+  if (run.consent?.stage !== rc.consent.stage) p.push("run.json consent.stage differs from the consent stage");
   if (run.consent?.sha256 !== rc.sha256) p.push("consent.json differs from the one sealed in run.json (it was edited after plan, or run.json has no consent hash)");
   if (stableStringify(pick(run.scope)) !== stableStringify(pick(rc.consent.scope))) p.push("run.json scope differs from the scope of consent.json: the scope must come from the consent");
   if (run.stage !== rc.consent.stage) p.push(`run.json stage ${JSON.stringify(run.stage)} differs from the consent's ${JSON.stringify(rc.consent.stage)}`);
@@ -209,4 +233,29 @@ function summaryProblems({ runDir, catalog, manifest }) {
     } catch (e) { p.push(`summary/${pillar}.md cannot be regenerated from the sealed data (${e.message})`); }
   }
   return p;
+}
+
+// Coverage is optional until generated. Compare both outputs against the same
+// snapshot without changing the read-only collection or trusting reported counts.
+function coverageProblems({ runDir, catalog, manifest, run }) {
+  const json = join(runDir, "coverage.json");
+  const md = join(runDir, "coverage.md");
+  try {
+    const files = [json, md].map((path) => lstatSync(path, { throwIfNoEntry: false }));
+    if (!files.some(Boolean)) return [];
+    if (!files[0]?.isFile()) return ["coverage.json is missing or not a regular file"];
+    if (!files[1]?.isFile()) return ["coverage.md is missing or not a regular file"];
+    const bytes = readRegular(json);
+    const lang = JSON.parse(bytes.toString("utf8"))?.lang;
+    if (lang !== "en" && lang !== "pt-BR") return ["coverage.json has an invalid language"];
+    const { answers, error } = readAnswers(runDir, catalog);
+    if (error) return [error];
+    const { cov } = buildCoverage({ catalog, manifest, answers, pillars: run.pillars, runId: run.runId, lang });
+    const problems = [];
+    if (!bytes.equals(Buffer.from(`${JSON.stringify(cov, null, 2)}\n`))) problems.push("coverage.json differs from regenerated coverage");
+    if (!readRegular(md).equals(Buffer.from(coverageMarkdown(cov, lang)))) problems.push("coverage.md differs from regenerated coverage");
+    return problems;
+  } catch (e) {
+    return [`cannot verify coverage.json and coverage.md (${e.message})`];
+  }
 }
