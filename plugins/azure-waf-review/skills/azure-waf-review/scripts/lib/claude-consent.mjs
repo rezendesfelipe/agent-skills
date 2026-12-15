@@ -1,6 +1,6 @@
 // Local, opt-in Claude Code form adapter. The model can request a dialog,
 // but neither the scope nor any answer comes from tool arguments.
-import { runConsent, screenSafe, parseExpectedSubs } from "./consent.mjs";
+import { PHRASES, runConsent, screenSafe, parseExpectedSubs } from "./consent.mjs";
 import { isolatedProfileProblem } from "./platform.mjs";
 import { checkRunId, GUID_RE } from "./util.mjs";
 
@@ -27,10 +27,10 @@ function selected(accounts, tenant, terms) {
 const field = (title) => ({ type: "string", title });
 export async function consentDialog(ctx, form) {
   if (ctx.platform !== "linux" || isolatedProfileProblem({ env: ctx.env, platform: ctx.platform })) throw new Error("profile");
-  const { runId, stage, filter } = await form(
+  const { runId: inputId, stage, filter } = await form(
     "Auditoria Azure em modo estrito. Buscar assinaturas pelo nome no tenant ativo do perfil isolado? Use prod se houver produção. Não digite credenciais.",
-    { runId: field("Identificador da execução"), stage: { ...field("Etapa"), enum: ["nonprod", "prod"] }, filter: field("Partes do nome da assinatura (OU, separe por vírgulas)") });
-  checkRunId(runId, "runId");
+    { runId: field("ID da execução (salvo em minúsculas)"), stage: { ...field("Etapa"), enum: ["nonprod", "prod"] }, filter: field("Partes do nome da assinatura (OU, separe por vírgulas)") });
+  const runId = checkRunId(inputId, "runId").toLowerCase();
   if (!["nonprod", "prod"].includes(stage) || typeof filter !== "string" || !filter.trim() || filter.length > 100) throw new Error("scope");
   const terms = [...new Set(filter.split(",").map(term => term.trim().toLowerCase()))];
   if (terms.includes("")) throw new Error("scope");
@@ -43,7 +43,7 @@ export async function consentDialog(ctx, form) {
   const { subscriptions, other } = selected(list.body, tenant, terms);
   const count = subscriptions.split(",").length;
   const { expected } = await form(
-    `Tenant ativo …${tenant.slice(-4)}. Filtro (OU) "${screenSafe(terms.join(","))}". Encontradas ${count} assinaturas neste tenant. Outros tenants com correspondências no perfil: ${other}. Eles NÃO serão incluídos. Faça uma execução separada para cada tenant. Confira a quantidade no inventário da empresa antes de prosseguir.`,
+    `Execução ${runId}. Tenant ativo …${tenant.slice(-4)}. Filtro (OU) "${screenSafe(terms.join(","))}". Encontradas ${count} assinaturas neste tenant. Outros tenants com correspondências no perfil: ${other}. Eles NÃO serão incluídos. Faça uma execução separada para cada tenant. Confira a quantidade no inventário da empresa antes de prosseguir.`,
     { expected: field("Quantidade esperada neste tenant") });
   if (parseExpectedSubs(expected) !== count) throw new Error("count");
 
@@ -59,8 +59,12 @@ export async function consentDialog(ctx, form) {
   let preview = "";
   const io = {
     print(message) { preview = message; },
-    async ask(question) {
-      const { answer } = await form(preview ? preview + "\n\n" + question : question, { answer: field("Digite a confirmação exata ou cancele") });
+    async ask(question, phrase) {
+      const guidance = phrase === PHRASES.groups
+        ? "Confira pessoalmente os vínculos com grupos e as permissões herdadas da identidade. O consentimento não verifica essas atribuições. Se ainda não conferiu, cancele."
+        : "Se não concordar, cancele.";
+      const message = [preview, question, guidance].filter(Boolean).join("\n\n");
+      const { answer } = await form(message, { answer: field(`Digite exatamente: ${phrase}`) });
       preview = "";
       if (typeof answer !== "string") throw new Error("cancelled");
       return answer;

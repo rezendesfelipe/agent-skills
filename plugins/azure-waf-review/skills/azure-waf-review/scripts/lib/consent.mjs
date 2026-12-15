@@ -320,10 +320,12 @@ async function readGraph(transport, checkId, query, scopeFields) {
 export async function runConsent({ args, transport, io, cwd, env = process.env, platform = process.platform, wsl = false, azPath, now = () => new Date().toISOString(), cwdReal = null }) {
   let a;
   try { a = parseConsentArgs(args); } catch (e) { if (e instanceof UsageError) return refuse(2, "usage", e.message); throw e; }
-  const runId = args.runId;
+  const runId = args.runId.toLowerCase();
   const base = join(cwd, "waf-review");
   const runDir = join(base, runId);
   for (const d of [base, runDir]) { try { if (lstatSync(d).isSymbolicLink()) return refuse(1, "symlink", `${d} is a symbolic link: nothing is written through one`); } catch { /* absent */ } }
+  if (existsSync(base) && readdirSync(base).some(name => name !== runId && name.toLowerCase() === runId))
+    return refuse(1, "exists", "A run with this ID already exists under different capitalization. Choose a new run ID.");
   if (existsSync(join(runDir, "consent.json")) || existsSync(join(runDir, "run.json"))) return refuse(1, "exists", `${runDir} already has a consent.json or run.json; consent never overwrites. Choose another --run-id.`);
 
   // the platform, before any read
@@ -429,7 +431,7 @@ export async function runConsent({ args, transport, io, cwd, env = process.env, 
 
   // typed confirmations, in a fixed order; any other word ends the consent and nothing is written
   const accepted = { groupBlind: false, outputFolder: false, identityUnverifiable: false, unclassifiedRoles: false, retention: false, acceptance: false };
-  const typed = async (phrase, question) => lineOf(await io.ask(`${question}\nType exactly: ${phrase}\n> `)) === phrase;
+  const typed = async (phrase, question) => lineOf(await io.ask(`${question}\nType exactly: ${phrase}\n> `, phrase)) === phrase;
   const abort = (what, reason = "aborted") => refuse(1, reason, `${what}: the typed answer was not exact. Nothing was written.`);
   if (!(await typed(PHRASES.groups, "Role assignments that reach this identity through a group or by inheritance are NOT seen by this consent. Did you check the identity's group memberships and inherited assignments yourself?"))) return abort("group and inherited roles", "groups-not-seen");
   accepted.groupBlind = true;
@@ -450,7 +452,7 @@ export async function runConsent({ args, transport, io, cwd, env = process.env, 
       previousStage = { reviewed: false, run: null, skipped: true, stagesSkipped: missing };
     }
   }
-  if (lineOf(await io.ask("Write the consent and allow the review to read this scope? Type yes to confirm.\n> ")) !== PHRASES.yes) return abort("consent");
+  if (lineOf(await io.ask("Write the consent and allow the review to read this scope? Type yes to confirm.\n> ", PHRASES.yes)) !== PHRASES.yes) return abort("consent");
 
   const consent = { ...fields, acks: { ...accepted, previousStage } };
   consent.storedText = storedTextOf(consent);

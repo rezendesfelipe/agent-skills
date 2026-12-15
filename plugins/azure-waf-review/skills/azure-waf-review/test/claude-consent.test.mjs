@@ -106,16 +106,30 @@ test("MCP stdio accepts only interactive form replies and produces a plannable s
     assert.doesNotMatch(result.content[0].text, /PRIVATE/);
   }
   assert.equal(az.log().length, 0);
+  request(14, {});
+  for (const content of [{ runId: "R1", filter: "sub-", stage: "nonprod" }, { expected: "2" }, { answer: "R1" }]) {
+    const prompt = await receive();
+    send({ id: prompt.id, result: { action: "accept", content } });
+  }
+  const denied = await receive();
+  assert.ok(denied.result.isError);
+  assert.match(denied.result.content[0].text, /groups-not-seen.*permissões.*leitura/);
+  assert.ok(!existsSync(join(cwd, "waf-review", "r1", "consent.json")));
   request(4, {});
-  for (const content of [{ runId: "r1", filter: "sub-", stage: "nonprod" }, { expected: "2" }, { answer: PHRASES.groups }, { answer: PHRASES.unverifiable }, { answer: "yes" }]) {
+  for (const content of [{ runId: "R1", filter: "sub-", stage: "nonprod" }, { expected: "2" }, { answer: PHRASES.groups }, { answer: PHRASES.unverifiable }, { answer: "yes" }]) {
     const req = await receive();
     assert.equal(req.method, "elicitation/create", JSON.stringify(req));
+    if (content.expected) assert.match(req.params.message, /Execução r1/);
+    if (content.answer === PHRASES.groups) {
+      assert.match(req.params.message, /permissões herdadas/);
+      assert.ok(req.params.requestedSchema.properties.answer.title.endsWith(PHRASES.groups));
+    }
     send({ id: req.id, result: { action: "accept", content } });
   }
   const result = await receive();
   assert.equal(result.id, 4);
   assert.ok(!result.result.isError, result.result.content[0].text);
   assert.deepEqual(JSON.parse(result.result.content[0].text), { runId: "r1", stage: "nonprod", count: 2, otherTenants: 0, redact: "strict" });
-  const plan = run(["plan", "--run-id", "r1"], { env, cwd });
+  const plan = run(["plan", "--run-id", "R1"], { env, cwd });
   assert.equal(plan.code, 0, plan.out);
 });

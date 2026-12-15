@@ -126,11 +126,15 @@ const stateBase = () => (process.platform === "win32" ? join(process.env.LOCALAP
 const aliasFile = (runId) => join(stateBase(), runId, "aliases.json");
 
 function runPaths(args, { create = false } = {}) {
-  const id = create ? args["run-id"] ?? `run-${new Date().toISOString().replace(/[-:]/g, "").replace(/\..*/, "Z").replace("T", "-")}` : args.run;
+  let id = create ? args["run-id"] ?? `run-${new Date().toISOString().replace(/[-:]/g, "").replace(/\..*/, "Z").replace("T", "-")}` : args.run;
   checkRunId(id, create ? "--run-id" : "--run");
   const base = join(process.cwd(), "waf-review");
-  if (create && existsSync(base) && readdirSync(base).some((e) => e.toLowerCase() === id.toLowerCase() && e !== id))
-    throw new UsageError(`a run folder that differs from ${JSON.stringify(id)} only in letter case already exists; a case-insensitive disk would treat them as one`);
+  if (existsSync(base)) {
+    const matches = readdirSync(base).filter(name => name.toLowerCase() === id.toLowerCase());
+    if (matches.length > 1 || (create && args.fixtures && matches.length && matches[0] !== id))
+      throw new UsageError("Run folder conflict: IDs differ only in letter case");
+    if (matches.length && existsSync(join(base, matches[0], "consent.json"))) id = matches[0];
+  }
   return { id, base, runDir: join(base, id) };
 }
 
@@ -199,7 +203,7 @@ async function cmdPlan(args) {
   const production = !args.fixtures;
   if (production && args.redact !== undefined) throw new UsageError("--redact comes from consent.json: the agent cannot set it (it is accepted only with --fixtures, for tests)");
   if (production && !(args["run-id"] ?? args.run)) throw new UsageError("--run-id <id> is required: the id the user used for consent");
-  if (args["run-id"] && args.run && args["run-id"] !== args.run) throw new UsageError("--run-id and --run name different runs");
+  if (args["run-id"] && args.run && args["run-id"].toLowerCase() !== args.run.toLowerCase()) throw new UsageError("--run-id and --run name different runs");
   const ids = { ...args, "run-id": args["run-id"] ?? args.run };
   const { id, base, runDir } = runPaths(ids, { create: true });
   const hasConsent = existsSync(join(runDir, "consent.json"));
@@ -624,7 +628,7 @@ async function main() {
     const m = argv.indexOf("--mode");
     const mode = m > 0 ? argv[m + 1] : "findings";
     const targets = Object.hasOwn(TOPO_FILES, mode) ? [TOPO_FILES[mode]] : Object.values(TOPO_FILES);
-    if (i > 0 && argv[i + 1]) { try { const dir = join(process.cwd(), "waf-review", checkRunId(argv[i + 1], "--run")); for (const f of targets) removeEntry(join(dir, f), { force: true }); } catch { /* the run id is refused below */ } }
+    if (i > 0 && argv[i + 1]) { try { const dir = runPaths({ run: argv[i + 1] }).runDir; for (const f of targets) removeEntry(join(dir, f), { force: true }); } catch { /* the run id is refused below */ } }
   }
   const args = parse(argv);
   if (cmd === "plan") return cmdPlan(args);

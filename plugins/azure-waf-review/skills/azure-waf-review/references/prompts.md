@@ -20,11 +20,11 @@ Onde não colar: chaves de conta de armazenamento, strings de conexão, tokens S
 ### `waf-first-review`: a first read-only review with consent and a stop before collecting
 
 ```text en
-Use the azure-waf-review skill to run a Well-Architected review of my Azure tenant, read-only. I have already run consent myself (run id <id>) in my own terminal. Show me the subscriptions you can see and wait for my yes before you collect. Language of the report: pt-BR. Do not change anything and do not log in.
+Use the azure-waf-review skill to run a Well-Architected review of my Azure tenant, read-only. If consent is missing, open the waf-consent form without arguments and wait for me. Use the returned run ID only after success. Show me the subscriptions you can see and wait for my yes before you collect. Language of the report: pt-BR. Do not change anything and do not log in.
 ```
 
 ```text pt-BR
-Use a skill azure-waf-review para fazer uma revisão Well-Architected do meu tenant Azure, somente leitura. Eu já rodei o consent no meu próprio terminal (id da execução <id>). Mostre as assinaturas que você enxerga e espere o meu sim antes de coletar. Idioma do relatório: pt-BR. Não altere nada e não faça login.
+Use a skill azure-waf-review para fazer uma revisão Well-Architected do meu tenant Azure, somente leitura. Se faltar consentimento, antes de delegar abra o formulário waf-consent sem argumentos e aguarde minhas respostas. Use o ID retornado somente após o sucesso. Mostre as assinaturas que você enxerga e espere o meu sim antes de coletar. Idioma do relatório: pt-BR. Não altere nada e não faça login.
 ```
 
 What you get: the check that `consent.json` exists, the plan of the run (pillars, subscriptions readable versus expected, what is not covered) and a stop. Collection starts only after your yes.
@@ -60,11 +60,11 @@ Real output (command: `node scripts/waf.mjs plan --run-id demo --fixtures test/f
 ```
 
 Tips (en):
-- For in-session consent, ask Claude Code to open the `waf-consent` form before this prompt. Enter `North, South` to match either name fragment in the active tenant. Confirm the unique subscription count.
+- Enter the run ID only in the first form. Check group and inherited permissions before typing the exact confirmation shown. Enter `North, South` to match either name fragment in the active tenant. Confirm the unique subscription count.
 - Say the language of the report and where the run folder should live (inside the Linux filesystem of the audit distro).
 - Two subscriptions readable against three expected is the `scope-incomplete` case: the review says so and never treats the missing one as clean.
 Dicas (pt-BR):
-- Para consentir na sessão, peça ao Claude Code que abra o formulário `waf-consent` antes deste prompt. Use `Norte, Sul` para selecionar nomes com Norte OU Sul no tenant ativo. Confira o total de assinaturas únicas.
+- Digite o ID da execução apenas no primeiro formulário. Confira as permissões de grupos e herdadas antes de digitar a frase exata exibida. Use `Norte, Sul` para selecionar nomes com Norte OU Sul no tenant ativo. Confira o total de assinaturas únicas.
 - Diga o idioma do relatório e onde a pasta da execução deve ficar (dentro do sistema de arquivos Linux da distro de auditoria).
 - Duas assinaturas lidas contra três esperadas é o caso `scope-incomplete`: a revisão avisa e nunca trata a que falta como limpa.
 
@@ -203,11 +203,11 @@ Examples for the person typing, or for the main agent that writes the delegation
 ### `azure-waf-reviewer-first-review`: a first read-only review with a stop before collecting
 
 ```text en
-Use the azure-waf-reviewer subagent to run a Well-Architected review of my Azure tenant, read-only. I already ran consent myself in my own terminal (run id <id>). Show me the subscriptions you can read against the number I expected, and wait for my yes before collecting. Write the report in pt-BR. Do not change anything and do not log in.
+Use the azure-waf-reviewer subagent to run a Well-Architected review of my Azure tenant, read-only. Before delegation, open the waf-consent form without arguments if needed. Wait for success and use the returned run ID. Show me the subscriptions you can read against the number I expected, and wait for my yes before collecting. Write the report in pt-BR. Do not change anything and do not log in.
 ```
 
 ```text pt-BR
-Use o subagente azure-waf-reviewer para fazer uma revisão Well-Architected do meu tenant Azure, somente leitura. Eu já rodei o consent no meu próprio terminal (id da execução <id>). Mostre as assinaturas que você consegue ler contra o número que eu esperava e espere o meu sim antes de coletar. Escreva o relatório em pt-BR. Não altere nada e não faça login.
+Use o subagente azure-waf-reviewer para fazer uma revisão Well-Architected do meu tenant Azure, somente leitura. Se faltar consentimento, antes de delegar abra o formulário waf-consent sem argumentos e aguarde minhas respostas. Use o ID retornado somente após o sucesso. Mostre as assinaturas que você consegue ler contra o número que eu esperava e espere o meu sim antes de coletar. Escreva o relatório em pt-BR. Não altere nada e não faça login.
 ```
 
 What you get: a check that `consent.json` exists, the subscriptions readable against the expected count, and a stop. After your yes it collects pillar by pillar and ends with the fixed-field message (excerpt below), a pt-BR report stamped "not human reviewed", the coverage and a draw.io diagram.

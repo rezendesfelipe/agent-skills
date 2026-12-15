@@ -252,11 +252,11 @@ Use a skill assessment-report para avaliar o repositório em ./client-infra para
 Full list: [`references/prompts.md`](plugins/azure-waf-review/skills/azure-waf-review/references/prompts.md)
 
 ```text en
-Use the azure-waf-review skill to run a Well-Architected review of my Azure tenant, read-only. I have already run consent myself (run id <id>) in my own terminal. Show me the subscriptions you can see and wait for my yes before you collect. Language of the report: pt-BR. Do not change anything and do not log in.
+Use the azure-waf-review skill to run a Well-Architected review of my Azure tenant, read-only. If consent is missing, open the waf-consent form without arguments and wait for me. Use the returned run ID only after success. Show me the subscriptions you can see and wait for my yes before you collect. Language of the report: pt-BR. Do not change anything and do not log in.
 ```
 
 ```text pt-BR
-Use a skill azure-waf-review para fazer uma revisão Well-Architected do meu tenant Azure, somente leitura. Eu já rodei o consent no meu próprio terminal (id da execução <id>). Mostre as assinaturas que você enxerga e espere o meu sim antes de coletar. Idioma do relatório: pt-BR. Não altere nada e não faça login.
+Use a skill azure-waf-review para fazer uma revisão Well-Architected do meu tenant Azure, somente leitura. Se faltar consentimento, antes de delegar abra o formulário waf-consent sem argumentos e aguarde minhas respostas. Use o ID retornado somente após o sucesso. Mostre as assinaturas que você enxerga e espere o meu sim antes de coletar. Idioma do relatório: pt-BR. Não altere nada e não faça login.
 ```
 
 ### architecture-diagram
@@ -288,11 +288,11 @@ Use o subagente stacks-auditor para auditar o repositório da pasta atual. Respo
 The agent has no folder of its own; its examples are in the section "Agent: azure-waf-reviewer" of [`references/prompts.md`](plugins/azure-waf-review/skills/azure-waf-review/references/prompts.md) of the skill `azure-waf-review`, one of the skills it loads.
 
 ```text en
-Use the azure-waf-reviewer subagent to run a Well-Architected review of my Azure tenant, read-only. I already ran consent myself in my own terminal (run id <id>). Show me the subscriptions you can read against the number I expected, and wait for my yes before collecting. Write the report in pt-BR. Do not change anything and do not log in.
+Use the azure-waf-reviewer subagent to run a Well-Architected review of my Azure tenant, read-only. Before delegation, open the waf-consent form without arguments if needed. Wait for success and use the returned run ID. Show me the subscriptions you can read against the number I expected, and wait for my yes before collecting. Write the report in pt-BR. Do not change anything and do not log in.
 ```
 
 ```text pt-BR
-Use o subagente azure-waf-reviewer para fazer uma revisão Well-Architected do meu tenant Azure, somente leitura. Eu já rodei o consent no meu próprio terminal (id da execução <id>). Mostre as assinaturas que você consegue ler contra o número que eu esperava e espere o meu sim antes de coletar. Escreva o relatório em pt-BR. Não altere nada e não faça login.
+Use o subagente azure-waf-reviewer para fazer uma revisão Well-Architected do meu tenant Azure, somente leitura. Se faltar consentimento, antes de delegar abra o formulário waf-consent sem argumentos e aguarde minhas respostas. Use o ID retornado somente após o sucesso. Mostre as assinaturas que você consegue ler contra o número que eu esperava e espere o meu sim antes de coletar. Escreva o relatório em pt-BR. Não altere nada e não faça login.
 ```
 
 ## Layout
