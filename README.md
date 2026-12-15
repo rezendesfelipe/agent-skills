@@ -5,7 +5,7 @@
 
 A public collection of [Agent Skills](https://docs.claude.com/en/docs/claude-code/skills) and custom agents (subagents) for Claude Code and other tools that read `SKILL.md` files or subagent files. Every skill and agent here is designed spec-first with [OpenSpec](https://github.com/Fission-AI/OpenSpec).
 
-[Azure review guide](#azure-waf-review-the-plugin-and-its-agent) · [Português — da coleta ao relatório](docs/blog/pt-br/2026-12-15/azure-well-architected-skills-e-agentes.mdx) · [Release notes](CHANGELOG.md)
+[Azure review guide](#azure-waf-review-the-plugin-and-its-agent) · [Release notes](CHANGELOG.md)
 
 ## Install
 
