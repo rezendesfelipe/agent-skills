@@ -1,7 +1,7 @@
 {
   "name": "assessment-report-engine",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Engine for the assessment-report skill: schema, evidence verifier, classification, roadmap checks and rendering for docs-generator. No runtime dependencies.",
   "type": "module",
   "engines": {

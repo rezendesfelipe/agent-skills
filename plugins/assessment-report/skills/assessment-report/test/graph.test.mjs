@@ -39,12 +39,16 @@ test("init needs --model, accepts unknown, and refuses to overwrite", () => {
 test("init leaves unknown values as placeholders and lists them; it never uses the machine's user", () => {
   const repo = repoCopy();
   const out = join(tmp(), "out");
-  const r = run(["init", "--out", out, "--root", repo, "--model", "m"]);
+  // A real username such as "agent" can also be a legitimate schema value.
+  const username = "fixture-machine-user-771";
+  const r = run(["init", "--out", out, "--root", repo, "--model", "m"], {
+    env: { USER: username, USERNAME: username, LOGNAME: username },
+  });
   assert.equal(r.code, 0, r.out);
   const a = readJson(join(out, "assessment.json"));
   for (const k of ["title", "client", "author", "version", "date"]) assert.match(a.meta[k], /^\[REPLACE: /);
   assert.match(r.out, /Placeholders to replace before check: title, client, author, version, date/);
-  assert.ok(!JSON.stringify(a).includes(process.env.USER ?? "\u0000none"), "no machine user name");
+  assert.ok(!JSON.stringify(a).includes(username), "no machine user name");
 });
 
 test("--out inside .git or equal to the assessed folder is a usage error and writes nothing", () => {
