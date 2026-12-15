@@ -155,7 +155,7 @@ test("the agent is installed by the CLI with its skills, the plugin ships no .mc
   const mk = JSON.parse(read(join(ROOT, ".claude-plugin", "marketplace.json")));
   assert.ok(mk.plugins.some((p) => p.name === "azure-waf-review"));
   const pkg = JSON.parse(read(join(ROOT, "package.json")));
-  assert.equal(pkg.version, "0.6.0", "the npm package version is untouched");
+  assert.equal(pkg.version, "0.7.0", "npm release version");
 });
 
 test("hooks/hooks.json: exec form (command plus args), onFailure block, one entry per matcher of the spec, the guard of this plugin, wrapped in the hooks key", () => {
