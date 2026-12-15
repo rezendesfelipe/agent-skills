@@ -44,7 +44,7 @@ function form(message, properties) {
   });
 }
 const formErrors = new Map([
-  ["groups-not-seen", "A frase sobre permissões de grupos e herdadas não coincidiu. Já houve consultas de leitura ao Azure. Confira as permissões antes de repetir. Digite a frase exibida, não o ID da execução."],
+  ["groups-not-seen", "A conferência das permissões de grupos e herdadas não foi confirmada. Já houve consultas de leitura ao Azure. O consentimento não foi gravado."],
   ["exists", "ID já utilizado. Use um novo ID. Alterar maiúsculas e minúsculas não cria uma nova execução."],
   ["form-timeout", "O formulário expirou após 3 minutos."],
   ["client-cancelled", "O cliente interrompeu a solicitação."],

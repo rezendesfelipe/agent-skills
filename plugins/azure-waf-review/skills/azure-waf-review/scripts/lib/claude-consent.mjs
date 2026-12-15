@@ -60,10 +60,21 @@ export async function consentDialog(ctx, form) {
   const io = {
     print(message) { preview = message; },
     async ask(question, phrase) {
-      const guidance = phrase === PHRASES.groups
-        ? "Confira pessoalmente os vínculos com grupos e as permissões herdadas da identidade. O consentimento não verifica essas atribuições. Se ainda não conferiu, cancele."
-        : "Se não concordar, cancele.";
-      const message = [preview, question, guidance].filter(Boolean).join("\n\n");
+      if (phrase === PHRASES.groups) {
+        const confirmed = "Sim, conferi pessoalmente";
+        const message = [
+          "O consentimento não verifica permissões de grupos ou herdadas. Confira os vínculos e as atribuições antes de confirmar.",
+          preview,
+        ].filter(Boolean).join("\n\n");
+        const { answer } = await form(message, {
+          answer: { ...field("Conferiu grupos e permissões herdadas?"), enum: ["Não, interromper", confirmed] },
+        });
+        preview = "";
+        if (typeof answer !== "string") throw new Error("cancelled");
+        if (answer !== confirmed) throw new Error("groups-not-seen");
+        return PHRASES.groups;
+      }
+      const message = [preview, question, "Se não concordar, cancele."].filter(Boolean).join("\n\n");
       const { answer } = await form(message, { answer: field(`Digite exatamente: ${phrase}`) });
       preview = "";
       if (typeof answer !== "string") throw new Error("cancelled");

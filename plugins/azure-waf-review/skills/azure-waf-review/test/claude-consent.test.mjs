@@ -15,7 +15,7 @@ const accounts = [sub(SUB1, "TEST a"), sub(SUB2, "b-Test"), sub(SUB3, "test c", 
 
 test("Claude forms isolate the active tenant and retain production acknowledgements", async () => {
   const ctx = consentCtx({ transport: consentTransport({ accounts, containers: accounts.slice(0, 2) }) });
-  const queue = [scope, { expected: "2" }, ...[PHRASES.groups, PHRASES.retention, PHRASES.acceptance, PHRASES.skip, PHRASES.yes].map((answer) => ({ answer }))];
+  const queue = [scope, { expected: "2" }, ...["Sim, conferi pessoalmente", PHRASES.retention, PHRASES.acceptance, PHRASES.skip, PHRASES.yes].map((answer) => ({ answer }))];
   const messages = [];
   const result = await consentDialog(ctx, async (message) => { messages.push(message); return queue.shift(); });
   assert.equal(result.otherTenants, 1);
@@ -34,12 +34,21 @@ test("comma-separated terms use OR, count overlapping matches once and exclude o
   const list = [sub(SUB1, "North hub"), sub(SUB2, "South"), sub(SUB3, "North", "Enabled", SUB3)];
   const ctx = consentCtx({ transport: consentTransport({ accounts: list, containers: list.slice(0, 2) }) });
   const queue = [{ ...scope, filter: " NORTH, hub , south, north " }, { expected: "2" },
-    ...[PHRASES.groups, PHRASES.retention, PHRASES.acceptance, PHRASES.skip, PHRASES.yes].map(answer => ({ answer }))];
+    ...["Sim, conferi pessoalmente", PHRASES.retention, PHRASES.acceptance, PHRASES.skip, PHRASES.yes].map(answer => ({ answer }))];
   const messages = [];
   const result = await consentDialog(ctx, async message => { messages.push(message); return queue.shift(); });
   assert.match(messages[1], /OU.*north,hub,south.*Encontradas 2 assinaturas/);
   assert.equal(result.otherTenants, 1);
   assert.deepEqual(readConsent(join(ctx.cwd, "waf-review", scope.runId), scope.runId).consent.scope.subscriptions, [SUB1, SUB2]);
+});
+
+test("only explicit group confirmation continues the MCP flow", async () => {
+  for (const answer of ["Não, interromper", PHRASES.groups, "yes", ""]) {
+    const ctx = consentCtx({ transport: consentTransport({ accounts, containers: accounts.slice(0, 2) }) });
+    const queue = [scope, { expected: "2" }, { answer }];
+    await assert.rejects(consentDialog(ctx, async () => queue.shift()), /groups-not-seen/);
+    assert.ok(!existsSync(join(ctx.cwd, "waf-review", scope.runId, "consent.json")));
+  }
 });
 
 test("empty OR terms cannot match all subscriptions", async () => {
@@ -116,13 +125,16 @@ test("MCP stdio accepts only interactive form replies and produces a plannable s
   assert.match(denied.result.content[0].text, /groups-not-seen.*permissões.*leitura/);
   assert.ok(!existsSync(join(cwd, "waf-review", "r1", "consent.json")));
   request(4, {});
-  for (const content of [{ runId: "R1", filter: "sub-", stage: "nonprod" }, { expected: "2" }, { answer: PHRASES.groups }, { answer: PHRASES.unverifiable }, { answer: "yes" }]) {
+  for (const content of [{ runId: "R1", filter: "sub-", stage: "nonprod" }, { expected: "2" }, { answer: "Sim, conferi pessoalmente" }, { answer: PHRASES.unverifiable }, { answer: "yes" }]) {
     const req = await receive();
     assert.equal(req.method, "elicitation/create", JSON.stringify(req));
     if (content.expected) assert.match(req.params.message, /Execução r1/);
-    if (content.answer === PHRASES.groups) {
-      assert.match(req.params.message, /permissões herdadas/);
-      assert.ok(req.params.requestedSchema.properties.answer.title.endsWith(PHRASES.groups));
+    if (content.answer === "Sim, conferi pessoalmente") {
+      assert.match(req.params.requestedSchema.properties.answer.title, /permissões herdadas/);
+      const choice = req.params.requestedSchema.properties.answer;
+      assert.deepEqual(choice.enum, ["Não, interromper", "Sim, conferi pessoalmente"]);
+      assert.ok(!("default" in choice));
+      assert.doesNotMatch(req.params.message, /Type exactly/);
     }
     send({ id: req.id, result: { action: "accept", content } });
   }

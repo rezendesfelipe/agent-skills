@@ -60,11 +60,11 @@ Real output (command: `node scripts/waf.mjs plan --run-id demo --fixtures test/f
 ```
 
 Tips (en):
-- Enter the run ID only in the first form. Check group and inherited permissions before typing the exact confirmation shown. Enter `North, South` to match either name fragment in the active tenant. Confirm the unique subscription count.
+- Enter the run ID only in the first form. After checking group and inherited permissions, select “Sim, conferi pessoalmente” and press Accept. Enter `North, South` to match either name fragment in the active tenant. Confirm the unique subscription count.
 - Say the language of the report and where the run folder should live (inside the Linux filesystem of the audit distro).
 - Two subscriptions readable against three expected is the `scope-incomplete` case: the review says so and never treats the missing one as clean.
 Dicas (pt-BR):
-- Digite o ID da execução apenas no primeiro formulário. Confira as permissões de grupos e herdadas antes de digitar a frase exata exibida. Use `Norte, Sul` para selecionar nomes com Norte OU Sul no tenant ativo. Confira o total de assinaturas únicas.
+- Digite o ID da execução apenas no primeiro formulário. Após conferir os grupos e as permissões herdadas, selecione “Sim, conferi pessoalmente” e pressione Accept. Use `Norte, Sul` para selecionar nomes com Norte OU Sul no tenant ativo. Confira o total de assinaturas únicas.
 - Diga o idioma do relatório e onde a pasta da execução deve ficar (dentro do sistema de arquivos Linux da distro de auditoria).
 - Duas assinaturas lidas contra três esperadas é o caso `scope-incomplete`: a revisão avisa e nunca trata a que falta como limpa.
 
