@@ -90,7 +90,21 @@ test("MCP stdio accepts only interactive form replies and produces a plannable s
   request(3, {});
   const cancelled = await receive();
   send({ id: cancelled.id, result: { action: "decline" } });
-  assert.ok((await receive()).result.isError);
+  assert.match((await receive()).result.content[0].text, /declined.*escopo/);
+  for (const [id, reason, response] of [
+    [10, "cancelled", { result: { action: "cancel" } }],
+    [11, "form-error", { error: { code: -32603, message: "PRIVATE" } }],
+    [12, "invalid-form", { result: { action: "accept", content: {} } }],
+    [13, "client-cancelled", { method: "notifications/cancelled", params: { requestId: 13 } }],
+  ]) {
+    request(id, {});
+    const prompt = await receive();
+    send(response.method ? response : { id: prompt.id, ...response });
+    const { result } = await receive();
+    assert.ok(result.isError);
+    assert.ok(result.content[0].text.includes(`(${reason}). Etapa de escopo`));
+    assert.doesNotMatch(result.content[0].text, /PRIVATE/);
+  }
   assert.equal(az.log().length, 0);
   request(4, {});
   for (const content of [{ runId: "r1", filter: "sub-", stage: "nonprod" }, { expected: "2" }, { answer: PHRASES.groups }, { answer: PHRASES.unverifiable }, { answer: "yes" }]) {

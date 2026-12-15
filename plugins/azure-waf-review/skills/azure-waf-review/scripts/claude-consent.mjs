@@ -19,18 +19,23 @@ let initialized = false, supported = false, active = null;
 function cancel() {
   if (!active) return;
   active.cancelled = true;
-  active.pending?.finish();
+  active.pending?.finish(null, "client-cancelled");
 }
 function form(message, properties) {
-  if (!active || active.cancelled) throw new Error("cancelled");
+  if (!active || active.cancelled) throw new Error("client-cancelled");
+  active.step = properties.runId ? "escopo" : properties.expected ? "quantidade" : "confirmação " + (++active.confirmations);
   const id = randomUUID();
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => finish(), 180000);
-    function finish(result) {
+    const timer = setTimeout(() => finish(null, "form-timeout"), 180000);
+    function finish(result, failure) {
       clearTimeout(timer);
       active.pending = null;
-      if (result?.action === "accept" && result.content) resolve(result.content);
-      else reject(new Error("cancelled"));
+      if (failure) return reject(new Error(failure));
+      if (result?.action === "decline") return reject(new Error("declined"));
+      if (result?.action === "cancel") return reject(new Error("cancelled"));
+      if (result?.action !== "accept" || !Object.keys(properties).every(key => typeof result.content?.[key] === "string"))
+        return reject(new Error("invalid-form"));
+      resolve(result.content);
     }
     active.pending = { id, finish };
     send({ id, method: "elicitation/create", params: {
@@ -38,9 +43,17 @@ function form(message, properties) {
     } });
   });
 }
+const formErrors = new Map([
+  ["form-timeout", "O formulário expirou após 3 minutos."],
+  ["client-cancelled", "O cliente interrompeu a solicitação."],
+  ["cancelled", "O cliente informou que o formulário foi cancelado."],
+  ["declined", "O formulário foi recusado."],
+  ["form-error", "O cliente retornou um erro no formulário. Verifique a conexão do waf-consent em /mcp."],
+  ["invalid-form", "Resposta incompleta ou inválida. Preencha todos os campos antes de aceitar."],
+]);
 const reasons = new Set(["profile", "login", "scope", "empty", "disabled", "changed", "count", "cancelled", "exists", "write-role", "scope-count", "independent-check-failed", "groups-not-seen", "aborted", "not-logged-in", "no-az", "identity-unverifiable", "unclassified-role", "folder", "role-id-invalid"]);
 async function call(id) {
-  active = { id };
+  active = { id, step: "início", confirmations: 0 };
   try {
     const cwd = realpathSync(process.argv[2] ?? process.cwd());
     if (cwd !== realpathSync(process.cwd())) throw new Error("scope");
@@ -51,8 +64,9 @@ async function call(id) {
     const result = await consentDialog({ cwd, env: process.env, platform: process.platform, wsl, azPath, transport }, form);
     send({ id, result: { content: [{ type: "text", text: JSON.stringify(result) }] } });
   } catch (e) {
-    const reason = reasons.has(e.message) ? e.message : "refused";
-    send({ id, result: { isError: true, content: [{ type: "text", text: `Consentimento interrompido (${reason}). Não prossiga com a coleta.` }] } });
+    const reason = reasons.has(e.message) || formErrors.has(e.message) ? e.message : "refused";
+    const detail = formErrors.has(reason) ? ` Etapa de ${active.step}. ${formErrors.get(reason)}` : "";
+    send({ id, result: { isError: true, content: [{ type: "text", text: `Consentimento interrompido (${reason}).${detail} Não prossiga com a coleta.` }] } });
   } finally { active = null; }
 }
 input.on("close", cancel);
@@ -64,7 +78,7 @@ input.on("line", (line) => {
   if (method === "notifications/cancelled" && active && params?.requestId === active.id) return cancel();
   if (id == null) return;
   if (!method) {
-    if (active?.pending?.id === id) active.pending.finish(msg.error ? null : msg.result);
+    if (active?.pending?.id === id) active.pending.finish(msg.result, msg.error ? "form-error" : undefined);
     return;
   }
   const reply = (result) => send({ id, result });
