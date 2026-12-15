@@ -94,6 +94,12 @@ test("the agent does not hold example prompts and does not mention them (the exa
   assert.ok(!t.includes("prompts.md"));
 });
 
+test("the consent step gives the standalone probe and distinguishes silence from denial", () => {
+  const steps = section(text(), "Steps");
+  assert.ok(steps.includes("`test -f waf-review/<id>/consent.json` alone"));
+  assert.match(steps, /Silent exit 0.*Exit 1.*CONSENT_REQUIRED.*denial/i);
+});
+
 test("the steps follow the graph: consent check, plan, collect per pillar with seal-check, coverage, map, assess flow, topology and diagram, render, return; with the bounds and the interrupts", () => {
   const s = section(text(), "Steps");
   const order = ["consent.json", "plan --run-id", "collect --run", "seal-check", "coverage --run", "questionnaire --run", "map --run", "assess.mjs", "topology --run", "diagram.mjs", "render --run", "status --run"];

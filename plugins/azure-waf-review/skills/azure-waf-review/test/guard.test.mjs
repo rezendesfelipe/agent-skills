@@ -454,6 +454,12 @@ test("a tilde is allowed only as the first character of a word followed by a sla
   assert.equal(expand("rel", WORK, HOME), resolve(WORK, "rel"));
 });
 
+test("reviewer consent probe runs alone and rejects shell suffixes", () => {
+  const probe = `test -f ${R}/consent.json`;
+  ok(probe);
+  for (const suffix of [" && echo ok", " || echo missing", "; echo ok", " | cat", "\necho ok"]) no(probe + suffix);
+});
+
 test("ls and test: only 'ls -d <paths>', 'test -f <path>' and 'test -d <path>'; the places that hold secrets are not even probed", () => {
   for (const c of ["ls", "ls -l x", "ls -la", "ls -d", "ls -R .", "ls --all x", "ls -d -l x", "ls x", "test", "test -e x", "test -f", "test -f a b", "test -x x", "test -n x", "test ! -f x", "test -L x", "test -f -d", "test -d -f"]) no(c);
   for (const p of [`${HOME}/.azure`, `${HOME}/.azure/msal_token_cache.json`, `${HOME}/.ssh/id_ed25519`, "~/.ssh", "~/.azure", `${HOME}/.claude/projects`, "~/.claude/projects", `${STATE}/waf-review/r1/aliases.json`, ...(process.platform === "win32" ? [] : ["/proc/self/environ"]), `${WORK}/.env`, `${WORK}/.env.production`, `${HOME}/.aws/credentials`, `${HOME}/.gnupg`, `${HOME}/.kube/config`]) { no(`ls -d ${p}`); no(`test -f ${p}`); no(`test -d ${p}`); }
