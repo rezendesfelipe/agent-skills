@@ -1,7 +1,7 @@
 {
   "name": "@frcloudsolutions/agent-skills",
-  "version": "0.6.0",
-  "description": "Install Agent Skills (SKILL.md) into Claude Code, OpenAI Codex, Gemini CLI, Cursor and GitHub Copilot.",
+  "version": "0.7.0",
+  "description": "Install and update skills and agents into Claude Code, OpenAI Codex, Gemini CLI, Cursor and GitHub Copilot.",
   "type": "module",
   "bin": {
     "agent-skills": "bin/agent-skills.mjs"

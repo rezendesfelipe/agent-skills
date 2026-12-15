@@ -145,7 +145,7 @@ test("the agent is installed by the CLI with its skills, the plugin ships no .mc
   assert.ok(!existsSync(join(PLUGIN, ".mcp.json")), "no .mcp.json: no server starts by itself");
   const m = JSON.parse(read(join(PLUGIN, ".claude-plugin", "plugin.json")));
   assert.equal(m.name, "azure-waf-review");
-  assert.equal(m.version, "0.1.0", "no version bump in this change");
+  assert.equal(m.version, "0.2.0", "review plugin release version");
   for (const k of ["hooks", "mcpServers", "agents"]) assert.equal(m[k], undefined, k);
   assert.deepEqual(readdirSync(join(PLUGIN, "agents")), ["azure-waf-reviewer.md"]);
   assert.deepEqual(readdirSync(join(PLUGIN, "skills")).sort(), ["architecture-diagram", "azure-waf-review"]);

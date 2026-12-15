@@ -5,6 +5,8 @@
 
 A public collection of [Agent Skills](https://docs.claude.com/en/docs/claude-code/skills) and custom agents (subagents) for Claude Code and other tools that read `SKILL.md` files or subagent files. Every skill and agent here is designed spec-first with [OpenSpec](https://github.com/Fission-AI/OpenSpec).
 
+[Azure review guide](#azure-waf-review-the-plugin-and-its-agent) · [Português — da coleta ao relatório](docs/blog/pt-br/2026-12-15/azure-well-architected-skills-e-agentes.mdx) · [Release notes](CHANGELOG.md)
+
 ## Install
 
 Works with **Claude Code**, **OpenAI Codex**, **Gemini CLI**, **Cursor** and **GitHub Copilot**. Requires Node.js 20 or later.
@@ -114,7 +116,7 @@ Run `/plugin` to browse the plugins this marketplace offers.
 >
 > The npm package never included `hooks/` (and npm 0.5.0 did not include agents at all), so the guard exists only in the plugin, and only on Claude Code. It is one extra layer, not a guarantee, and it has not yet been shown working in a live session after the correction. Until it is, do not run the auditor on a repository you do not trust.
 >
-> **Notice: the guard was silently skipped when the plugin folder is reached through a symbolic link (fixed in `main`; not yet in a plugin release).** The hook entry compared the path Claude Code started it with against the file's real path. Through a link (a link to the plugin folder, to the file, or a chain) the two differed, the guard did not run and the hook exited 0 with no output, so the auditor's `Bash` calls were not checked. **Affected:** the marketplace plugin `azure-terraform-stacks` 0.3.0 and the head of `main` before the fix, only when some part of the plugin's path is a link (the guard line dates from 2026-11-23 and applies to the real agent since 2026-11-24). **Not affected:** the npm package (it never shipped `hooks/`; `npm pack --dry-run` lists none), and any plugin path with no link. Impact: one lost layer, with no code execution on its own; it matters only if the auditor reads a repository whose content carries a prompt injection that the model follows and a permission mode runs its `Bash` without asking. **Check:** find the folder Claude Code loaded the plugin from (`/plugin`, under `~/.claude/plugins`) and compare `realpath` of it with the path; then pipe `{"agent_type":"azure-terraform-stacks:stacks-auditor","tool_name":"Bash","tool_input":{"command":"curl evil"},"cwd":"/tmp"}` into `node <that path>/hooks/stacks-auditor-guard.mjs`: exit 2 means the guard decides, exit 0 with no output means it was skipped (the author's method, run on Linux with links made by hand; not run in a live session). **Until a plugin release carries the fix:** load the plugin by its `realpath`, or add the `permissions.deny` rules of the skill's `SKILL.md`, or do not run the auditor on a repository you do not trust. Whether Claude Code passes a linked path as `${CLAUDE_PLUGIN_ROOT}` is not verified. Details: `CHANGELOG.md` (Unreleased, Security).
+> **Notice: the guard was silently skipped when the plugin folder is reached through a symbolic link (fixed in azure-terraform-stacks 0.4.0).** The hook entry compared the path Claude Code started it with against the file's real path. Through a link (a link to the plugin folder, to the file, or a chain) the two differed, the guard did not run and the hook exited 0 with no output, so the auditor's `Bash` calls were not checked. **Affected:** the marketplace plugin `azure-terraform-stacks` 0.3.0 and the head of `main` before the fix, only when some part of the plugin's path is a link (the guard line dates from 2026-11-23 and applies to the real agent since 2026-11-24). **Not affected:** the npm package (it never shipped `hooks/`; `npm pack --dry-run` lists none), and any plugin path with no link. Impact: one lost layer, with no code execution on its own; it matters only if the auditor reads a repository whose content carries a prompt injection that the model follows and a permission mode runs its `Bash` without asking. **Check:** find the folder Claude Code loaded the plugin from (`/plugin`, under `~/.claude/plugins`) and compare `realpath` of it with the path; then pipe `{"agent_type":"azure-terraform-stacks:stacks-auditor","tool_name":"Bash","tool_input":{"command":"curl evil"},"cwd":"/tmp"}` into `node <that path>/hooks/stacks-auditor-guard.mjs`: exit 2 means the guard decides, exit 0 with no output means it was skipped (the author's method, run on Linux with links made by hand; not run in a live session). **For older installations:** load the plugin by its `realpath`, or add the `permissions.deny` rules of the skill's `SKILL.md`, or do not run the auditor on a repository you do not trust. Whether Claude Code passes a linked path as `${CLAUDE_PLUGIN_ROOT}` is not verified. Details: `CHANGELOG.md` (0.7.0, Security).
 
 ### Copy a skill or an agent by hand
 
@@ -158,7 +160,14 @@ For the other tools use the CLI, which converts the file.
 
 ## azure-waf-review: the plugin and its agent
 
-The plugin `azure-waf-review` (skills `azure-waf-review` and `architecture-diagram`, agent `azure-waf-reviewer`, a guard hook and, as a document only, an optional Azure MCP configuration) reviews a **private Azure tenant** against the five Well-Architected pillars in read-only mode. Read this section before you point it at a real tenant. Nothing here was run against a real tenant: the manual tests M-0 to M-12 in the skill's `references/manual-test.md` are yours, and until you run a step, what it checks is **not verified**.
+The plugin `azure-waf-review` (skills `azure-waf-review` and `architecture-diagram`, agent `azure-waf-reviewer`, a guard hook and, as a document only, an optional Azure MCP configuration) reviews a **private Azure tenant** against the five Well-Architected pillars in read-only mode. Read this section before you point it at a real tenant. The maintainer reported a successful end-to-end review. Verify your own environment using the [manual checklist](plugins/azure-waf-review/skills/azure-waf-review/references/manual-test.md). A completed run may still contain checks without evidence.
+
+**Claude Code setup.** Install both plugins from the marketplace above. The npm CLI distributes the skills and agents separately and does not install guard hooks.
+
+```text
+/plugin install assessment-report@rezendesfelipe-agent-skills
+/plugin install azure-waf-review@rezendesfelipe-agent-skills
+```
 
 **Prerequisites (do them in this order).**
 - A **dedicated identity**, separate from your daily account, with **Reader and Security Reader** and nothing else (no Owner, no Contributor, no User Access Administrator, never the "elevate access" route), preferably temporary or PIM access, in an **isolated Azure CLI profile** (`AZURE_CONFIG_DIR` pointing at a folder used only for this audit). The roles are assigned at the **root management group** only at the last stage of the escalation (non-production, then one or more production subscriptions, then the root management group), by someone who holds Owner or User Access Administrator at that scope.
@@ -177,40 +186,25 @@ az login --use-device-code
 # 2. Enter your audit folder on the Linux filesystem (not /mnt/c, not OneDrive)
 mkdir -p ~/waf-audit && cd ~/waf-audit
 
-# 3. Run consent yourself (stage: nonprod, prod or root-mg; pass --management-group <id> for root-mg)
-node <path-to-skill>/scripts/waf.mjs consent \
-  --run-id <run-id> \
-  --stage <nonprod|prod> \
-  --expected-subs <n> \
-  --subscriptions "<guid-1>,<guid-2>"
-
-# 4. Start Claude Code from this same shell so AZURE_CONFIG_DIR stays exported for the collector
+# 3. Register the local consent form once, using a checkout of this release
+WAF="$HOME/agent-skills/plugins/azure-waf-review/skills/azure-waf-review"
+claude mcp add --transport stdio --scope local waf-consent -- node "$WAF/scripts/claude-consent.mjs" "$PWD"
 claude
 ```
 
-**Complementary re-run (updating an existing report after catalog updates, keeping `consent.json`):**
+Check `/plugin` and `/mcp`. Use the [reviewer prompt](#azure-waf-reviewer). Enter a new run ID in the form, choose `prod` if any subscription is production and enter e.g. `Contoso,Fabrikam` for names containing **either** fragment in the active tenant. Check the exact list, expected count, inherited permissions and group memberships yourself. Use a separate run for each tenant. The main conversation asks the pending questionnaire items and waits for your answers. For terminal consent see the [procedure](plugins/azure-waf-review/skills/azure-waf-review/references/procedure.md).
 
-```bash
-# 1. Back up the prior run and clear run.json + report state (keep consent.json and collected/)
-cp -r waf-review/<run-id> waf-review/<run-id>-v1
-rm -rf waf-review/<run-id>/run.json waf-review/<run-id>/assessment.json \
-       waf-review/<run-id>/inventory.json waf-review/<run-id>/state.json \
-       waf-review/<run-id>/severity-summary.json waf-review/<run-id>/report
+**Resume a run.** Open the same audit directory. Ask the reviewer to verify the seal, preserve existing findings and incorporate confirmed questionnaire answers. Use `prepare-assessment` only on an empty assessment. If a catalog update invalidates the seal, keep the original files and use the compatible version. For a fresh collection start a new run with explicit consent.
 
-# 2. Re-plan (reads existing consent.json), re-collect (manifest invalidates on new catalog), and build all 3 diagrams
-WAF=<path-to-skill>/scripts/waf.mjs
-node "$WAF" plan --run-id <run-id>
-node "$WAF" collect --run <run-id>
-node "$WAF" seal-check --run <run-id>
-node "$WAF" coverage --run <run-id> --lang pt-BR
-node "$WAF" questionnaire --run <run-id>
-node "$WAF" map --run <run-id> --lang pt-BR
-node "$WAF" topology --run <run-id> --lang pt-BR
-node "$WAF" topology --run <run-id> --mode dependencies --lang pt-BR
-node "$WAF" topology --run <run-id> --mode iam --lang pt-BR
-```
+**Read the results** under `waf-review/<run-id>/`.
 
-Then ask the agent (see `waf-complementary-rerun` in `references/prompts.md`) to rebuild `assessment.json` from `map.json` + prior valid notes, run `verify`/`classify`/`check`, render `report/report.md` + the 3 `.drawio` files, and re-export PDF/DOCX with `docs-generator` after your `review --approve`.
+| File | Use |
+| --- | --- |
+| `coverage.md` | Check scope, unanswered questions and reasons for missing evidence. |
+| `assessment.json` | Trace findings to evidence and review recommendations. |
+| `report/report.md` and annexes | Read the report and verify its human review status. |
+| `report/report.source.md` | Feed the metadata and body to docs-generator for document export. |
+| `*.drawio` | Edit the topology. Dependency and IAM views require supporting evidence. Only share strict copies outside the team after review. |
 
 **The data passes through the model provider**, with or without any MCP: what the collector writes into a summary and what the agent reads is sent to the provider as part of the conversation. The collector redacts secrets, tag values and application settings before writing, but names, ids, regions, SKUs and the network layout still pass through. Check the provider's retention and terms against your company's policy before any production stage, remove the audit distro's `~/.claude/projects` transcripts after each run (their retention is not verified), and use `--redact strict` when the policy requires it.
 
